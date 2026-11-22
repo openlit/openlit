@@ -888,3 +888,85 @@ func TestChatCompletion_Streaming_FinishReasonsMultipleChoices(t *testing.T) {
 		t.Errorf("want total tokens 13, got %v (present=%v)", v, ok)
 	}
 }
+
+func attrString(span sdktrace.ReadOnlySpan, key string) string {
+	for _, a := range span.Attributes() {
+		if string(a.Key) == key {
+			return a.Value.AsString()
+		}
+	}
+	return ""
+}
+
+func TestSpanErrorType_NonStreamingFailure(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"rate limit", http.StatusTooManyRequests, "429"},
+		{"server error", http.StatusInternalServerError, "500"},
+		{"transport error", 0, ""},
+	}
+	calls := []struct {
+		name string
+		call func(c *InstrumentedClient) error
+	}{
+		{"chat", func(c *InstrumentedClient) error {
+			_, err := c.CreateChatCompletion(context.Background(), ChatCompletionRequest{Model: "gpt-4o", Messages: []ChatMessage{{Role: "user", Content: "Hello"}}})
+			return err
+		}},
+		{"embedding", func(c *InstrumentedClient) error {
+			_, err := c.CreateEmbedding(context.Background(), EmbeddingRequest{Model: "text-embedding-3-small", Input: "Hello"})
+			return err
+		}},
+		{"image", func(c *InstrumentedClient) error {
+			_, err := c.CreateImage(context.Background(), ImageRequest{Model: "dall-e-3", Prompt: "a cat"})
+			return err
+		}},
+	}
+	for _, ep := range calls {
+		for _, tc := range cases {
+			t.Run(ep.name+"/"+tc.name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, `{"error":{"message":"failed"}}`)
+				}))
+				if tc.status == 0 {
+					srv.Close()
+				} else {
+					defer srv.Close()
+				}
+
+				sr := setupSpanRecorder(t)
+				client := NewClient("sk-test", WithBaseURL(srv.URL))
+				err := ep.call(client)
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+
+				span := waitForEndedSpan(t, sr)
+				if span.Status().Code != codes.Error {
+					t.Errorf("status: want Error, got %v", span.Status().Code)
+				}
+				exceptions := 0
+				for _, ev := range span.Events() {
+					if ev.Name == "exception" {
+						exceptions++
+					}
+				}
+				if exceptions != 1 {
+					t.Errorf("exception events: want 1, got %d", exceptions)
+				}
+				got := attrString(span, semconv.ErrorType)
+				if tc.want == "" {
+					if !strings.HasPrefix(got, "*") {
+						t.Errorf("error.type: want Go type name, got %q", got)
+					}
+				} else if got != tc.want {
+					t.Errorf("error.type: want %q, got %q", tc.want, got)
+				}
+			})
+		}
+	}
+}
