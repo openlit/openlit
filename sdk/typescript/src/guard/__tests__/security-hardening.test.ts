@@ -33,13 +33,19 @@ describe('guard security hardening', () => {
     it('flags runtime-sensitive variables', () => {
       for (const k of [
         'NODE_OPTIONS',
+        'NODE_EXTRA_CA_CERTS',
+        'NODE_TLS_REJECT_UNAUTHORIZED',
+        'OPENSSL_CONF',
+        'SSL_CERT_FILE',
         'PATH',
+        'BASH_ENV',
+        'GIT_SSH_COMMAND',
+        'PYTHONPATH',
         'LD_PRELOAD',
         'LD_LIBRARY_PATH',
         'DYLD_INSERT_LIBRARIES',
         'HTTPS_PROXY',
         'http_proxy',
-        'NODE_TLS_REJECT_UNAUTHORIZED',
       ]) {
         expect(isUnsafeEnvKey(k)).toBe(true);
       }

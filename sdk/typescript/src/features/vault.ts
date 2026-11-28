@@ -2,22 +2,48 @@ import OpenlitConfig from '../config';
 import { OPENLIT_URL } from '../constant';
 import { VaultOptions } from '../types';
 
-// Environment variables that change how Node or spawned processes load code or
-// route traffic. The vault must never set these via shouldSetEnv, even if the
-// backend returns them, so a spoofed/MITM'd response cannot gain code execution.
+// Environment variables that change how Node, OpenSSL, language runtimes, or
+// spawned processes load code / certificates / route traffic. The vault must
+// never set these via shouldSetEnv, even if the backend returns them, so a
+// spoofed or MITM'd response cannot gain code execution or TLS interception.
 const UNSAFE_ENV_KEYS = new Set([
+  // Node runtime
   'NODE_OPTIONS',
   'NODE_PATH',
+  'NODE_EXTRA_CA_CERTS',
+  'NODE_TLS_REJECT_UNAUTHORIZED',
+  'NODE_REPL_EXTERNAL_MODULE',
+  'NODE_ICU_DATA',
+  'NODE_COMPILE_CACHE',
+  // OpenSSL (Node links it)
+  'OPENSSL_CONF',
+  'OPENSSL_ENGINES',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  // Loader / search path
   'PATH',
-  'LD_PRELOAD',
-  'LD_LIBRARY_PATH',
-  'DYLD_INSERT_LIBRARIES',
-  'DYLD_LIBRARY_PATH',
+  'HOME',
+  'IFS',
+  // Package managers
   'BUN_INSTALL',
   'NPM_CONFIG_REGISTRY',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NODE_TLS_REJECT_UNAUTHORIZED',
+  // Shell / spawned-process startup
+  'BASH_ENV',
+  'ENV',
+  'SHELLOPTS',
+  'GIT_SSH',
+  'GIT_SSH_COMMAND',
+  'GIT_EXTERNAL_DIFF',
+  'GIT_PAGER',
+  // Other language runtimes (in case the host spawns them)
+  'PYTHONPATH',
+  'PYTHONSTARTUP',
+  'PYTHONHOME',
+  'PYTHONEXECUTABLE',
+  'PERL5LIB',
+  'PERL5OPT',
+  'RUBYOPT',
+  'RUBYLIB',
 ]);
 
 export function isUnsafeEnvKey(key: string): boolean {
