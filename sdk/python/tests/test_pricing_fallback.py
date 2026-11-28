@@ -5,17 +5,18 @@ Unit tests for the offline pricing fallback in ``get_chat_model_cost``.
 ``fetch_pricing_info`` returns ``{}`` when the pricing file cannot be
 downloaded (air-gapped hosts, proxies, GitHub outages), and models that the
 pricing file does not list (dated snapshot ids, new releases) used to cost 0.
-Both cases are now priced from the bundled ``llm-prices`` table, while entries
-in ``pricing_info`` keep taking precedence.
+Both cases are priced from the optional ``llm-prices`` table (the ``pricing``
+extra), while entries in ``pricing_info`` keep taking precedence.
 """
 
 import json
 import os
 
-import llm_prices
 import pytest
 
 from openlit.__helpers import get_chat_model_cost
+
+llm_prices = pytest.importorskip("llm_prices")
 
 
 PRICING_JSON = os.path.join(
