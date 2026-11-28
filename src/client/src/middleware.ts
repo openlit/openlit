@@ -56,6 +56,8 @@ export const config = {
 		"/connectors",
 		"/costs",
 		"/realtime",
+		"/scanner",
+		"/memory",
 		"/alerts",
 		"/alerts/:path*",
 		"/evaluations",

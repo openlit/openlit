@@ -6,6 +6,7 @@ import { listRecentRuleTraces, getRuleTraceFieldValue } from "@/lib/platform/rul
 import PostHogServer from "@/lib/posthog";
 import { getRequestEnvironment } from "@/constants/openlit-context";
 import { resolveRuleEngineDatabaseConfigId } from "@/lib/platform/rule-engine/source";
+import { safeRegexTest } from "@/lib/platform/rule-engine/safe-regex";
 
 type Condition = {
 	field: string;
@@ -49,7 +50,9 @@ function evalCondition(cond: Condition, traceValue: string): boolean {
 		case "starts_with": return traceValue.startsWith(value);
 		case "ends_with": return traceValue.endsWith(value);
 		case "regex": {
-			try { return new RegExp(value).test(traceValue); } catch { return false; }
+			// Guarded against ReDoS: author-supplied patterns run in Node here
+			// (production uses ClickHouse RE2). See safeRegexTest.
+			return safeRegexTest(value, traceValue);
 		}
 		case "in": return value.split(",").map((v) => v.trim()).includes(traceValue);
 		case "not_in": return !value.split(",").map((v) => v.trim()).includes(traceValue);
