@@ -14,9 +14,9 @@ import os
 
 import pytest
 
-llm_prices = pytest.importorskip("llm_prices")
-
 from openlit.__helpers import get_chat_model_cost
+
+llm_prices = pytest.importorskip("llm_prices")
 
 
 PRICING_JSON = os.path.join(
