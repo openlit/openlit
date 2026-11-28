@@ -17,7 +17,6 @@ from urllib.parse import urlparse
 from typing import Any, Dict, List, Optional, Tuple, Union
 import math
 import requests
-import llm_prices
 from opentelemetry.sdk.resources import (
     SERVICE_NAME,
     TELEMETRY_SDK_NAME,
@@ -408,18 +407,38 @@ _FALLBACK_PRICING_PROVIDERS = frozenset(
 )
 
 
+def _load_llm_prices():
+    """
+    Import the optional ``llm-prices`` package, or return ``None``.
+
+    It is a third-party pricing table, so it is an opt-in extra
+    (``pip install "openlit[pricing]"``) pinned to one reviewed release rather
+    than a required dependency every OpenLIT install pulls in and imports.
+    Without it, models missing from ``pricing.json`` cost 0 as before.
+    """
+
+    try:
+        import llm_prices  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return None
+    return llm_prices
+
+
 @lru_cache(maxsize=512)
 def _fallback_chat_pricing(model):
     """
     Price a chat model that the OpenLIT pricing file does not list.
 
-    Uses the bundled ``llm-prices`` table, which needs no network access and
+    Uses the optional ``llm-prices`` table (the ``pricing`` extra), which needs no network access and
     resolves dated snapshots, ``-latest`` ids, provider prefixes and Bedrock /
     Vertex ids. Returns an entry shaped like a ``pricing.json`` ``chat`` row
     (USD per 1K tokens, cache read and 5-minute cache write included when the
     provider lists them), or ``None`` when the model is unknown.
     """
 
+    llm_prices = _load_llm_prices()
+    if llm_prices is None:
+        return None
     try:
         price = llm_prices.lookup(model)
     except Exception:
@@ -477,7 +496,7 @@ def get_chat_model_cost(
     Offline fallback:
         A model missing from ``pricing_info`` (or every model, when the pricing
         file could not be fetched and ``pricing_info`` is empty) is priced from
-        the bundled ``llm-prices`` table, see ``_fallback_chat_pricing``.
+        the optional ``llm-prices`` table, see ``_fallback_chat_pricing``.
         Entries in ``pricing_info`` always take precedence.
     """
 
