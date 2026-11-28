@@ -44,6 +44,19 @@ class ThrowingGuard extends Guard {
   }
 }
 
+class ThrowingRedactGuard extends Guard {
+  readonly name = 'throwing-redact';
+  readonly phases = [GuardPhase.PREFLIGHT, GuardPhase.POSTFLIGHT];
+
+  constructor() {
+    super({ action: 'redact' });
+  }
+
+  evaluate(_text: string): GuardResult {
+    throw new Error('Guard crashed');
+  }
+}
+
 describe('Pipeline', () => {
   it('returns allow for empty pipeline', () => {
     const pipeline = new Pipeline();
@@ -96,9 +109,20 @@ describe('Pipeline', () => {
     expect(result.transformedText).toContain('[REDACTED:ssn]');
   });
 
-  it('fail-open on guard error', () => {
+  it('fails a deny guard closed even under failOpen (deny guards never fail open)', () => {
     const pipeline = new Pipeline({
-      guards: [new ThrowingGuard()],
+      guards: [new ThrowingGuard()], // action: 'deny'
+      failOpen: true,
+    });
+    const result = pipeline.evaluate('test');
+    expect(result.action).toBe(GuardAction.DENY);
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0].classification).toBe('guard_error');
+  });
+
+  it('fails a non-deny guard open under failOpen', () => {
+    const pipeline = new Pipeline({
+      guards: [new ThrowingRedactGuard()], // action: 'redact'
       failOpen: true,
     });
     const result = pipeline.evaluate('test');
