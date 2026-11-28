@@ -94,8 +94,8 @@ class TestPipelinePhaseFiltering:
 class TestPipelineFailOpen:
     """``fail_open`` controls how guard exceptions are surfaced."""
 
-    def test_fail_open_allows_on_error(self):
-        """``fail_open=True`` converts guard exceptions into ALLOW."""
+    def test_fail_open_allows_non_deny_guard_on_error(self):
+        """``fail_open=True`` converts a redact/warn guard's exception to ALLOW."""
 
         class BrokenGuard(Guard):
             """Guard that always raises -- used to exercise fail-open."""
@@ -106,9 +106,26 @@ class TestPipelineFailOpen:
             def evaluate(self, text):
                 raise RuntimeError("I'm broken")
 
-        pipeline = Pipeline(guards=[BrokenGuard(action="deny")], fail_open=True)
+        pipeline = Pipeline(guards=[BrokenGuard(action="redact")], fail_open=True)
         result = pipeline.evaluate("test", phase="preflight")
         assert result.action == GuardAction.ALLOW
+
+    def test_deny_guard_fails_closed_even_under_fail_open(self):
+        """A deny guard is a hard control: it must fail closed on error."""
+
+        class BrokenGuard(Guard):
+            """Guard that always raises -- used to exercise fail-closed deny."""
+
+            name = "broken"
+            phases = (GuardPhase.PREFLIGHT,)
+
+            def evaluate(self, text):
+                raise RuntimeError("I'm broken")
+
+        pipeline = Pipeline(guards=[BrokenGuard(action="deny")], fail_open=True)
+        result = pipeline.evaluate("test", phase="preflight")
+        assert result.action == GuardAction.DENY
+        assert result.results[0].classification == "guard_error"
 
     def test_fail_closed_raises_on_error(self):
         """``fail_open=False`` propagates the guard exception."""
