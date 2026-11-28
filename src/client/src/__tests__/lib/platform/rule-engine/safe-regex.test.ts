@@ -1,6 +1,7 @@
 import {
 	isPotentiallyCatastrophicRegex,
 	safeRegexTest,
+	safeRegexTestBatch,
 	MAX_REGEX_INPUT_LENGTH,
 	MAX_REGEX_PATTERN_LENGTH,
 } from "@/lib/platform/rule-engine/safe-regex";
@@ -51,6 +52,46 @@ describe("rule-engine safe regex (ReDoS guard)", () => {
 
 		it("returns false for invalid patterns instead of throwing", () => {
 			expect(safeRegexTest("(", "anything")).toBe(false);
+		});
+	});
+
+	describe("safeRegexTestBatch (worker + hard timeout)", () => {
+		it("matches safe patterns and returns one boolean per pair, in order", async () => {
+			const out = await safeRegexTestBatch([
+				{ pattern: "^err", input: "error" },
+				{ pattern: "^err", input: "ok" },
+				{ pattern: "\\d+", input: "abc123" },
+			]);
+			expect(out).toEqual([true, false, true]);
+		});
+
+		it("does not hang on alternation-based catastrophic backtracking ((a|a)+$) — the class the static check misses", async () => {
+			// This pattern passes isPotentiallyCatastrophicRegex but would backtrack
+			// exponentially under RegExp.test; the worker timeout must bound it.
+			expect(isPotentiallyCatastrophicRegex("(a|a)+$")).toBe(false);
+			const evilInput = "a".repeat(40) + "!";
+			const start = Date.now();
+			const out = await safeRegexTestBatch(
+				[
+					{ pattern: "^fast", input: "fast-path" }, // safe pair still resolves
+					{ pattern: "(a|a)+$", input: evilInput }, // catastrophic -> timed out -> false
+				],
+				300,
+			);
+			const elapsed = Date.now() - start;
+			expect(out[0]).toBe(true);
+			expect(out[1]).toBe(false);
+			expect(elapsed).toBeLessThan(2000); // bounded by the ~300ms timeout, not 77s
+		});
+
+		it("rejects nested-quantifier bombs via the pre-filter without running them", async () => {
+			const out = await safeRegexTestBatch([{ pattern: "(a+)+$", input: "a".repeat(40) + "!" }]);
+			expect(out).toEqual([false]);
+		});
+
+		it("returns all false for an empty or non-string batch safely", async () => {
+			expect(await safeRegexTestBatch([])).toEqual([]);
+			expect(await safeRegexTestBatch([{ pattern: 123 as any, input: "x" }])).toEqual([false]);
 		});
 	});
 });

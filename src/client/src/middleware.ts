@@ -58,6 +58,7 @@ export const config = {
 		"/realtime",
 		"/scanner",
 		"/memory",
+		"/openapi-spec",
 		"/alerts",
 		"/alerts/:path*",
 		"/evaluations",
