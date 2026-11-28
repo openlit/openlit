@@ -27,7 +27,7 @@ RUN npm install && npx prisma generate && npm run build
 # Cross-compile for the image platform. Do not default TARGETARCH: openlit
 # 1.24.0–2.1.0 arm64 images shipped amd64 otelcontribcol/opampsupervisor
 # (https://github.com/openlit/openlit/issues/1747), so 4317/4318 never opened.
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine@sha256:8e02eb337d9e0ea459e041f1ee5eece41cbb61f1d83e7d883a3e2fb4862063fa AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS go-builder
 
 ARG TARGETOS
 ARG TARGETARCH
