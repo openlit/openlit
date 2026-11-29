@@ -55,12 +55,17 @@ class Custom(Guard):
         if self._pattern:
             match = self._pattern.search(text)
             if match:
+                # Report only the guard name, never the matched substring: a
+                # Custom guard is commonly configured to detect secret-shaped
+                # strings, and the explanation is exported verbatim to OTel span
+                # events (regardless of capture_message_content), which would
+                # leak the matched secret into telemetry.
                 return GuardResult(
                     action=self._action,
                     score=1.0,
                     guard_name=self.name,
                     classification="pattern_match",
-                    explanation=f"Custom pattern matched: {match.group()!r}",
+                    explanation=f"Custom guard '{self.name}' pattern matched.",
                 )
 
         if self._callable is not None:
