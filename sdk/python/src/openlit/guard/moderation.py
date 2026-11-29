@@ -7,7 +7,6 @@ Uses local keyword/regex patterns.  Phases: preflight + postflight.
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 from typing import List, Optional, Tuple
 
 from openlit.guard._base import Guard, GuardPhase, GuardResult
@@ -103,15 +102,6 @@ class Moderation(Guard):
         super().__init__(action=action, **kwargs)
         all_words = _BUILTIN_WORDS + (custom_words or [])
         self._profanity_re = _build_profanity_pattern(all_words)
-
-    def run(self, text: str, phase: GuardPhase) -> GuardResult:
-        result = super().run(text, phase)
-        if result.transformed_text is None or not self._max_scan_length:
-            return result
-        suffix = text[self._max_scan_length :]
-        if not suffix:
-            return result
-        return replace(result, transformed_text=result.transformed_text + suffix)
 
     def evaluate(self, text: str) -> GuardResult:
         profanity_matches = self._profanity_re.findall(text)

@@ -79,14 +79,6 @@ export class Moderation extends Guard {
     this._profanityRe = buildProfanityPattern(allWords);
   }
 
-  run(text: string, phase: GuardPhase): GuardResult {
-    const result = super.run(text, phase);
-    if (result.transformedText === null || !this._maxScanLength) return result;
-    const suffix = text.slice(this._maxScanLength);
-    if (!suffix) return result;
-    return { ...result, transformedText: result.transformedText + suffix };
-  }
-
   evaluate(text: string): GuardResult {
     const profanityMatches = text.match(this._profanityRe);
     const toxicityHits = TOXICITY_PATTERNS.some((pat) => pat.test(text));
