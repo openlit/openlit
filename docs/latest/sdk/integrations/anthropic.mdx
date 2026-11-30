@@ -37,6 +37,8 @@ The integration is compatible with:
       </Step>
       <IntegrationMethods />
     </Steps>
+
+    When an `AsyncAnthropic` client requests a Message with `messages.with_streaming_response.create(...)` and the default `stream=False`, the response body stays unread until your application consumes it. Calling `await response.parse()` records the message ID, finish reason, and token counts. Closing an unread response records the operation duration and leaves token usage unset.
   </Tab>
 
   <Tab title="Go">
