@@ -27,6 +27,14 @@ The integration is compatible with:
             ```shell
             pip install openlit
             ```
+
+            Starting with version 1.14.0, the Anthropic Python SDK also emits a span with token usage. To record each Messages call once with OpenLIT, set this in your application's environment before creating Anthropic clients:
+
+            ```shell
+            export ANTHROPIC_OPEN_TELEMETRY=false
+            ```
+
+            To configure a single client, pass `open_telemetry=False` to `anthropic.Anthropic(...)` or `anthropic.AsyncAnthropic(...)`.
           </Tab>
           <Tab title="Typescript">
             ```shell
