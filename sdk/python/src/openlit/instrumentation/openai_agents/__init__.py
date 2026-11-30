@@ -177,7 +177,7 @@ class OpenAIAgentsInstrumentor(BaseInstrumentor):
             agent_creation_registry=agent_registry,
         )
 
-        self._processor = processor
+        self._processor = processor  # pylint: disable=attribute-defined-outside-init
 
         # Integrate with OpenAI Agents' native tracing system
         try:
@@ -203,7 +203,7 @@ class OpenAIAgentsInstrumentor(BaseInstrumentor):
         processor = getattr(self, "_processor", None)
         if processor is None:
             return
-        self._processor = None
+        self._processor = None  # pylint: disable=attribute-defined-outside-init
         try:
             from agents import set_trace_processors
             from agents.tracing import get_trace_provider

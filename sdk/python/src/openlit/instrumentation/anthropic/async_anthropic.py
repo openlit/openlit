@@ -98,7 +98,7 @@ def async_messages(
         @property
         def __class__(self):
             """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
-            return type(self.__wrapped__)
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
@@ -383,7 +383,7 @@ def async_messages_stream(
         @property
         def __class__(self):
             """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
-            return type(self.__wrapped__)
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped stream object."""

@@ -1,3 +1,4 @@
+# pylint: disable=missing-class-docstring, missing-function-docstring, wrong-import-position
 """Regression tests: OpenAIAgentsInstrumentor.uninstrument() undoes only its own setup.
 
 It used to call ``set_trace_processors([])``, which also dropped processors the
@@ -13,7 +14,6 @@ agents = pytest.importorskip("agents")
 from agents import Agent, add_trace_processor
 from agents.tracing import get_trace_provider
 from agents.tracing.processor_interface import TracingProcessor
-from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
@@ -21,12 +21,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 )
 
 from openlit._config import OpenlitConfig
+from openlit.instrumentation import openai_agents as openai_agents_module
 from openlit.instrumentation.openai_agents import OpenAIAgentsInstrumentor
 
 _EXPORTER = InMemorySpanExporter()
 _PROVIDER = TracerProvider()
 _PROVIDER.add_span_processor(SimpleSpanProcessor(_EXPORTER))
-trace.set_tracer_provider(_PROVIDER)
 
 
 class _AppProcessor(TracingProcessor):
@@ -59,7 +59,14 @@ def _create_agent_spans():
     return [s.name for s in _EXPORTER.get_finished_spans()]
 
 
-def test_uninstrument_keeps_app_processor_and_removes_agent_wrapper():
+def test_uninstrument_keeps_app_processor_and_removes_agent_wrapper(monkeypatch):
+    # Route the instrumentor's spans to this test's provider without touching the
+    # process-wide tracer provider (it can only be set once per process).
+    monkeypatch.setattr(
+        openai_agents_module.trace,
+        "get_tracer",
+        lambda *args, **kwargs: _PROVIDER.get_tracer("test-openai-agents"),
+    )
     OpenlitConfig.reset_to_defaults()
     instrumentor = OpenAIAgentsInstrumentor()
     instrumentor.instrument(disable_metrics=True)

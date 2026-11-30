@@ -97,7 +97,7 @@ def async_chat_completions(
         @property
         def __class__(self):
             """Preserve isinstance(response, openai.AsyncStream) checks (#1704)."""
-            return type(self.__wrapped__)
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
@@ -398,7 +398,7 @@ def async_responses(
         @property
         def __class__(self):
             """Preserve isinstance(response, openai.AsyncStream) checks (#1704)."""
-            return type(self.__wrapped__)
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""

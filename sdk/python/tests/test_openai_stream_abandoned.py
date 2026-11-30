@@ -1,3 +1,4 @@
+# pylint: disable=missing-class-docstring, missing-function-docstring
 """Spans from streams a caller abandons are exported (#1828).
 
 ``TracedSyncStream`` / ``TracedAsyncStream`` ended their span on ``StopIteration``,
