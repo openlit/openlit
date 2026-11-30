@@ -98,6 +98,68 @@ def handle_not_given(value, default=None):
     return value
 
 
+def set_openai_request_params(span, kwargs):
+    """
+    Set the request parameters the caller sent, so a failed call keeps them.
+
+    Provider defaults are not written: they are not facts about the request.
+    """
+
+    max_tokens = handle_not_given(kwargs.get("max_tokens"))
+    if max_tokens is None:
+        max_tokens = handle_not_given(kwargs.get("max_output_tokens"))
+    if max_tokens is None:
+        max_tokens = handle_not_given(kwargs.get("max_completion_tokens"))
+
+    seed = handle_not_given(kwargs.get("seed"))
+    if seed is not None:
+        try:
+            seed = int(seed)
+        except (TypeError, ValueError):
+            seed = None
+
+    stop = handle_not_given(kwargs.get("stop"))
+
+    attributes = {
+        SemanticConvention.GEN_AI_REQUEST_SEED: seed,
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS: max_tokens,
+        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES: stop,
+        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE: handle_not_given(
+            kwargs.get("temperature")
+        ),
+        SemanticConvention.GEN_AI_REQUEST_TOP_P: handle_not_given(kwargs.get("top_p")),
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY: handle_not_given(
+            kwargs.get("frequency_penalty")
+        ),
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY: handle_not_given(
+            kwargs.get("presence_penalty")
+        ),
+        SemanticConvention.GEN_AI_REQUEST_USER: handle_not_given(kwargs.get("user")),
+    }
+
+    # Match successful spans: skip the provider defaults ("auto", n=1).
+    req_tier = handle_not_given(kwargs.get("service_tier"))
+    if req_tier and str(req_tier) != "auto":
+        attributes[SemanticConvention.OPENAI_REQUEST_SERVICE_TIER] = str(req_tier)
+
+    n_choices = handle_not_given(kwargs.get("n"))
+    if n_choices is not None and n_choices != 1:
+        try:
+            attributes[SemanticConvention.GEN_AI_REQUEST_CHOICE_COUNT] = int(n_choices)
+        except (TypeError, ValueError):
+            pass
+
+    reasoning = handle_not_given(kwargs.get("reasoning"))
+    if isinstance(reasoning, dict):
+        effort = reasoning.get("effort")
+        if effort:
+            attributes[SemanticConvention.GEN_AI_REQUEST_REASONING_EFFORT] = effort
+
+    for key, value in attributes.items():
+        if value is not None:
+            span.set_attribute(key, value)
+
+
 def extract_reasoning_content(payload):
     """Return OpenAI-compatible reasoning text from a message or delta payload."""
     if not isinstance(payload, dict):
@@ -857,7 +919,7 @@ def process_response_chunk(scope, chunk):
             else None
         )
 
-        usage = response_data.get("usage", {})
+        usage = response_data.get("usage") or {}
         scope._input_tokens = usage.get("input_tokens", 0)
         scope._output_tokens = usage.get("output_tokens", 0)
 
@@ -1169,7 +1231,8 @@ def common_response_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Record metrics
     if not disable_metrics:
@@ -1340,7 +1403,7 @@ def process_response_response(
     scope._response_model = response_dict.get("model", "")
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     scope._input_tokens = usage.get("input_tokens", 0)
     scope._output_tokens = usage.get("output_tokens", 0)
 
@@ -1699,7 +1762,8 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Record metrics
     if not disable_metrics:
@@ -1800,20 +1864,19 @@ def process_chat_response(
         scope._reasoning_content = reasoning_content
     scope._response_id = response_dict.get("id", "")
     scope._response_model = response_dict.get("model", "")
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
-    scope._output_tokens = response_dict.get("usage", {}).get("completion_tokens", 0)
+    usage = response_dict.get("usage") or {}
+    scope._input_tokens = usage.get("prompt_tokens", 0)
+    scope._output_tokens = usage.get("completion_tokens", 0)
 
     # OpenAI chat completions report reasoning tokens under
     # usage.completion_tokens_details.reasoning_tokens (o1/o3 family). These are
     # a subset of completion_tokens, which already includes them.
     scope._reasoning_tokens = extract_reasoning_tokens(
-        response_dict.get("usage", {}), "completion_tokens_details"
+        usage, "completion_tokens_details"
     )
 
     # Extract cache tokens (OpenAI prompt caching)
-    prompt_tokens_details = (
-        response_dict.get("usage", {}).get("prompt_tokens_details", {}) or {}
-    )
+    prompt_tokens_details = usage.get("prompt_tokens_details", {}) or {}
     if not isinstance(prompt_tokens_details, dict):
         prompt_tokens_details = {}
     scope._cache_read_input_tokens = prompt_tokens_details.get("cached_tokens", 0) or 0
@@ -2000,7 +2063,13 @@ def common_image_logic(
     """
 
     # Calculate cost
-    cost = get_image_model_cost(
+    images = scope._response_dict.get("data")
+    image_count = (
+        len(images)
+        if images is not None
+        else handle_not_given(scope._kwargs.get("n"), 1)
+    )
+    cost = image_count * get_image_model_cost(
         request_model,
         pricing_info,
         scope._kwargs.get("size", "1024x1024"),
@@ -2354,7 +2423,8 @@ def process_embedding_response(
     scope._start_time = start_time
     scope._end_time = time.time()
     scope._span = span
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    usage = response_dict.get("usage") or {}
+    scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
     scope._server_address, scope._server_port = server_address, server_port
