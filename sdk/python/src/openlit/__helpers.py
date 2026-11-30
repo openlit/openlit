@@ -9,8 +9,10 @@ import inspect
 import os
 import json
 import logging
+import ntpath
 from collections import OrderedDict
 from contextvars import ContextVar
+from functools import lru_cache
 from urllib.parse import urlparse
 from typing import Any, Dict, List, Optional, Tuple, Union
 import math
@@ -396,6 +398,68 @@ def general_tokens(text):
     return math.ceil(len(text) / 2)
 
 
+# Model makers whose own list prices may be used by ``_fallback_chat_pricing``.
+# Hosts of open-weight models (Groq, Together AI, Fireworks AI) are left out so
+# a self-hosted model served by Ollama or vLLM under the same id is never billed
+# at a third party's rate.
+_FALLBACK_PRICING_PROVIDERS = frozenset(
+    {"anthropic", "openai", "google", "deepseek", "mistral", "xai", "cohere"}
+)
+
+
+def _load_llm_prices():
+    """
+    Import the optional ``llm-prices`` package, or return ``None``.
+
+    It is a third-party pricing table, so it is an opt-in extra
+    (``pip install "openlit[pricing]"``) pinned to one reviewed release rather
+    than a required dependency every OpenLIT install pulls in and imports.
+    Without it, models missing from ``pricing.json`` cost 0 as before.
+    """
+
+    try:
+        import llm_prices  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return None
+    return llm_prices
+
+
+@lru_cache(maxsize=512)
+def _fallback_chat_pricing(model):
+    """
+    Price a chat model that the OpenLIT pricing file does not list.
+
+    Uses the optional ``llm-prices`` table (the ``pricing`` extra), which needs no network access and
+    resolves dated snapshots, ``-latest`` ids, provider prefixes and Bedrock /
+    Vertex ids. Returns an entry shaped like a ``pricing.json`` ``chat`` row
+    (USD per 1K tokens, cache read and 5-minute cache write included when the
+    provider lists them), or ``None`` when the model is unknown.
+    """
+
+    llm_prices = _load_llm_prices()
+    if llm_prices is None:
+        return None
+    try:
+        price = llm_prices.lookup(model)
+    except Exception:
+        return None
+    if price is None or price.provider not in _FALLBACK_PRICING_PROVIDERS:
+        return None
+    if price.input is None or price.output is None:
+        return None
+
+    model_pricing = {
+        "promptPrice": price.input / 1000,
+        "completionPrice": price.output / 1000,
+    }
+    if price.cache_read is not None:
+        model_pricing["cacheReadPrice"] = price.cache_read / 1000
+    cache_write = price.cache_write.get("5m")
+    if cache_write is not None:
+        model_pricing["cacheCreationPrice"] = cache_write / 1000
+    return model_pricing
+
+
 def get_chat_model_cost(
     model,
     pricing_info,
@@ -428,13 +492,21 @@ def get_chat_model_cost(
     subtracted) when a dedicated cache price exists. This keeps the result
     identical to the legacy behaviour for every model that has no cache pricing
     configured, regardless of the token-accounting convention.
+
+    Offline fallback:
+        A model missing from ``pricing_info`` (or every model, when the pricing
+        file could not be fetched and ``pricing_info`` is empty) is priced from
+        the optional ``llm-prices`` table, see ``_fallback_chat_pricing``.
+        Entries in ``pricing_info`` always take precedence.
     """
 
     try:
-        chat_pricing = pricing_info["chat"]
+        chat_pricing = (pricing_info or {}).get("chat") or {}
         model_pricing = chat_pricing.get(model)
         if model_pricing is None and "/" in model:
             model_pricing = chat_pricing.get(model.split("/", 1)[1])
+        if model_pricing is None:
+            model_pricing = _fallback_chat_pricing(model)
         if model_pricing is None:
             return 0
 
@@ -521,7 +593,10 @@ def fetch_pricing_info(pricing_json=None):
     """
 
     if pricing_json:
-        is_url = urlparse(pricing_json).scheme != ""
+        is_url = (
+            bool(urlparse(pricing_json).scheme)
+            and not ntpath.splitdrive(pricing_json)[0]
+        )
         if is_url:
             pricing_url = pricing_json
         else:
@@ -1111,7 +1186,7 @@ def record_completion_metrics(
         )
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
-    if "genai_cost" in metrics:
+    if "genai_cost" in metrics and cost is not None:
         metrics["genai_cost"].record(cost, base_attributes)
 
 
@@ -1300,7 +1375,7 @@ def record_embedding_metrics(
     )
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
-    if "genai_cost" in metrics:
+    if "genai_cost" in metrics and cost is not None:
         metrics["genai_cost"].record(cost, base_attributes)
 
 

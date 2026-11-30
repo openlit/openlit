@@ -23,8 +23,23 @@
  * Must stay in sync with: sdk/python/src/openlit/guard/_integration.py
  */
 
-import { Guard, GuardAction, GuardDeniedError } from './base';
+import { Guard, GuardAction, GuardDeniedError, GuardPhase } from './base';
 import { Pipeline } from './pipeline';
+
+let warnedStreamingPostflight = false;
+
+function hasPostflightGuard(pipeline: Pipeline): boolean {
+  return pipeline.guards.some((g) => g.supportsPhase(GuardPhase.POSTFLIGHT));
+}
+
+function isStreamLike(value: any): boolean {
+  return (
+    value != null &&
+    (typeof value[Symbol.asyncIterator] === 'function' ||
+      typeof value.tee === 'function' ||
+      typeof value.toReadableStream === 'function')
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Provider-specific text extractors
@@ -250,7 +265,20 @@ function applyPostflight(
   extractOutput: Extractor,
 ): any {
   const outputText = extractOutput(response);
-  if (!outputText) return response;
+  if (!outputText) {
+    // Streamed responses are async-iterables; buffering them here would change
+    // the method's return contract, so postflight guards (redaction/moderation)
+    // cannot run on streamed output. Warn once rather than skip silently, so the
+    // gap is visible to anyone relying on a postflight guard with stream: true.
+    if (!warnedStreamingPostflight && hasPostflightGuard(pipeline) && isStreamLike(response)) {
+      warnedStreamingPostflight = true;
+      console.warn(
+        'openlit guard: postflight guards do not run on streamed responses; ' +
+          'output is not redacted/moderated when stream is enabled.',
+      );
+    }
+    return response;
+  }
 
   const result = pipeline.evaluate(outputText, 'postflight');
 

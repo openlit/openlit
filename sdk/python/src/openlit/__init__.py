@@ -5,10 +5,12 @@ This module sets up the openLIT configuration and instrumentation for various
 large language models (LLMs).
 """
 
+from copy import copy
 from typing import Any, Dict
 from asyncio import CancelledError
 import logging
 import os
+import re
 from importlib.util import find_spec
 from inspect import iscoroutinefunction, unwrap
 from functools import wraps
@@ -555,6 +557,54 @@ def get_prompt(
         return None
 
 
+# Environment variables that change how Python, OpenSSL, the dynamic loader, or
+# spawned processes load code / certificates / route traffic. Vault's
+# should_set_env must never set these even if the backend returns them, so a
+# spoofed or MITM'd response cannot gain code execution or TLS interception.
+_UNSAFE_ENV_KEYS = frozenset(
+    {
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "PYTHONHOME",
+        "PYTHONEXECUTABLE",
+        "OPENSSL_CONF",
+        "OPENSSL_ENGINES",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "PATH",
+        "HOME",
+        "IFS",
+        "BASH_ENV",
+        "ENV",
+        "SHELLOPTS",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_PAGER",
+        "NODE_OPTIONS",
+        "NODE_EXTRA_CA_CERTS",
+        "NODE_TLS_REJECT_UNAUTHORIZED",
+        "PERL5LIB",
+        "PERL5OPT",
+        "RUBYOPT",
+        "RUBYLIB",
+    }
+)
+
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _is_unsafe_env_key(key: str) -> bool:
+    """True if ``key`` is a runtime-sensitive env var Vault must not set."""
+    upper = key.upper()
+    return (
+        upper in _UNSAFE_ENV_KEYS
+        or upper.startswith("LD_")
+        or upper.startswith("DYLD_")
+        or upper.endswith("_PROXY")
+    )
+
+
 def get_secrets(url=None, api_key=None, key=None, tags=None, should_set_env=None):
     """
     Retrieve & returns the secrets from OpenLIT Vault & sets all to env is should_set_env is True
@@ -600,6 +650,17 @@ def get_secrets(url=None, api_key=None, key=None, tags=None, should_set_env=None
 
         if should_set_env is True:
             for token, value in res.items():
+                # Only set plain, app-level secrets. Refuse runtime-sensitive
+                # variables and malformed names so a spoofed/MITM'd vault
+                # response cannot gain code execution or TLS interception.
+                if not isinstance(token, str) or not _ENV_KEY_RE.match(token):
+                    continue
+                if _is_unsafe_env_key(token):
+                    logger.warning(
+                        "Vault: refusing to set runtime-sensitive environment variable '%s'",
+                        token,
+                    )
+                    continue
                 os.environ[token] = str(value)
         return vault_response
     except requests.RequestException as error:
@@ -900,6 +961,23 @@ class using_attributes(ContextDecorator):
     def __init__(self, attributes: Dict[str, Any]):
         self._attributes = attributes
         self._token = None
+
+    def __call__(self, func):
+        if iscoroutinefunction(func):
+
+            @wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                with self._recreate_cm():
+                    return await func(*args, **kwargs)
+
+            return async_wrapper
+        return super().__call__(func)
+
+    def _recreate_cm(self):
+        # Keep subclass state without assuming its constructor signature.
+        context = copy(self)
+        context._token = None
+        return context
 
     def __enter__(self):
         self._token = set_custom_attributes(self._attributes)

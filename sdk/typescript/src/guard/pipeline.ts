@@ -55,14 +55,31 @@ export class Pipeline {
       try {
         result = guard.run(currentText, guardPhase);
       } catch (e) {
-        if (this._failOpen) {
+        if (!this._failOpen) {
+          throw e;
+        }
+        // A `deny` guard is a hard security control; allowing the input when it
+        // throws silently disables it (an attacker who can make the guard throw
+        // would bypass it). Deny guards therefore fail closed even under
+        // failOpen; redact/warn guards still fail open.
+        if (guard.action === GuardAction.DENY) {
+          console.warn(
+            `Guard '${guard.name}' raised during ${phase} evaluation; failing closed -> deny`,
+            e,
+          );
+          result = makeGuardResult({
+            action: GuardAction.DENY,
+            score: 1.0,
+            guardName: guard.name,
+            classification: 'guard_error',
+            explanation: `Guard '${guard.name}' failed to evaluate and was denied (fail-closed).`,
+          });
+        } else {
           console.warn(
             `Guard '${guard.name}' raised during ${phase} evaluation; fail-open -> allow`,
             e,
           );
           result = makeGuardResult({ guardName: guard.name });
-        } else {
-          throw e;
         }
       }
 
