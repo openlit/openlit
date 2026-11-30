@@ -69,7 +69,7 @@ class MessageBody(HTTP.AsyncByteStream):
 
 
 @pytest.fixture(name="instrument")
-def instrument_messages(monkeypatch):
+def instrument_messages(monkeypatch, request):
     """Install only the wrapper under test and capture its telemetry locally."""
     monkeypatch.setenv("ANTHROPIC_OPEN_TELEMETRY", "false")
     OpenlitConfig.reset_to_defaults()
@@ -86,10 +86,10 @@ def instrument_messages(monkeypatch):
             "genai_server_ttft",
         )
     }
-    event_spans = []
+    events = []
     logger = Mock()
-    logger.emit.side_effect = lambda _event: event_spans.append(
-        trace.get_current_span().get_span_context()
+    logger.emit.side_effect = lambda event: events.append(
+        (event, trace.get_current_span().get_span_context())
     )
     wrapper = async_messages(
         "test",
@@ -97,7 +97,7 @@ def instrument_messages(monkeypatch):
         "test",
         provider.get_tracer(__name__),
         {},
-        True,
+        getattr(request, "param", True),
         metrics,
         False,
         event_provider=logger,
@@ -105,7 +105,7 @@ def instrument_messages(monkeypatch):
     monkeypatch.setattr(
         AsyncMessages, "create", FunctionWrapper(AsyncMessages.create, wrapper)
     )
-    return exporter, metrics, event_spans
+    return exporter, metrics, events
 
 
 def make_client(body):
@@ -127,7 +127,7 @@ def make_client(body):
 @pytest.mark.parametrize("reader", ["parse", "custom", "json", "read", "other-task"])
 async def test_async_raw_message_records_caller_read(instrument, reader):
     """Lazy reads keep SDK types, cached parsing, tool content and token counts."""
-    exporter, metrics, event_spans = instrument
+    exporter, metrics, events = instrument
     body = MessageBody()
     async with make_client(body) as client:
         async with client.messages.with_streaming_response.create(
@@ -150,6 +150,8 @@ async def test_async_raw_message_records_caller_read(instrument, reader):
                 )
                 assert message is await response.parse()
                 assert message.stop_reason == "tool_use"
+            if reader in {"parse", "custom", "other-task"}:
+                assert len(exporter.get_finished_spans()) == 1
     (span,) = exporter.get_finished_spans()
     assert body.reads == 1
     assert span.attributes["gen_ai.response.id"] == "msg_1"
@@ -164,7 +166,7 @@ async def test_async_raw_message_records_caller_read(instrument, reader):
             "arguments": {"q": "weather"},
         }
     ]
-    assert event_spans == [span.get_span_context()]
+    assert [context for _, context in events] == [span.get_span_context()]
     assert [
         entry.args[0]
         for entry in metrics["genai_client_usage_tokens"].record.call_args_list
@@ -175,7 +177,7 @@ async def test_async_raw_message_records_caller_read(instrument, reader):
 @pytest.mark.asyncio
 async def test_async_raw_message_closed_unread(instrument):
     """A discarded response releases the body without manufacturing usage."""
-    exporter, metrics, event_spans = instrument
+    exporter, metrics, events = instrument
     body = MessageBody()
     async with make_client(body) as client:
         async with client.messages.with_streaming_response.create(
@@ -186,10 +188,53 @@ async def test_async_raw_message_closed_unread(instrument):
     assert body.reads == 0
     assert "gen_ai.usage.input_tokens" not in span.attributes
     assert "gen_ai.usage.output_tokens" not in span.attributes
-    assert not event_spans
+    assert not events
     metrics["genai_client_usage_tokens"].record.assert_not_called()
     metrics["genai_cost"].record.assert_not_called()
     assert metrics["genai_client_operation_duration"].record.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instrument", [True, False], indirect=True)
+async def test_async_raw_tool_definitions_follow_content_capture(instrument):
+    """Request tool schemas follow the same capture setting as messages."""
+    exporter, _, events = instrument
+    tools = [
+        {
+            "name": "lookup",
+            "description": "Fixture tool schema",
+            "input_schema": {"type": "object", "properties": {"q": {"type": "string"}}},
+        }
+    ]
+    async with make_client(MessageBody()) as client:
+        async with client.messages.with_streaming_response.create(
+            **REQUEST, tools=tools
+        ) as response:
+            await response.parse()
+    (span,) = exporter.get_finished_spans()
+    ((event, _),) = events
+    assert ("gen_ai.tool.definitions" in event.attributes) == (
+        "gen_ai.output.messages" in span.attributes
+    )
+    assert span.attributes["gen_ai.usage.output_tokens"] == 7
+    assert "openlit.agent.version_hash" in event.attributes
+
+
+@pytest.mark.asyncio
+async def test_async_raw_telemetry_decode_failure_keeps_close_behavior(instrument, monkeypatch):
+    """Decoding buffered bytes for telemetry cannot fail an otherwise successful close."""
+    exporter, metrics, events = instrument
+    decoder = Mock(spec=json)
+    decoder.loads.side_effect = RecursionError("telemetry decoder error")
+    monkeypatch.setattr("openlit.instrumentation.anthropic.async_anthropic.json", decoder)
+    async with make_client(MessageBody()) as client:
+        async with client.messages.with_streaming_response.create(**REQUEST) as response:
+            assert json.loads(await response.read()) == MESSAGE
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes["error.type"] == "RecursionError"
+    assert sum(event.name == "exception" for event in span.events) == 1
+    metrics["genai_client_usage_tokens"].record.assert_not_called()
+    assert not events
 
 
 @pytest.mark.asyncio

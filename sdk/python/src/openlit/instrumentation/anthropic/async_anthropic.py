@@ -58,7 +58,7 @@ def _trace_raw_response(response, finish):
             return
         try:
             message = json.loads(body)
-        except ValueError as error:
+        except (ValueError, RecursionError) as error:
             finish_once(error=error)
         else:
             finish_once(message)
