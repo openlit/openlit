@@ -738,8 +738,8 @@ def _read_usage(scope, usage, input_key, output_key):
     details = usage.get(f"{input_key}_details")
     if not isinstance(details, dict):
         details = {}
-    scope._cache_read_input_tokens = details.get("cached_tokens", 0) or 0
-    scope._cache_creation_input_tokens = details.get("cache_write_tokens", 0) or 0
+    scope._cache_read_input_tokens = details.get("cached_tokens")
+    scope._cache_creation_input_tokens = details.get("cache_write_tokens")
 
 
 def _set_usage_attributes(scope, request_model, pricing_info):
@@ -1233,6 +1233,7 @@ def common_response_logic(
             scope._ttft,
             is_stream=is_stream,
             time_per_chunk_observations=inter_chunk_durations,
+            record_zero_tokens=True,
         )
 
 
@@ -1691,6 +1692,7 @@ def common_chat_logic(
             scope._ttft,
             is_stream=is_stream,
             time_per_chunk_observations=inter_chunk_durations,
+            record_zero_tokens=True,
         )
 
 

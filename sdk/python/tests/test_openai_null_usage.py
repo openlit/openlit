@@ -256,8 +256,26 @@ def _assert_embedding_span(exporter):
         ({"completion_tokens": 3}, None, 3),
         ({"prompt_tokens": 5}, 5, None),
         ({"prompt_tokens": 5, "completion_tokens": 3}, 5, 3),
+        ({"prompt_tokens": 0, "completion_tokens": 0}, 0, 0),
+        (
+            {
+                "prompt_tokens": 5,
+                "completion_tokens": 3,
+                "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 2},
+            },
+            5,
+            3,
+        ),
     ],
-    ids=["absent", "reported-zero", "output-only", "input-only", "complete"],
+    ids=[
+        "absent",
+        "reported-zero",
+        "output-only",
+        "input-only",
+        "complete",
+        "both-zero",
+        "cache",
+    ],
 )
 def test_chat_stream_reports_only_known_usage(usage, input_tokens, output_tokens):
     """A missing count leaves its signal empty while request timing is still measured."""
@@ -288,11 +306,18 @@ def test_chat_stream_reports_only_known_usage(usage, input_tokens, output_tokens
 
     attrs = _ok_span_attributes(exporter)
     event_attrs = events.emit.call_args.args[0].attributes
+    details = (usage or {}).get("prompt_tokens_details", {})
     for signal in (attrs, event_attrs):
         assert signal.get(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS) == input_tokens
         assert (
             signal.get(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS) == output_tokens
         )
+        assert signal.get(
+            SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS
+        ) == details.get("cached_tokens")
+        assert signal.get(
+            SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS
+        ) == details.get("cache_write_tokens")
 
     if None in (input_tokens, output_tokens):
         assert SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE not in attrs
@@ -311,7 +336,7 @@ def test_chat_stream_reports_only_known_usage(usage, input_tokens, output_tokens
     assert token_points == {
         kind: count
         for kind, count in (("input", input_tokens), ("output", output_tokens))
-        if count
+        if count is not None
     }
     metrics["genai_client_operation_duration"].record.assert_called_once()
 

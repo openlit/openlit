@@ -1102,6 +1102,7 @@ def record_completion_metrics(
     error_type=None,
     is_stream=False,
     time_per_chunk_observations=None,
+    record_zero_tokens=False,
 ):
     """
     Record completion metrics for the operation with proper OTel token type attributes.
@@ -1109,6 +1110,9 @@ def record_completion_metrics(
     For gen_ai.client.token.usage, only gen_ai.token.type "input" and "output" are
     used per OTel GenAI semantic conventions; reasoning/total must not be recorded
     on this metric.
+
+    Set record_zero_tokens when the caller distinguishes a provider's zero from
+    missing usage (None). Other callers may use zero as their missing value.
 
     When the operation ended in an error, pass error_type so that
     gen_ai.client.operation.duration is recorded with error.type (OTel semconv
@@ -1136,14 +1140,14 @@ def record_completion_metrics(
     )
 
     # Record token usage with proper token type (OTel compliant)
-    if input_tokens:
+    if input_tokens or (record_zero_tokens and input_tokens == 0):
         input_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_INPUT,
         }
         metrics["genai_client_usage_tokens"].record(input_tokens, input_attributes)
 
-    if output_tokens:
+    if output_tokens or (record_zero_tokens and output_tokens == 0):
         output_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_OUTPUT,
