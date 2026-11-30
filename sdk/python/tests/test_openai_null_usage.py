@@ -15,6 +15,7 @@ objects built the way the SDK builds them, with no network and no API key.
 """
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from openai.types import CreateEmbeddingResponse
@@ -125,7 +126,7 @@ def _openai_instance(base_url="http://localhost:11434/v1"):
     return SimpleNamespace(_client=SimpleNamespace(base_url=base_url))
 
 
-def _wrapper(factory, tracer):
+def _wrapper(factory, tracer, metrics=None, event_provider=None):
     return factory(
         version="test-version",
         environment="test-env",
@@ -133,8 +134,9 @@ def _wrapper(factory, tracer):
         tracer=tracer,
         pricing_info={},
         capture_message_content=True,
-        metrics=None,
-        disable_metrics=True,
+        metrics=metrics,
+        disable_metrics=metrics is None,
+        event_provider=event_provider,
     )
 
 
@@ -209,11 +211,11 @@ def _ok_span_attributes(exporter):
     return span.attributes
 
 
-def _assert_tokens(attrs, input_tokens, output_tokens):
-    # Without reported usage the instrumentation estimates both counts from the
-    # message text: ceil(len(text) / 2).
-    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == input_tokens
-    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == output_tokens
+def _assert_no_usage(attrs):
+    assert SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS not in attrs
+    assert SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS not in attrs
+    assert SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE not in attrs
+    assert SemanticConvention.GEN_AI_USAGE_COST not in attrs
 
 
 def _assert_chat_span(exporter):
@@ -221,7 +223,7 @@ def _assert_chat_span(exporter):
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_ID] == "chatcmpl-1"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_MODEL] == "ministral-3:3b"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("stop",)
-    _assert_tokens(attrs, input_tokens=5, output_tokens=2)
+    _assert_no_usage(attrs)
 
 
 def _assert_background_span(exporter):
@@ -229,7 +231,7 @@ def _assert_background_span(exporter):
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_ID] == "resp_1"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_MODEL] == "gpt-4o-mini"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("queued",)
-    _assert_tokens(attrs, input_tokens=2, output_tokens=0)
+    _assert_no_usage(attrs)
 
 
 def _assert_stream_span(exporter):
@@ -237,13 +239,81 @@ def _assert_stream_span(exporter):
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_ID] == "resp_stream_1"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_MODEL] == "gpt-4o-mini"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("completed",)
-    _assert_tokens(attrs, input_tokens=2, output_tokens=2)
+    _assert_no_usage(attrs)
 
 
 def _assert_embedding_span(exporter):
     attrs = _ok_span_attributes(exporter)
     assert attrs[SemanticConvention.GEN_AI_REQUEST_MODEL] == "nomic-embed-text"
     assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
+
+
+@pytest.mark.parametrize(
+    ("usage", "input_tokens", "output_tokens"),
+    [
+        (None, None, None),
+        ({"prompt_tokens": 0, "completion_tokens": 3}, 0, 3),
+        ({"completion_tokens": 3}, None, 3),
+        ({"prompt_tokens": 5}, 5, None),
+        ({"prompt_tokens": 5, "completion_tokens": 3}, 5, 3),
+    ],
+    ids=["absent", "reported-zero", "output-only", "input-only", "complete"],
+)
+def test_chat_stream_reports_only_known_usage(usage, input_tokens, output_tokens):
+    """A missing count leaves its signal empty while request timing is still measured."""
+    tracer, exporter = _tracer_and_exporter()
+    metrics = {
+        name: Mock()
+        for name in (
+            "genai_client_usage_tokens",
+            "genai_client_operation_duration",
+            "genai_server_ttft",
+            "genai_server_tbt",
+            "genai_cost",
+        )
+    }
+    events = Mock()
+    wrapper = _wrapper(chat_completions, tracer, metrics=metrics, event_provider=events)
+    chunks = [{"choices": [{"delta": {"content": "pong"}, "finish_reason": "stop"}]}]
+    if usage is not None:
+        chunks.append({"choices": [], "usage": usage})
+
+    with wrapper(
+        _returning(FakeRawSyncStream(chunks)),
+        _openai_instance(),
+        [],
+        {**_CHAT_KWARGS, "stream": True},
+    ) as stream:
+        assert list(stream) == chunks
+
+    attrs = _ok_span_attributes(exporter)
+    event_attrs = events.emit.call_args.args[0].attributes
+    for signal in (attrs, event_attrs):
+        assert signal.get(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS) == input_tokens
+        assert (
+            signal.get(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS) == output_tokens
+        )
+
+    if None in (input_tokens, output_tokens):
+        assert SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE not in attrs
+        assert SemanticConvention.GEN_AI_USAGE_COST not in attrs
+        metrics["genai_cost"].record.assert_not_called()
+    else:
+        assert (
+            attrs[SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE]
+            == input_tokens + output_tokens
+        )
+        metrics["genai_cost"].record.assert_called_once()
+    token_points = {
+        call.args[1][SemanticConvention.GEN_AI_TOKEN_TYPE]: call.args[0]
+        for call in metrics["genai_client_usage_tokens"].record.call_args_list
+    }
+    assert token_points == {
+        kind: count
+        for kind, count in (("input", input_tokens), ("output", output_tokens))
+        if count
+    }
+    metrics["genai_client_operation_duration"].record.assert_called_once()
 
 
 def test_sync_chat_completion_with_null_usage_keeps_response_attributes():
