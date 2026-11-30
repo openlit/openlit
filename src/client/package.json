@@ -58,7 +58,7 @@
     "@textea/json-viewer": "^3.4.1",
     "ai": "^6.0.11",
     "bcrypt-ts": "^5.0.1",
-    "class-variance-authority": "^0.7.0",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "cohere-ai": "^7.10.5",
