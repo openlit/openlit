@@ -255,6 +255,11 @@ def _assert_embedding_span(exporter):
         ({"prompt_tokens": 0, "completion_tokens": 3}, 0, 3),
         ({"completion_tokens": 3}, None, 3),
         ({"prompt_tokens": 5}, 5, None),
+        (
+            {"prompt_tokens": 5, "completion_tokens_details": {"reasoning_tokens": 2}},
+            5,
+            None,
+        ),
         ({"prompt_tokens": 5, "completion_tokens": 3}, 5, 3),
         ({"prompt_tokens": 0, "completion_tokens": 0}, 0, 0),
         (
@@ -272,6 +277,7 @@ def _assert_embedding_span(exporter):
         "reported-zero",
         "output-only",
         "input-only",
+        "reasoning-without-output-total",
         "complete",
         "both-zero",
         "cache",
@@ -306,6 +312,16 @@ def test_chat_stream_reports_only_known_usage(usage, input_tokens, output_tokens
 
     attrs = _ok_span_attributes(exporter)
     event_attrs = events.emit.call_args.args[0].attributes
+    reasoning = (
+        (usage or {}).get("completion_tokens_details", {}).get("reasoning_tokens")
+    )
+    assert (
+        attrs.get(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS) == reasoning
+    )
+    if output_tokens is None:
+        assert (
+            SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS not in attrs
+        )
     details = (usage or {}).get("prompt_tokens_details", {})
     for signal in (attrs, event_attrs):
         assert signal.get(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS) == input_tokens

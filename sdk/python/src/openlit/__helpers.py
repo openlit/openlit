@@ -267,8 +267,8 @@ def set_reasoning_subset_attributes(span, output_tokens, reasoning_tokens):
     never an addend. Three states stay distinguishable:
 
     * provider reported a value (including an explicit 0): the facet is
-      emitted, ``...output_tokens.reported`` is true, and the derived
-      completed figure is available;
+      emitted, ``...output_tokens.reported`` is true, and the completed
+      figure can be derived when the output total is available;
     * provider sent no details object: no facet value, marker false
       (unknown, not a guessed 0);
     * no usage at all (stream without include_usage): nothing emitted.
@@ -298,10 +298,11 @@ def set_reasoning_subset_attributes(span, output_tokens, reasoning_tokens):
             SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
             reasoning_tokens,
         )
-    span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
-        max(output_tokens - reasoning_tokens, 0),
-    )
+    if output_tokens is not None:
+        span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+            max(output_tokens - reasoning_tokens, 0),
+        )
 
 
 def truncate_message_content(messages):

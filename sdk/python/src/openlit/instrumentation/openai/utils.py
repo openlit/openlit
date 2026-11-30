@@ -754,10 +754,10 @@ def _set_usage_attributes(scope, request_model, pricing_info):
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
         )
-        if hasattr(scope, "_reasoning_tokens"):
-            set_reasoning_subset_attributes(
-                scope._span, output_tokens, scope._reasoning_tokens
-            )
+    if hasattr(scope, "_reasoning_tokens"):
+        set_reasoning_subset_attributes(
+            scope._span, output_tokens, scope._reasoning_tokens
+        )
 
     cache_read = getattr(scope, "_cache_read_input_tokens", None)
     cache_creation = getattr(scope, "_cache_creation_input_tokens", None)
