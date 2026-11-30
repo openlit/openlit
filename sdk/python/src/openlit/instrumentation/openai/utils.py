@@ -729,17 +729,21 @@ def emit_inference_event(
 
 
 def _read_usage(scope, usage, input_key, output_key):
-    """Keep missing usage distinct from token counts the provider reported as zero."""
-    if not usage:
+    """Retain the latest reported value for each count across usage chunks."""
+    if not isinstance(usage, dict):
         return
-    scope._input_tokens = usage.get(input_key)
-    scope._output_tokens = usage.get(output_key)
-    scope._reasoning_tokens = extract_reasoning_tokens(usage, f"{output_key}_details")
     details = usage.get(f"{input_key}_details")
     if not isinstance(details, dict):
         details = {}
-    scope._cache_read_input_tokens = details.get("cached_tokens")
-    scope._cache_creation_input_tokens = details.get("cache_write_tokens")
+    for field, value in (
+        ("_input_tokens", usage.get(input_key)),
+        ("_output_tokens", usage.get(output_key)),
+        ("_reasoning_tokens", extract_reasoning_tokens(usage, f"{output_key}_details")),
+        ("_cache_read_input_tokens", details.get("cached_tokens")),
+        ("_cache_creation_input_tokens", details.get("cache_write_tokens")),
+    ):
+        if value is not None or not hasattr(scope, field):
+            setattr(scope, field, value)
 
 
 def _set_usage_attributes(scope, request_model, pricing_info):
