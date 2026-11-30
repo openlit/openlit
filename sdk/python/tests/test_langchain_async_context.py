@@ -87,9 +87,12 @@ def test_async_on_llm_end_exports_span_from_copied_context():
     """A copied-context on_llm_end (LangChain @shielded) still ends the span."""
     handler, exporter = _handler_and_exporter()
     run_id = uuid4()
-    _start_chat_model(handler, run_id)
+    # Start in an isolated caller context (not the test runner's own context),
+    # so the framework flag and attached span cannot leak into later tests.
+    caller = contextvars.copy_context()
+    caller.run(_start_chat_model, handler, run_id)
 
-    contextvars.copy_context().run(
+    caller.copy().run(
         handler.on_llm_end, LLMResult(generations=[[]], llm_output={}), run_id=run_id
     )
 
@@ -102,9 +105,10 @@ def test_async_on_llm_error_exports_error_span_from_copied_context():
     """A copied-context on_llm_error records the error status on the span."""
     handler, exporter = _handler_and_exporter()
     run_id = uuid4()
-    _start_chat_model(handler, run_id)
+    caller = contextvars.copy_context()
+    caller.run(_start_chat_model, handler, run_id)
 
-    contextvars.copy_context().run(
+    caller.copy().run(
         handler.on_llm_error, TimeoutError("Request timed out."), run_id=run_id
     )
 

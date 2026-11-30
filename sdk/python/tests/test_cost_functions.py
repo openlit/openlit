@@ -1,3 +1,4 @@
+# pylint: disable=missing-class-docstring, missing-function-docstring
 """Tests for openlit.__helpers audio/image cost functions."""
 
 from openlit.__helpers import get_audio_model_cost, get_image_model_cost
