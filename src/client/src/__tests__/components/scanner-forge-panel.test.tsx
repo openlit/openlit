@@ -12,6 +12,7 @@ import {
 	SCANNER_FORGE_COPIED_LABEL,
 	SCANNER_FORGE_COPY,
 	SCANNER_FORGE_COPY_FAILED,
+	SCANNER_FORGE_CONTENT_PRUNED_TITLE,
 	SCANNER_FORGE_EMPTY_TITLE,
 	SCANNER_FORGE_RAW,
 	SCANNER_FORGE_REGENERATE,
@@ -161,6 +162,14 @@ describe("ScannerForgePanel", () => {
 		expect(screen.queryByRole("button", { name: CANCEL })).not.toBeInTheDocument();
 	});
 
+	it("asks to regenerate an older run whose skill is no longer stored", () => {
+		const props = renderPanel({ detail: RUN, check: undefined });
+		expect(screen.getByText(SCANNER_FORGE_CONTENT_PRUNED_TITLE)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: SCANNER_FORGE_COPY })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_FORGE_REGENERATE }));
+		expect(props.onRegenerate).toHaveBeenCalledWith(RUN);
+	});
+
 	it("shows a failed run's error", () => {
 		const failed: ScannerForgeRun = { ...RUN, status: "failed", error: "unknown category", summary: undefined };
 		renderPanel({ runs: [failed], selectedRun: failed, detail: undefined, check: undefined });
@@ -188,6 +197,15 @@ describe("useScannerForgeRun", () => {
 		expect(result.current.detail?.content).toBe(CONTENT);
 		expect(fetchMock.mock.calls[0][0]).toBe("/api/scanners/scanner%3A1/forge/forge%3A1");
 		expect(fetchMock.mock.calls[1][0]).toBe("/api/scanners/scanner%3A1/forge/forge%3A1/check");
+	});
+
+	it("does not check a run whose skill is no longer stored", async () => {
+		fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ run: RUN }) });
+		const { result } = renderHook(() => useScannerForgeRun("scanner:1", RUN));
+		await waitFor(() => expect(result.current.detail?.id).toBe(RUN.id));
+		await act(async () => undefined);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(result.current.check).toBeUndefined();
 	});
 
 	it("skips runs that did not succeed", async () => {

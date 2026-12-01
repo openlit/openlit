@@ -1,20 +1,32 @@
 /**
  * Forge run history lives next to scanner jobs in
  * `connector_instances.metadata.forgeRuns`. Only the single-run endpoint
- * returns SKILL.md content; lists carry summaries.
+ * returns SKILL.md content; lists carry summaries. Only the newest succeeded
+ * run of each repository keeps its content, so metadata stays small.
  */
 
 import { randomUUID } from "crypto";
-import prisma from "@/lib/prisma";
-import { parseJsonObject } from "./jobs";
+import { parseJsonObject, updateScannerMetadata } from "./metadata";
+import { scannerRepoKey } from "./target";
 import type { ScannerForgeRun } from "./types";
-import { SCANNER_FORGE_FAILED } from "@/constants/messages/en";
+import { SCANNER_FORGE_FAILED, SCANNER_FORGE_RUNNING } from "@/constants/messages/en";
 
 const MAX_FORGE_RUNS = 10;
 /** Forge times out after 2 minutes; older running entries are left over from a crash. */
 const RUNNING_STALE_MS = 5 * 60 * 1000;
 
 export const SCANNER_FORGE_RUN_ID_PATTERN = /^forge:[A-Za-z0-9_-]+$/;
+
+/** Forge failed after its run was recorded; `run` is that recorded failure, without content. */
+export class ScannerForgeRunError extends Error {
+	constructor(
+		message: string,
+		readonly run: ScannerForgeRun
+	) {
+		super(message);
+		this.name = "ScannerForgeRunError";
+	}
+}
 
 export function newScannerForgeRunId(): string {
 	return `forge:${randomUUID()}`;
@@ -24,9 +36,16 @@ export function isScannerForgeRunId(value: string): boolean {
 	return SCANNER_FORGE_RUN_ID_PATTERN.test(value);
 }
 
-export function forgeRunsFromMetadata(raw: string): ScannerForgeRun[] {
-	const metadata = parseJsonObject(raw);
+export function forgeRunsOf(metadata: Record<string, unknown>): ScannerForgeRun[] {
 	return Array.isArray(metadata.forgeRuns) ? (metadata.forgeRuns as ScannerForgeRun[]) : [];
+}
+
+export function forgeRunsFromMetadata(raw: string): ScannerForgeRun[] {
+	return forgeRunsOf(parseJsonObject(raw));
+}
+
+function forgeRepoKey(run: ScannerForgeRun): string {
+	return scannerRepoKey(run.target) || run.target;
 }
 
 function isAbandoned(run: ScannerForgeRun, now: number): boolean {
@@ -39,38 +58,41 @@ export function summarizeForgeRun(run: ScannerForgeRun, now = Date.now()): Scann
 	return isAbandoned(run, now) ? { ...summary, status: "failed", error: SCANNER_FORGE_FAILED } : summary;
 }
 
+function isLive(run: ScannerForgeRun, now: number): boolean {
+	return run.status === "running" && !isAbandoned(run, now);
+}
+
 export function hasRunningForgeRun(raw: string, now = Date.now()): boolean {
-	return forgeRunsFromMetadata(raw).some(
-		(run) => run.status === "running" && !isAbandoned(run, now)
-	);
+	return forgeRunsFromMetadata(raw).some((run) => isLive(run, now));
+}
+
+/** Records a running entry, unless another run is still live. Check and insert are one write. */
+export async function reserveScannerForgeRun(instanceId: string, run: ScannerForgeRun): Promise<void> {
+	await updateScannerMetadata(instanceId, (metadata) => {
+		const current = forgeRunsOf(metadata);
+		const now = Date.now();
+		if (current.some((item) => isLive(item, now))) throw new Error(SCANNER_FORGE_RUNNING);
+		return { ...metadata, category: "scanner", forgeRuns: [run, ...current].slice(0, MAX_FORGE_RUNS) };
+	});
 }
 
 export async function prependScannerForgeRun(
 	instanceId: string,
 	run: ScannerForgeRun
 ): Promise<ScannerForgeRun[]> {
-	const existing = await prisma.connectorInstance.findFirst({
-		where: { id: instanceId },
-		select: { metadata: true },
-	});
-	if (!existing) return [];
-	const metadata = parseJsonObject(existing.metadata || "{}");
-	const current = forgeRunsFromMetadata(existing.metadata || "{}");
-	const withoutStale = current.filter((item) => {
-		if (item.id === run.id) return false;
-		if (run.status !== "running" && item.status === "running") return false;
-		return true;
-	});
-	const next = [run, ...withoutStale].slice(0, MAX_FORGE_RUNS);
-	await prisma.connectorInstance.update({
-		where: { id: instanceId },
-		data: {
-			metadata: JSON.stringify({
-				...metadata,
-				category: "scanner",
-				forgeRuns: next,
-			}),
-		},
+	let next: ScannerForgeRun[] = [];
+	await updateScannerMetadata(instanceId, (metadata) => {
+		const now = Date.now();
+		const repoKey = forgeRepoKey(run);
+		const older = forgeRunsOf(metadata)
+			.filter((item) => item.id !== run.id && !isAbandoned(item, now))
+			.map((item) => {
+				if (!run.content || !item.content || forgeRepoKey(item) !== repoKey) return item;
+				const { content: _content, ...rest } = item;
+				return rest;
+			});
+		next = [run, ...older].slice(0, MAX_FORGE_RUNS);
+		return { ...metadata, category: "scanner", forgeRuns: next };
 	});
 	return next;
 }

@@ -1609,7 +1609,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScannerForgeResponse'
         '400':
-          $ref: '#/components/responses/BadRequestError'
+          description: Invalid input, a forge run already running, or Trustabl Forge failed. When Forge failed, the body includes the recorded failed `run` next to `err`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  err:
+                    type: string
+                  run:
+                    $ref: '#/components/schemas/ScannerForgeRun'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
 
@@ -1618,7 +1627,7 @@ paths:
       tags:
         - Scanner
       summary: Get a Forge run with its skill
-      description: Return one forge run, including the generated `SKILL.md` in `content`.
+      description: Return one forge run, including the generated `SKILL.md` in `content`. Only the newest succeeded run for each repository keeps `content`.
       security:
         - ApiKeyAuth: []
       parameters:

@@ -25,6 +25,7 @@ import {
 	getScannerForgeRun,
 	runScannerForge,
 } from "@/lib/platform/connectors/scanner/forge-crud";
+import { ScannerForgeRunError } from "@/lib/platform/connectors/scanner/forge-runs";
 import {
 	SCANNER_FORGE_POLICIES_REQUIRED,
 	SCANNER_FORGE_POLICY_INVALID,
@@ -98,6 +99,14 @@ describe("POST /api/scanners/[id]/forge", () => {
 			sourceJobId: "job:1",
 		});
 		await expect(response.json()).resolves.toEqual({ run: { id: "forge:1" } });
+	});
+
+	it("returns the recorded failed run with the error", async () => {
+		const run = { id: "forge:1", status: "failed", error: "boom" };
+		(runScannerForge as jest.Mock).mockRejectedValue(new ScannerForgeRunError("boom", run as any));
+		const response = await POST(makePostRequest({}), { params: { id: "scanner:abc" } });
+		expect(response.status).toBe(400);
+		await expect(response.json()).resolves.toEqual({ err: "boom", run });
 	});
 
 	it("returns 400 with the crud error", async () => {

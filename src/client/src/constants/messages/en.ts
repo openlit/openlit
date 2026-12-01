@@ -2898,6 +2898,8 @@ export const SCANNER_JOB_ID_INVALID = "Scanner job id is invalid.";
 export const SCANNER_JOB_RUNNING =
 	"A scan is already running for this connector. Wait for it to finish.";
 export const SCANNER_SCAN_FAILED = "The scanner failed before producing a report.";
+export const SCANNER_METADATA_CONFLICT =
+	"The scanner history changed while it was being saved. Try again.";
 export const SCANNER_INVALID_JSON = "Request body is not valid JSON.";
 export const SCANNER_LOAD_FAILED = "Failed to load scanner data.";
 export const SCANNER_INSTALL_FAILED = "Failed to prepare the scanner runtime.";
@@ -3175,6 +3177,9 @@ export const SCANNER_FORGE_COPY_FAILED =
 	"Could not copy to the clipboard. Use Download or Raw SKILL.md instead.";
 export const SCANNER_FORGE_DOWNLOAD = "Download";
 export const SCANNER_FORGE_REGENERATE = "Regenerate";
+export const SCANNER_FORGE_CONTENT_PRUNED_TITLE = "This skill is no longer stored";
+export const SCANNER_FORGE_CONTENT_PRUNED_BODY =
+	"OpenLIT keeps the SKILL.md of the newest successful run for each repository. Regenerate to get this skill again.";
 export const SCANNER_FORGE_RUN_LABEL = "Forge run";
 export const SCANNER_FORGE_STAT_CRITICAL_HIGH = "Critical / High";
 export const SCANNER_FORGE_STAT_MEDIUM_LOW = "Medium / Low";

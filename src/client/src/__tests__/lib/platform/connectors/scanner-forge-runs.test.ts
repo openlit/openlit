@@ -1,12 +1,31 @@
-const mockFindFirst = jest.fn();
-const mockUpdate = jest.fn();
+// One in-memory connector row. `updateMany` only writes when every `where` field matches,
+// like the conditional UPDATE the metadata writers rely on.
+const store: { row: { id: string; metadata: string } | null } = { row: null };
+// Runs once before the next read returns, to replay a write from another request.
+let beforeNextRead: (() => void) | undefined;
+const mockFindFirst = jest.fn(async () => {
+	const snapshot = store.row ? { metadata: store.row.metadata } : null;
+	const hook = beforeNextRead;
+	beforeNextRead = undefined;
+	hook?.();
+	return snapshot;
+});
+const mockUpdateMany = jest.fn(
+	async ({ where, data }: { where: { id: string; metadata?: string }; data: { metadata: string } }) => {
+		const row = store.row;
+		if (!row || row.id !== where.id) return { count: 0 };
+		if (where.metadata !== undefined && row.metadata !== where.metadata) return { count: 0 };
+		row.metadata = data.metadata;
+		return { count: 1 };
+	}
+);
 
 jest.mock("@/lib/prisma", () => ({
 	__esModule: true,
 	default: {
 		connectorInstance: {
-			findFirst: (...a: unknown[]) => mockFindFirst(...a),
-			update: (...a: unknown[]) => mockUpdate(...a),
+			findFirst: (...a: unknown[]) => mockFindFirst(...(a as [])),
+			updateMany: (...a: unknown[]) => mockUpdateMany(...(a as [never])),
 		},
 	},
 }));
@@ -16,10 +35,12 @@ import {
 	hasRunningForgeRun,
 	isScannerForgeRunId,
 	prependScannerForgeRun,
+	reserveScannerForgeRun,
 	summarizeForgeRun,
 } from "@/lib/platform/connectors/scanner/forge-runs";
-import type { ScannerForgeRun } from "@/lib/platform/connectors/scanner/types";
-import { SCANNER_FORGE_FAILED } from "@/constants/messages/en";
+import { prependScannerJob } from "@/lib/platform/connectors/scanner/jobs";
+import type { ScannerForgeRun, ScannerJob } from "@/lib/platform/connectors/scanner/types";
+import { SCANNER_FORGE_FAILED, SCANNER_FORGE_RUNNING } from "@/constants/messages/en";
 
 function run(over: Partial<ScannerForgeRun> = {}): ScannerForgeRun {
 	return {
@@ -35,12 +56,20 @@ function run(over: Partial<ScannerForgeRun> = {}): ScannerForgeRun {
 	};
 }
 
-function storedMetadata(): Record<string, unknown> {
-	return JSON.parse(mockUpdate.mock.calls.at(-1)[0].data.metadata);
+function seedMetadata(metadata: Record<string, unknown>) {
+	store.row = { id: "scanner:1", metadata: JSON.stringify(metadata) };
 }
+
+function storedMetadata(): Record<string, unknown> {
+	return JSON.parse(store.row?.metadata || "{}");
+}
+
+const ABANDONED_AT = new Date(Date.now() - 10 * 60 * 1000).toISOString();
 
 beforeEach(() => {
 	jest.clearAllMocks();
+	store.row = null;
+	beforeNextRead = undefined;
 });
 
 describe("forge run metadata", () => {
@@ -85,34 +114,122 @@ describe("forge run metadata", () => {
 
 describe("prependScannerForgeRun", () => {
 	it("keeps jobs, replaces the running entry, and caps history at 10", async () => {
-		const existing = Array.from({ length: 10 }, (_, i) => run({ id: `forge:old${i}` }));
-		mockFindFirst.mockResolvedValue({
-			metadata: JSON.stringify({
-				category: "scanner",
-				jobs: [{ id: "job:1" }],
-				forgeRuns: [run({ id: "forge:new", status: "running", content: undefined }), ...existing],
-			}),
+		const existing = Array.from({ length: 10 }, (_, i) =>
+			run({ id: `forge:old${i}`, target: `https://github.com/acme/repo${i}` })
+		);
+		seedMetadata({
+			category: "scanner",
+			jobs: [{ id: "job:1" }],
+			forgeRuns: [run({ id: "forge:new", status: "running", content: undefined }), ...existing],
 		});
 		const next = await prependScannerForgeRun("scanner:1", run({ id: "forge:new" }));
 		const stored = storedMetadata();
 		expect(stored.jobs).toEqual([{ id: "job:1" }]);
+		expect(stored.forgeRuns).toEqual(next);
 		expect(next).toHaveLength(10);
 		expect(next[0]).toMatchObject({ id: "forge:new", status: "succeeded", content: "# skill" });
 		expect(next.filter((item) => item.id === "forge:new")).toHaveLength(1);
-		expect(mockUpdate.mock.calls[0][0].where).toEqual({ id: "scanner:1" });
 	});
 
 	it("drops abandoned running entries once a run finishes", async () => {
-		mockFindFirst.mockResolvedValue({
-			metadata: JSON.stringify({ forgeRuns: [run({ id: "forge:stuck", status: "running" })] }),
-		});
+		seedMetadata({ forgeRuns: [run({ id: "forge:stuck", status: "running", startedAt: ABANDONED_AT })] });
 		const next = await prependScannerForgeRun("scanner:1", run({ id: "forge:done" }));
 		expect(next.map((item) => item.id)).toEqual(["forge:done"]);
 	});
 
+	it("keeps another run that is still running when a run finishes", async () => {
+		seedMetadata({ forgeRuns: [run({ id: "forge:other", status: "running", content: undefined })] });
+		const next = await prependScannerForgeRun("scanner:1", run({ id: "forge:done" }));
+		expect(next.map((item) => item.id)).toEqual(["forge:done", "forge:other"]);
+	});
+
+	it("keeps skill content only on the newest succeeded run of each repository", async () => {
+		seedMetadata({
+			forgeRuns: [
+				run({ id: "forge:same", content: "# old" }),
+				run({ id: "forge:other", target: "https://github.com/acme/other", content: "# other" }),
+			],
+		});
+		const next = await prependScannerForgeRun(
+			"scanner:1",
+			run({ id: "forge:new", target: "https://github.com/acme/agent.git", content: "# new" })
+		);
+		expect(next.map((item) => [item.id, item.content])).toEqual([
+			["forge:new", "# new"],
+			["forge:same", undefined],
+			["forge:other", "# other"],
+		]);
+	});
+
+	it("keeps older skill content when the new run failed", async () => {
+		seedMetadata({ forgeRuns: [run({ id: "forge:ok", content: "# ok" })] });
+		const next = await prependScannerForgeRun(
+			"scanner:1",
+			run({ id: "forge:bad", status: "failed", content: undefined, error: "boom" })
+		);
+		expect(next[1]).toMatchObject({ id: "forge:ok", content: "# ok" });
+	});
+
+	it("keeps an Analyzer job written between its read and its write", async () => {
+		seedMetadata({ category: "scanner", jobs: [] });
+		beforeNextRead = () => {
+			seedMetadata({ category: "scanner", jobs: [{ id: "job:concurrent" }] });
+		};
+		await prependScannerForgeRun("scanner:1", run({ id: "forge:done" }));
+		expect(storedMetadata().jobs).toEqual([{ id: "job:concurrent" }]);
+		expect((storedMetadata().forgeRuns as ScannerForgeRun[]).map((item) => item.id)).toEqual([
+			"forge:done",
+		]);
+	});
+
 	it("does nothing when the connector is gone", async () => {
-		mockFindFirst.mockResolvedValue(null);
 		await prependScannerForgeRun("scanner:1", run());
-		expect(mockUpdate).not.toHaveBeenCalled();
+		expect(mockUpdateMany).not.toHaveBeenCalled();
+	});
+});
+
+describe("reserveScannerForgeRun", () => {
+	it("records the running entry", async () => {
+		seedMetadata({ jobs: [{ id: "job:1" }] });
+		await reserveScannerForgeRun("scanner:1", run({ id: "forge:a", status: "running", content: undefined }));
+		expect(storedMetadata()).toMatchObject({
+			category: "scanner",
+			jobs: [{ id: "job:1" }],
+			forgeRuns: [{ id: "forge:a", status: "running" }],
+		});
+	});
+
+	it("lets only one of two simultaneous runs start", async () => {
+		seedMetadata({ forgeRuns: [] });
+		const results = await Promise.allSettled([
+			reserveScannerForgeRun("scanner:1", run({ id: "forge:a", status: "running", content: undefined })),
+			reserveScannerForgeRun("scanner:1", run({ id: "forge:b", status: "running", content: undefined })),
+		]);
+		expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+		const rejected = results.find((result) => result.status === "rejected") as PromiseRejectedResult;
+		expect(rejected.reason).toEqual(new Error(SCANNER_FORGE_RUNNING));
+		expect(storedMetadata().forgeRuns).toHaveLength(1);
+	});
+
+	it("starts when the only running entry is abandoned", async () => {
+		seedMetadata({ forgeRuns: [run({ id: "forge:stuck", status: "running", startedAt: ABANDONED_AT })] });
+		await expect(
+			reserveScannerForgeRun("scanner:1", run({ id: "forge:a", status: "running", content: undefined }))
+		).resolves.toBeUndefined();
+	});
+});
+
+describe("prependScannerJob", () => {
+	it("keeps a Forge run written between its read and its write", async () => {
+		seedMetadata({ category: "scanner", jobs: [] });
+		beforeNextRead = () => {
+			seedMetadata({ category: "scanner", jobs: [], forgeRuns: [run({ id: "forge:concurrent" })] });
+		};
+		const job = { id: "job:1", status: "running", target: "t", startedAt: "now" } as ScannerJob;
+		await prependScannerJob("scanner:1", job);
+		expect((storedMetadata().forgeRuns as ScannerForgeRun[]).map((item) => item.id)).toEqual([
+			"forge:concurrent",
+		]);
+		expect((storedMetadata().jobs as ScannerJob[]).map((item) => item.id)).toEqual(["job:1"]);
 	});
 });

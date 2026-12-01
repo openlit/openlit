@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { errorResponse } from "@/utils/api-response";
-import asaw from "@/utils/asaw";
 import { withScannerAccess, withScannerAudit } from "@/lib/access/scanner-route";
 import { runScannerForge } from "@/lib/platform/connectors/scanner/forge-crud";
 import { parseScannerForgeInput } from "@/lib/platform/connectors/scanner/forge-params";
+import { ScannerForgeRunError } from "@/lib/platform/connectors/scanner/forge-runs";
+import { sanitizeErrorMessage } from "@/utils/validation";
 import type { ScannerForgeRunInput } from "@/lib/platform/connectors/scanner/types";
 import { SCANNER_FORGE_FAILED, SCANNER_INVALID_JSON } from "@/constants/messages/en";
 
@@ -32,9 +33,18 @@ async function POSTHandler(
 			{ status: 400 }
 		);
 	}
-	const [err, result] = await asaw(runScannerForge(params.id, input));
-	if (err) return errorResponse(err, SCANNER_FORGE_FAILED);
-	return Response.json(result);
+	// Not asaw: it stringifies errors, and a failed run carries the run it recorded.
+	try {
+		return Response.json(await runScannerForge(params.id, input));
+	} catch (err) {
+		if (err instanceof ScannerForgeRunError) {
+			return Response.json(
+				{ err: sanitizeErrorMessage(err, SCANNER_FORGE_FAILED), run: err.run },
+				{ status: 400 }
+			);
+		}
+		return errorResponse(err, SCANNER_FORGE_FAILED);
+	}
 }
 
 export const POST = withScannerAudit(withScannerAccess("scan", POSTHandler));

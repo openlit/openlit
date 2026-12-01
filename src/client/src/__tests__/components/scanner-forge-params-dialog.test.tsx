@@ -83,6 +83,15 @@ describe("ScannerForgeParamsDialog", () => {
 		});
 	});
 
+	it("does not credit the scan when the target is another repository", () => {
+		const { onRun } = renderDialog();
+		fireEvent.change(screen.getByLabelText("Repository URL"), {
+			target: { value: "https://github.com/acme/other" },
+		});
+		fireEvent.click(runButton());
+		expect(onRun.mock.calls[0][0]).not.toHaveProperty("sourceJobId");
+	});
+
 	it("passes the rules ref and extra CLI flags", () => {
 		const { onRun } = renderDialog();
 		fireEvent.change(screen.getByLabelText("Rules ref"), { target: { value: "v1" } });
@@ -106,6 +115,38 @@ describe("ScannerForgeParamsDialog", () => {
 		renderDialog();
 		fireEvent.click(chip("openai_sdk"));
 		fireEvent.click(screen.getByRole("button", { name: RESET }));
+		expect(chip("openai_sdk")).toHaveAttribute("aria-pressed", "false");
+	});
+
+	it("keeps edits when the page refreshes its defaults", () => {
+		const props = {
+			defaults: DEFAULTS,
+			prefill: { job: JOB, policies: ["claude_sdk", "mcp"] },
+			schema: SCHEMA,
+			onClose: jest.fn(),
+			onRun: jest.fn(),
+		};
+		const { rerender } = render(<ScannerForgeParamsDialog open {...props} />);
+		fireEvent.click(chip("openai_sdk"));
+		fireEvent.change(screen.getByLabelText("Rules ref"), { target: { value: "v1" } });
+		rerender(
+			<ScannerForgeParamsDialog
+				open
+				{...props}
+				defaults={{ ...DEFAULTS, policies: [...DEFAULTS.policies] }}
+				prefill={{ job: JOB, policies: ["claude_sdk", "mcp"] }}
+			/>
+		);
+		expect(chip("openai_sdk")).toHaveAttribute("aria-pressed", "true");
+		expect(screen.getByLabelText("Rules ref")).toHaveValue("v1");
+	});
+
+	it("starts from the defaults again when reopened", () => {
+		const props = { defaults: DEFAULTS, schema: SCHEMA, onClose: jest.fn(), onRun: jest.fn() };
+		const { rerender } = render(<ScannerForgeParamsDialog open {...props} />);
+		fireEvent.click(chip("openai_sdk"));
+		rerender(<ScannerForgeParamsDialog open={false} {...props} />);
+		rerender(<ScannerForgeParamsDialog open {...props} />);
 		expect(chip("openai_sdk")).toHaveAttribute("aria-pressed", "false");
 	});
 

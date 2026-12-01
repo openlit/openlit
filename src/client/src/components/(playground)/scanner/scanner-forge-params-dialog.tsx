@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +22,10 @@ import type { FieldDef } from "@/lib/platform/connectors/datasource/types";
 import type { ScannerForgeSchema } from "@/lib/platform/connectors/scanner/cli-schema";
 import { trustablForgeParamFields } from "@/lib/platform/connectors/scanner/config-fields";
 import { FORGE_DEFAULT_FILE_NAME } from "@/lib/platform/connectors/scanner/forge-params";
-import { FALLBACK_FORGE_POLICIES } from "@/lib/platform/connectors/scanner/forge-policies";
+import {
+	FALLBACK_FORGE_POLICIES,
+	isAnalyzerJobForRepo,
+} from "@/lib/platform/connectors/scanner/forge-policies";
 import type { ScannerForgeRunInput, ScannerJob } from "@/lib/platform/connectors/scanner/types";
 
 export type ScannerForgeDefaults = {
@@ -77,10 +80,14 @@ export default function ScannerForgeParamsDialog({
 	const accepted = schema?.policies.length ? schema.policies : FALLBACK_FORGE_POLICIES;
 	const chips = [...accepted, ...policies.filter((policy) => !accepted.includes(policy))];
 
+	// Seed on open only: the page refreshes its defaults while polling, which must not wipe edits.
+	const wasOpen = useRef(false);
 	useEffect(() => {
-		if (!open) return;
-		setValues(seededValues);
-		setPolicies(defaults.policies);
+		if (open && !wasOpen.current) {
+			setValues(seededValues);
+			setPolicies(defaults.policies);
+		}
+		wasOpen.current = open;
 	}, [defaults.policies, open, seededValues]);
 
 	const setField = (key: string, value: string | boolean) => {
@@ -117,7 +124,7 @@ export default function ScannerForgeParamsDialog({
 			else if (typeof value === "string" && value.trim()) extras[field.key] = value.trim();
 		}
 		if (Object.keys(extras).length) input.extras = extras;
-		if (prefill?.job.id) input.sourceJobId = prefill.job.id;
+		if (prefill && isAnalyzerJobForRepo(prefill.job, target)) input.sourceJobId = prefill.job.id;
 		onRun(input);
 	};
 

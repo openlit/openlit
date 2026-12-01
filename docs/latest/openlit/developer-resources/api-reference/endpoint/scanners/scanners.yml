@@ -268,13 +268,22 @@ paths:
                   run:
                     $ref: '#/components/schemas/ScannerForgeRun'
         '400':
-          description: Invalid JSON, policies, or file name; no policies; or a forge run is already running.
+          description: Invalid JSON, policies, or file name; no policies; a forge run is already running; or Trustabl Forge failed. When Forge failed, the body includes the recorded failed `run` next to `err`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  err:
+                    type: string
+                  run:
+                    $ref: '#/components/schemas/ScannerForgeRun'
         '401':
           description: Unauthorized.
   /api/scanners/{id}/forge/{runId}:
     get:
       summary: Get a Forge run with its skill
-      description: Return one forge run, including the generated SKILL.md in `content`.
+      description: Return one forge run, including the generated SKILL.md in `content`. Only the newest succeeded run for each repository keeps `content`.
       operationId: getScannerForgeRun
       parameters:
         - name: id

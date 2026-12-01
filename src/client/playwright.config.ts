@@ -1,10 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
+import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { delimiter, join } from "path";
 
 const PORT = Number(process.env.E2E_PORT || 3011);
 const BASE_URL = `http://localhost:${PORT}`;
-const STATE_DIR = join(tmpdir(), "openlit-e2e");
+// A fresh state directory per invocation: prepare.js deletes it, so concurrent runs must not share
+// one. Workers load this file again and reuse the main process's directory through the env.
+const STATE_DIR = process.env.E2E_STATE_DIR || mkdtempSync(join(tmpdir(), "openlit-e2e-"));
+process.env.E2E_STATE_DIR = STATE_DIR;
 const FIXTURE_BIN = join(__dirname, "e2e", "fixtures", "bin");
 
 // Hermetic server: its own SQLite file, build directory and fake Trustabl CLI.
@@ -23,8 +27,6 @@ const serverEnv = {
 	INIT_DB_HOST: "",
 	INIT_DB_PORT: "",
 };
-
-process.env.E2E_STATE_DIR = STATE_DIR;
 
 export default defineConfig({
 	testDir: "./e2e",

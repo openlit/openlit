@@ -45,6 +45,11 @@ jest.mock("@/lib/prisma", () => ({
 				rows.set(where.id, next);
 				return next;
 			}),
+			updateMany: jest.fn(async ({ where, data }: { where: Record<string, unknown>; data: Partial<Row> }) => {
+				const targets = Array.from(rows.values()).filter((row) => matches(row, where));
+				for (const row of targets) rows.set(row.id, { ...row, ...data });
+				return { count: targets.length };
+			}),
 		},
 	},
 }));
@@ -85,6 +90,8 @@ import {
 	getScannerForgeRun,
 	runScannerForge,
 } from "@/lib/platform/connectors/scanner/forge-crud";
+import { ScannerForgeRunError } from "@/lib/platform/connectors/scanner/forge-runs";
+import prisma from "@/lib/prisma";
 import type { ScannerForgeAdapterInput, ScannerForgeRun } from "@/lib/platform/connectors/scanner/types";
 import {
 	SCANNER_CONNECTOR_NOT_FOUND,
@@ -93,6 +100,7 @@ import {
 	SCANNER_FORGE_RUN_NO_CONTENT,
 	SCANNER_FORGE_RUN_NOT_FOUND,
 	SCANNER_FORGE_RUNNING,
+	SCANNER_METADATA_CONFLICT,
 } from "@/constants/messages/en";
 
 const TARGET = "https://github.com/acme/agent";
@@ -196,6 +204,22 @@ describe("runScannerForge", () => {
 		expect(mockAdapter.forge.mock.calls[0][0].policySource).toEqual({ kind: "manual" });
 	});
 
+	it("does not credit a failed scan with explicit policies", async () => {
+		seed({ jobs: [{ ...ANALYZER_JOB, status: "failed" }] });
+		await runScannerForge("scanner:abc", { policies: ["mcp"], sourceJobId: "job:scan1" });
+		expect(mockAdapter.forge.mock.calls[0][0].policySource).toEqual({ kind: "manual" });
+	});
+
+	it("does not credit a scan of another repository with explicit policies", async () => {
+		seed();
+		await runScannerForge("scanner:abc", {
+			target: "https://github.com/acme/other",
+			policies: ["mcp"],
+			sourceJobId: "job:scan1",
+		});
+		expect(mockAdapter.forge.mock.calls[0][0].policySource).toEqual({ kind: "manual" });
+	});
+
 	it("requires policies when there is no Analyzer scan", async () => {
 		seed({ jobs: [] });
 		await expect(runScannerForge("scanner:abc", {})).rejects.toThrow(SCANNER_FORGE_POLICIES_REQUIRED);
@@ -226,9 +250,25 @@ describe("runScannerForge", () => {
 	it("records a failed run when the adapter throws", async () => {
 		seed();
 		mockAdapter.forge.mockRejectedValue(new Error("boom"));
-		await expect(runScannerForge("scanner:abc", {})).rejects.toThrow("boom");
+		const error = await runScannerForge("scanner:abc", {}).catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(ScannerForgeRunError);
+		expect((error as Error).message).toBe("boom");
 		const runs = stored().forgeRuns as ScannerForgeRun[];
 		expect(runs[0]).toMatchObject({ status: "failed", error: "boom" });
+		expect((error as ScannerForgeRunError).run).toMatchObject({ id: runs[0].id, status: "failed" });
+	});
+
+	it("does not record a generated skill as failed when saving it fails", async () => {
+		seed();
+		const updateMany = prisma.connectorInstance.updateMany as jest.Mock;
+		// The success write loses every retry; the next write would go through.
+		mockAdapter.forge.mockImplementation(async (input: ScannerForgeAdapterInput) => {
+			for (let i = 0; i < 5; i++) updateMany.mockResolvedValueOnce({ count: 0 });
+			return succeeded(input);
+		});
+		await expect(runScannerForge("scanner:abc", {})).rejects.toThrow(SCANNER_METADATA_CONFLICT);
+		const runs = stored().forgeRuns as ScannerForgeRun[];
+		expect(runs[0].status).not.toBe("failed");
 	});
 
 	it("does not reach connectors in another project", async () => {
@@ -283,6 +323,17 @@ describe("forge run reads", () => {
 		await expect(getScannerForgeRun("scanner:abc", "../etc")).rejects.toThrow(
 			SCANNER_FORGE_RUN_ID_INVALID
 		);
+	});
+
+	it("does not return a run from a connector in another environment", async () => {
+		(rows.get("scanner:abc") as Row).environment = "staging";
+		await expect(getScannerForgeRun("scanner:abc", "forge:ok")).rejects.toThrow(
+			SCANNER_CONNECTOR_NOT_FOUND
+		);
+		await expect(checkScannerForgeRun("scanner:abc", "forge:ok")).rejects.toThrow(
+			SCANNER_CONNECTOR_NOT_FOUND
+		);
+		expect(mockAdapter.checkForge).not.toHaveBeenCalled();
 	});
 
 	it("checks a run against the current rules", async () => {

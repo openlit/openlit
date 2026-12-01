@@ -63,6 +63,8 @@ export function useScannerForgeRun(connectorId?: string, run?: ScannerForgeRun):
 				);
 				if (controller.signal.aborted) return;
 				setState({ detail, loading: false });
+				// Older runs lose their SKILL.md once a newer one succeeds; nothing to check.
+				if (!detail.content) return;
 				const checkResponse = await fetch(`${base}/check`, {
 					headers: getRequestHeaders(),
 					signal: controller.signal,
@@ -261,6 +263,42 @@ function ForgeError({
 	);
 }
 
+function ForgeContentPruned({
+	run,
+	runs,
+	onSelectRun,
+	onRegenerate,
+}: {
+	run: ScannerForgeRun;
+	runs: ScannerForgeRun[];
+	onSelectRun: (id: string) => void;
+	onRegenerate: (run: ScannerForgeRun) => void;
+}) {
+	const messages = getMessage();
+	return (
+		<div className="space-y-3 p-3">
+			<div className="flex justify-end">
+				<ScannerForgeRunPicker runs={runs} selectedRun={run} onSelectRun={onSelectRun} />
+			</div>
+			<div className="flex items-start justify-between gap-3 rounded-lg border border-stone-200 bg-stone-50 p-4 dark:border-stone-800 dark:bg-stone-900">
+				<div className="flex min-w-0 items-start gap-2">
+					<History className="mt-0.5 size-4 shrink-0 text-stone-500" />
+					<div className="min-w-0">
+						<p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+							{messages.SCANNER_FORGE_CONTENT_PRUNED_TITLE}
+						</p>
+						<p className="mt-1 text-xs text-muted-foreground">{messages.SCANNER_FORGE_CONTENT_PRUNED_BODY}</p>
+					</div>
+				</div>
+				<Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => onRegenerate(run)}>
+					<Hammer className="size-3.5" />
+					{messages.SCANNER_FORGE_REGENERATE}
+				</Button>
+			</div>
+		</div>
+	);
+}
+
 export default function ScannerForgePanel({
 	runs,
 	selectedRun,
@@ -315,6 +353,16 @@ export default function ScannerForgePanel({
 				<Skeleton className="h-14 w-full" />
 				<Skeleton className="h-72 w-full" />
 			</div>
+		);
+	}
+	if (!detail.content) {
+		return (
+			<ForgeContentPruned
+				run={selectedRun}
+				runs={runs}
+				onSelectRun={onSelectRun}
+				onRegenerate={onRegenerate}
+			/>
 		);
 	}
 	return (

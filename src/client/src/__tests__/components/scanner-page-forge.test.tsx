@@ -3,12 +3,16 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import ScannerPage from "@/components/(playground)/scanner/scanner-page";
 import type { ScannerForgeRun, ScannerJob } from "@/lib/platform/connectors/scanner/types";
+import { formatBrowserDateTime } from "@/utils/date";
 import {
 	CANCEL,
 	SCANNER_FORGE_CANCELLED,
+	SCANNER_CONNECTOR_LABEL,
 	SCANNER_FORGE_DONE,
+	SCANNER_FORGE_FAILED_TITLE,
 	SCANNER_FORGE_PARAMS_TITLE,
 	SCANNER_FORGE_RUN,
+	SCANNER_FORGE_RUN_LABEL,
 	SCANNER_FORGE_RUNNING_TITLE,
 	SCANNER_RUN_MENU,
 	SCANNER_TAB_ANALYZER,
@@ -83,6 +87,10 @@ class ResizeObserverMock {
 	disconnect() {}
 }
 Object.defineProperty(global, "ResizeObserver", { writable: true, value: ResizeObserverMock });
+// Radix Select needs these in jsdom.
+Element.prototype.scrollIntoView = jest.fn();
+Element.prototype.hasPointerCapture = jest.fn(() => false);
+Element.prototype.releasePointerCapture = jest.fn();
 
 const TARGET = "https://github.com/anthropics/claude-agent-sdk-demos";
 const JOB: ScannerJob = {
@@ -114,6 +122,7 @@ type Connector = {
 };
 
 let connector: Connector;
+let otherConnectors: Connector[];
 let forgeResponse: (init: RequestInit) => Promise<unknown>;
 const fetchMock = jest.fn();
 
@@ -137,13 +146,17 @@ function json(body: unknown, ok = true) {
 beforeEach(() => {
 	jest.clearAllMocks();
 	connector = connectorWith();
+	otherConnectors = [];
 	forgeResponse = () => json({ run: FORGE_RUN });
 	fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
-		if (url === "/api/scanners") return json({ connectors: [connector] });
+		if (url === "/api/scanners") return json({ connectors: [connector, ...otherConnectors] });
 		if (url === "/api/connectors/types") return json({ types: [] });
 		if (url === "/api/scanners/scanner%3A1/forge" && init.method === "POST") return forgeResponse(init);
 		if (url.endsWith("/check")) return json({ check: { status: "current", message: "up to date", checkedAt: "x" } });
-		if (url.includes("/forge/")) return json({ run: { ...FORGE_RUN, content: "# skill" } });
+		if (url.includes("/forge/")) {
+			const runId = decodeURIComponent(url.split("/forge/")[1].split("/")[0]);
+			return json({ run: { ...FORGE_RUN, id: runId, content: "# skill" } });
+		}
 		return json({});
 	});
 	global.fetch = fetchMock as unknown as typeof fetch;
@@ -153,6 +166,19 @@ async function openMenu() {
 	const trigger = await screen.findByRole("button", { name: SCANNER_RUN_MENU });
 	await waitFor(() => expect(trigger).toBeEnabled());
 	fireEvent.keyDown(trigger, { key: "Enter" });
+}
+
+function connectorSelect() {
+	return screen.getByLabelText(SCANNER_CONNECTOR_LABEL, { selector: "[role=combobox]" });
+}
+
+function runPicker() {
+	return screen.getByLabelText(SCANNER_FORGE_RUN_LABEL, { selector: "[role=combobox]" });
+}
+
+async function chooseOption(trigger: HTMLElement, name: string) {
+	fireEvent.keyDown(trigger, { key: "Enter" });
+	fireEvent.keyDown(await screen.findByRole("option", { name: new RegExp(name) }), { key: "Enter" });
 }
 
 function forgeCall() {
@@ -253,6 +279,81 @@ describe("ScannerPage Forge", () => {
 		await waitFor(() => expect(screen.getByText("acme/forged")).toBeInTheDocument());
 		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 		expect(screen.getByText("acme/forged")).toBeInTheDocument();
+	});
+
+	it("keeps the connector chosen while Forge was running", async () => {
+		otherConnectors = [connectorWith({ id: "scanner:2", name: "Second scanner" })];
+		let finish: () => void = () => undefined;
+		forgeResponse = () =>
+			new Promise((resolve) => {
+				finish = () => resolve({ ok: true, json: async () => ({ run: FORGE_RUN }) });
+			});
+		render(<ScannerPage />);
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ }));
+		expect(await screen.findByText(SCANNER_FORGE_RUNNING_TITLE)).toBeInTheDocument();
+		await chooseOption(connectorSelect(), "Second scanner");
+		await waitFor(() => expect(connectorSelect()).toHaveTextContent("Second scanner"));
+		await act(async () => finish());
+		await waitFor(() => expect(toast.success).toHaveBeenCalledWith(SCANNER_FORGE_DONE, expect.anything()));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		expect(connectorSelect()).toHaveTextContent("Second scanner");
+	});
+
+	it("shows a failed regeneration instead of the previous skill", async () => {
+		forgeResponse = () => {
+			connector = connectorWith({ forgeRuns: [FORGE_RUN] });
+			return json({ run: FORGE_RUN });
+		};
+		render(<ScannerPage />);
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ }));
+		await waitFor(() => expect(toast.success).toHaveBeenCalledWith(SCANNER_FORGE_DONE, expect.anything()));
+		forgeResponse = () => {
+			const failed: ScannerForgeRun = { ...FORGE_RUN, id: "forge:2", status: "failed", error: "boom" };
+			connector = connectorWith({ forgeRuns: [failed, FORGE_RUN] });
+			return json({ err: "boom", run: failed }, false);
+		};
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ }));
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith("boom", expect.anything()));
+		expect(await screen.findByText(SCANNER_FORGE_FAILED_TITLE)).toBeInTheDocument();
+	});
+
+	it("keeps the chosen run when Forge is rejected before it runs", async () => {
+		const newer: ScannerForgeRun = { ...FORGE_RUN, id: "forge:2", startedAt: "2026-11-12T09:00:00.000Z" };
+		connector = connectorWith({ forgeRuns: [newer, FORGE_RUN] });
+		forgeResponse = () => json("Rejected before running", false);
+		render(<ScannerPage />);
+		fireEvent.mouseDown(await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) }));
+		await waitFor(() => expect(runPicker()).toHaveTextContent(formatBrowserDateTime(newer.startedAt)));
+		await chooseOption(runPicker(), formatBrowserDateTime(FORGE_RUN.startedAt));
+		await waitFor(() => expect(runPicker()).toHaveTextContent(formatBrowserDateTime(FORGE_RUN.startedAt)));
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ }));
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Rejected before running", expect.anything()));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		expect(runPicker()).toHaveTextContent(formatBrowserDateTime(FORGE_RUN.startedAt));
+	});
+
+	it("shows the running card only on the connector that is forging", async () => {
+		otherConnectors = [connectorWith({ id: "scanner:2", name: "Second scanner" })];
+		forgeResponse = () => new Promise(() => undefined);
+		render(<ScannerPage />);
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ }));
+		expect(await screen.findByText(SCANNER_FORGE_RUNNING_TITLE)).toBeInTheDocument();
+		await chooseOption(connectorSelect(), "Second scanner");
+		await waitFor(() => expect(connectorSelect()).toHaveTextContent("Second scanner"));
+		await waitFor(() => expect(screen.queryByText(SCANNER_FORGE_RUNNING_TITLE)).not.toBeInTheDocument());
+		await openMenu();
+		expect(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ })).not.toHaveAttribute(
+			"aria-disabled",
+			"true"
+		);
+		fireEvent.keyDown(document.activeElement || document.body, { key: "Escape" });
+		await chooseOption(connectorSelect(), "Trustabl");
+		expect(await screen.findByText(SCANNER_FORGE_RUNNING_TITLE)).toBeInTheDocument();
 	});
 
 	it("opens the parameters dialog when no Analyzer scan can prefill policies", async () => {

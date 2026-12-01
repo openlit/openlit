@@ -209,9 +209,13 @@ export default function ScannerPage() {
 	const [forgeSchema, setForgeSchema] = useState<ScannerForgeSchema | undefined>();
 	const [view, setView] = useState<ScannerView>("analyzer");
 	const [forgeParamsOpen, setForgeParamsOpen] = useState(false);
-	const [forging, setForging] = useState<ScannerForgeInFlight | undefined>();
+	// Keyed by connector id, so a run in flight stays with the connector it started on.
+	const [forgingByConnector, setForgingByConnector] = useState<Record<string, ScannerForgeInFlight>>({});
 	const [forgeRunId, setForgeRunId] = useState("");
-	const forgeAbortRef = useRef<AbortController | null>(null);
+	const forgeAbortRef = useRef(new Map<string, AbortController>());
+	// Read by `load` so a reload started before a connector switch does not undo it.
+	const connectorIdRef = useRef(connectorId);
+	connectorIdRef.current = connectorId;
 	const jobIdRef = useRef(jobId);
 	jobIdRef.current = jobId;
 	const repoKeyRef = useRef(repoKey);
@@ -301,6 +305,7 @@ export default function ScannerPage() {
 		}),
 		[defaultTarget, forgePrefill?.policies, selectedRepo?.target]
 	);
+	const forging = selected?.id ? forgingByConnector[selected.id] : undefined;
 	const forgeStatus = forging || selectedForgeRun?.status === "running"
 		? "running"
 		: selectedForgeRun && selectedForgeRun.status !== "succeeded"
@@ -336,7 +341,7 @@ export default function ScannerPage() {
 			setDescriptors(
 				((typeBody.types || []) as TypeDescriptor[]).filter((item) => item.category === "scanner")
 			);
-			const preferredId = connectorId || queryConnectorId;
+			const preferredId = connectorIdRef.current || queryConnectorId;
 			const resolvedId = next.some((item) => item.id === preferredId)
 				? preferredId
 				: next[0]?.id || "";
@@ -362,11 +367,11 @@ export default function ScannerPage() {
 		} finally {
 			if (!quiet) setLoading(false);
 		}
-	}, [connectorId, messages.SCANNER_LOAD_FAILED, project?.id, queryConnectorId, queryJobId]);
+	}, [messages.SCANNER_LOAD_FAILED, project?.id, queryConnectorId, queryJobId]);
 
 	useEffect(() => {
 		void load();
-	}, [load, environment, project?.id]);
+	}, [load, connectorId, environment, project?.id]);
 
 	const forgeRunPending = !forging && selectedForgeRun?.status === "running";
 	useEffect(() => {
@@ -425,11 +430,12 @@ export default function ScannerPage() {
 		const sourceJob = payload.sourceJobId
 			? jobs.find((job) => job.id === payload.sourceJobId)
 			: undefined;
+		const startedOn = selected.id;
 		const controller = new AbortController();
-		forgeAbortRef.current = controller;
+		forgeAbortRef.current.set(startedOn, controller);
 		setForgeParamsOpen(false);
 		setView("forge");
-		setForging({
+		const inFlight: ScannerForgeInFlight = {
 			startedAt: Date.now(),
 			policies,
 			policySource: sourceJob
@@ -447,7 +453,8 @@ export default function ScannerPage() {
 					forgeSchema
 				)
 			),
-		});
+		};
+		setForgingByConnector((current) => ({ ...current, [startedOn]: inFlight }));
 		try {
 			const response = await fetch(`/api/scanners/${encodeURIComponent(selected.id)}/forge`, {
 				method: "POST",
@@ -456,11 +463,9 @@ export default function ScannerPage() {
 				signal: controller.signal,
 			});
 			const body = await response.json();
-			if (!response.ok) {
-				throw new Error(typeof body === "string" ? body : body?.err || messages.SCANNER_FORGE_FAILED);
-			}
+			// Failures the server recorded come back with their run; select it like a finished one.
 			const run = body?.run as ScannerForgeRun | undefined;
-			if (run?.id) {
+			if (run?.id && connectorIdRef.current === startedOn) {
 				setForgeRunId(run.id);
 				if (run.target) {
 					// Set the ref too: the reload below must not wait for a render to see it.
@@ -468,10 +473,15 @@ export default function ScannerPage() {
 					setRepoKey(repoKeyRef.current);
 				}
 			}
+			if (!response.ok) {
+				throw new Error(typeof body === "string" ? body : body?.err || messages.SCANNER_FORGE_FAILED);
+			}
 			if (run?.status === "succeeded") toast.success(messages.SCANNER_FORGE_DONE, { id: "scanner-forge" });
 			else toast.error(run?.error || messages.SCANNER_FORGE_FAILED, { id: "scanner-forge" });
 		} catch (error) {
 			if (controller.signal.aborted) {
+				// The run keeps going on the server as the newest one; unpin the previous run to follow it.
+				if (connectorIdRef.current === startedOn) setForgeRunId("");
 				toast.info(messages.SCANNER_FORGE_CANCELLED, { id: "scanner-forge" });
 			} else {
 				toast.error(error instanceof Error ? error.message : messages.SCANNER_FORGE_FAILED, {
@@ -479,14 +489,14 @@ export default function ScannerPage() {
 				});
 			}
 		} finally {
-			if (forgeAbortRef.current === controller) forgeAbortRef.current = null;
-			setForging(undefined);
+			if (forgeAbortRef.current.get(startedOn) === controller) forgeAbortRef.current.delete(startedOn);
+			setForgingByConnector(({ [startedOn]: _done, ...rest }) => rest);
 			await load({ quiet: true });
 		}
 	};
 
 	const cancelForge = () => {
-		forgeAbortRef.current?.abort();
+		if (selected?.id) forgeAbortRef.current.get(selected.id)?.abort();
 	};
 
 	const regenerateForge = (run: ScannerForgeRun) => {

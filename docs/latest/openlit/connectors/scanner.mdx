@@ -112,7 +112,7 @@ Connector defaults apply when you run with defaults. Override them for one job f
 | **No clone** | Forge runs in an empty temporary directory on the OpenLIT server with explicit `--policy` values. The repository is not cloned and no GitHub token is used. |
 | **Parameters** | The dialog shows the policies and flags the installed CLI reports (`trustabl forge --help`), such as `--rules-ref`. |
 | **Current or stale** | OpenLIT runs `trustabl forge check` on the selected skill. **Stale** means the rules changed after the skill was generated; use **Regenerate**. |
-| **History** | The last 10 forge runs per connector are kept. Skills larger than 512 KB are not stored. |
+| **History** | The last 10 forge runs per connector are kept. Only the newest succeeded run for each repository keeps its skill; regenerate to get an older one again. Skills larger than 512 KB are not stored. |
 
 ## Coding agents and Otter
 

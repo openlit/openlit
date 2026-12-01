@@ -50,14 +50,16 @@ export function forgePoliciesFromJob(job: ScannerJob | undefined, accepted: stri
 	return accepted.filter((policy) => found.has(policy));
 }
 
+/** A succeeded Analyzer job of the same repository: the only scan Forge policies can come from. */
+export function isAnalyzerJobForRepo(job: ScannerJob, target: string): boolean {
+	const repoKey = scannerRepoKey(target);
+	return Boolean(repoKey) && job.status === "succeeded" && scannerRepoKey(job.target) === repoKey;
+}
+
 /** Newest succeeded Analyzer job for the repository. Jobs are stored newest first. */
 export function latestAnalyzerJobForRepo(
 	jobs: ScannerJob[],
 	target: string
 ): ScannerJob | undefined {
-	const repoKey = scannerRepoKey(target);
-	if (!repoKey) return undefined;
-	return jobs.find(
-		(job) => job.status === "succeeded" && scannerRepoKey(job.target) === repoKey
-	);
+	return jobs.find((job) => isAnalyzerJobForRepo(job, target));
 }

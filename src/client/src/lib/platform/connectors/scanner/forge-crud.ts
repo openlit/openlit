@@ -5,15 +5,21 @@
  * policies come from the latest Analyzer scan of the same repository.
  */
 
-import { getScannerConnector, getScannerRuntime, parseScannerSettings } from "./crud";
+import { getScannerRuntime, parseScannerSettings } from "./crud";
 import { resolveScannerForgeParams } from "./forge-params";
-import { FALLBACK_FORGE_POLICIES, forgePoliciesFromJob, latestAnalyzerJobForRepo } from "./forge-policies";
+import {
+	FALLBACK_FORGE_POLICIES,
+	forgePoliciesFromJob,
+	isAnalyzerJobForRepo,
+	latestAnalyzerJobForRepo,
+} from "./forge-policies";
 import {
 	forgeRunsFromMetadata,
-	hasRunningForgeRun,
 	isScannerForgeRunId,
 	newScannerForgeRunId,
 	prependScannerForgeRun,
+	reserveScannerForgeRun,
+	ScannerForgeRunError,
 	summarizeForgeRun,
 } from "./forge-runs";
 import { jobsFromMetadata } from "./jobs";
@@ -31,7 +37,6 @@ import {
 	SCANNER_FORGE_RUN_ID_INVALID,
 	SCANNER_FORGE_RUN_NO_CONTENT,
 	SCANNER_FORGE_RUN_NOT_FOUND,
-	SCANNER_FORGE_RUNNING,
 	SCANNER_FORGE_UNSUPPORTED,
 } from "@/constants/messages/en";
 
@@ -47,7 +52,6 @@ async function acceptedForgePolicies(): Promise<string[]> {
 export async function runScannerForge(id: string, input: ScannerForgeRunInput = {}) {
 	const { adapter, connector, row } = await getScannerRuntime(id);
 	if (!adapter.forge) throw new Error(SCANNER_FORGE_UNSUPPORTED);
-	if (hasRunningForgeRun(row.metadata || "{}")) throw new Error(SCANNER_FORGE_RUNNING);
 
 	const settings = parseScannerSettings(row.settings);
 	const target = scannerCloneTarget(normalizeScannerTarget(input.target || settings.target));
@@ -56,7 +60,7 @@ export async function runScannerForge(id: string, input: ScannerForgeRunInput = 
 	let policySource: ScannerForgePolicySource = { kind: "manual" };
 	if (params.policies.length) {
 		const source = input.sourceJobId
-			? jobs.find((job) => job.id === input.sourceJobId)
+			? jobs.find((job) => job.id === input.sourceJobId && isAnalyzerJobForRepo(job, target))
 			: undefined;
 		if (source) policySource = { kind: "analyzer", jobId: source.id, scannedAt: source.startedAt };
 	} else {
@@ -76,36 +80,43 @@ export async function runScannerForge(id: string, input: ScannerForgeRunInput = 
 		policySource,
 		startedAt: new Date().toISOString(),
 	};
-	await prependScannerForgeRun(row.id, running);
+	await reserveScannerForgeRun(row.id, running);
+	let result: ScannerForgeRun;
 	try {
-		const result = await adapter.forge({ ...params, target, policySource });
-		const run: ScannerForgeRun = { ...result, id: running.id };
-		await prependScannerForgeRun(row.id, run);
-		return { connector, run: summarizeForgeRun(run) };
+		result = await adapter.forge({ ...params, target, policySource });
 	} catch (error) {
+		const message = error instanceof Error ? error.message : SCANNER_FORGE_FAILED;
 		const failed: ScannerForgeRun = {
 			...running,
 			status: "failed",
 			finishedAt: new Date().toISOString(),
-			error: error instanceof Error ? error.message : SCANNER_FORGE_FAILED,
+			error: message,
 		};
 		await prependScannerForgeRun(row.id, failed);
-		throw error;
+		throw new ScannerForgeRunError(message, summarizeForgeRun(failed));
 	}
+	// A failed save is not a failed forge; the running entry reads as failed once abandoned.
+	const run: ScannerForgeRun = { ...result, id: running.id };
+	await prependScannerForgeRun(row.id, run);
+	return { connector, run: summarizeForgeRun(run) };
+}
+
+// Scoped to the request environment as well as the project, like runScannerForge.
+async function findScannerForgeRun(id: string, runId: string) {
+	if (!isScannerForgeRunId(runId)) throw new Error(SCANNER_FORGE_RUN_ID_INVALID);
+	const { adapter, row } = await getScannerRuntime(id);
+	const run = forgeRunsFromMetadata(row.metadata || "{}").find((item) => item.id === runId);
+	if (!run) throw new Error(SCANNER_FORGE_RUN_NOT_FOUND);
+	return { adapter, run };
 }
 
 export async function getScannerForgeRun(id: string, runId: string): Promise<ScannerForgeRun> {
-	if (!isScannerForgeRunId(runId)) throw new Error(SCANNER_FORGE_RUN_ID_INVALID);
-	const row = await getScannerConnector(id);
-	const run = forgeRunsFromMetadata(row.metadata || "{}").find((item) => item.id === runId);
-	if (!run) throw new Error(SCANNER_FORGE_RUN_NOT_FOUND);
-	return run;
+	return (await findScannerForgeRun(id, runId)).run;
 }
 
 export async function checkScannerForgeRun(id: string, runId: string): Promise<ScannerForgeCheck> {
-	const run = await getScannerForgeRun(id, runId);
+	const { adapter, run } = await findScannerForgeRun(id, runId);
 	if (!run.content) throw new Error(SCANNER_FORGE_RUN_NO_CONTENT);
-	const { adapter } = await getScannerRuntime(id);
 	if (!adapter.checkForge) throw new Error(SCANNER_FORGE_UNSUPPORTED);
 	return adapter.checkForge(run.content, run.rulesRef);
 }

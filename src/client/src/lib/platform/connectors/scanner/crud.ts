@@ -48,8 +48,14 @@ import {
 	SCANNER_SCAN_FAILED,
 	TELEMETRY_SOURCE_INVALID_SETTINGS,
 } from "@/constants/messages/en";
-import { hasRunningScannerJob, jobsFromMetadata, prependScannerJob } from "./jobs";
-import { forgeRunsFromMetadata, summarizeForgeRun } from "./forge-runs";
+import {
+	hasRunningScannerJob,
+	jobsFromMetadata,
+	jobsOf,
+	parseJsonObject,
+	prependScannerJob,
+} from "./jobs";
+import { forgeRunsOf, summarizeForgeRun } from "./forge-runs";
 import {
 	normalizeScannerDetectors,
 	normalizeScannerRef,
@@ -106,21 +112,9 @@ export type ScannerConnectorPublic = {
 	capabilities?: ScannerCapabilities;
 };
 
-function publicConnectorMetadata(raw: string): string {
-	const parsed = (() => {
-		try {
-			const value = JSON.parse(raw || "{}");
-			if (value && typeof value === "object" && !Array.isArray(value)) {
-				return value as Record<string, unknown>;
-			}
-		} catch {
-			/* keep empty */
-		}
-		return {};
-	})();
-	delete parsed.jobs;
-	delete parsed.forgeRuns;
-	return JSON.stringify(parsed);
+function publicConnectorMetadata(metadata: Record<string, unknown>): string {
+	const { jobs: _jobs, forgeRuns: _forgeRuns, ...rest } = metadata;
+	return JSON.stringify(rest);
 }
 
 function sanitize(row: {
@@ -137,6 +131,7 @@ function sanitize(row: {
 	createdAt: Date;
 	updatedAt: Date;
 }): ScannerConnectorPublic {
+	const metadata = parseJsonObject(row.metadata ?? "{}");
 	return {
 		id: row.id,
 		name: row.name,
@@ -148,14 +143,14 @@ function sanitize(row: {
 		status: row.status,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
-		metadata: publicConnectorMetadata(row.metadata ?? "{}"),
+		metadata: publicConnectorMetadata(metadata),
 		hasSecret: !!row.secretRef,
 		category: "scanner",
 		scope: "project",
 		signals: "",
 		isDefault: false,
-		jobs: jobsFromMetadata(row.metadata || "{}"),
-		forgeRuns: forgeRunsFromMetadata(row.metadata || "{}").map((run) => summarizeForgeRun(run)),
+		jobs: jobsOf(metadata),
+		forgeRuns: forgeRunsOf(metadata).map((run) => summarizeForgeRun(run)),
 		capabilities: getScannerTypeDescriptor(row.type)?.capabilities,
 	};
 }
