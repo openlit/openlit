@@ -227,4 +227,86 @@ describe('OpenAIWrapper', () => {
       );
     });
   });
+
+  describe('_responsesGenerator', () => {
+    it('should keep usage and status when the stream ends on response.incomplete', async () => {
+      const mockArgs = [{ model: 'gpt-4o', input: 'hi', stream: true }];
+      const stream = (async function* () {
+        yield { type: 'response.output_text.delta', delta: 'partial' };
+        yield {
+          type: 'response.incomplete',
+          response: {
+            id: 'r1',
+            model: 'gpt-4o',
+            status: 'incomplete',
+            usage: { input_tokens: 9, output_tokens: 16 },
+          },
+        };
+      })();
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      const generator = OpenAIWrapper._responsesGenerator({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.responses',
+        response: stream,
+        span,
+      });
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of generator) {
+        // drain
+      }
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_RESPONSE_ID, 'r1');
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        16
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON,
+        ['incomplete']
+      );
+    });
+
+    it('should keep usage and status when the stream ends on response.failed', async () => {
+      const mockArgs = [{ model: 'gpt-4o', input: 'hi', stream: true }];
+      const stream = (async function* () {
+        yield { type: 'response.output_text.delta', delta: 'partial' };
+        yield {
+          type: 'response.failed',
+          response: {
+            id: 'r1',
+            model: 'gpt-4o',
+            status: 'failed',
+            usage: { input_tokens: 9, output_tokens: 16 },
+          },
+        };
+      })();
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      const generator = OpenAIWrapper._responsesGenerator({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.responses',
+        response: stream,
+        span,
+      });
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of generator) {
+        // drain
+      }
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_RESPONSE_ID, 'r1');
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        16
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON,
+        ['failed']
+      );
+    });
+  });
 });

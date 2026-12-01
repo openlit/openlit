@@ -1110,7 +1110,11 @@ class OpenAIWrapper extends BaseWrapper {
           if (tool) {
             tool.arguments += delta;
           }
-        } else if (chunk.type === 'response.completed') {
+        } else if (
+          chunk.type === 'response.completed' ||
+          chunk.type === 'response.incomplete' ||
+          chunk.type === 'response.failed'
+        ) {
           const responseData = chunk.response;
           result.id = responseData.id;
           result.model = responseData.model;
