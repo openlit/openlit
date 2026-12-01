@@ -321,20 +321,20 @@ class MistralWrapper extends BaseWrapper {
     const requestModel = args[0]?.model || 'mistral-small-latest';
     const {
       messages,
-      frequency_penalty = 0,
-      max_tokens = null,
       n = 1,
-      presence_penalty = 0,
-      seed = null,
       stop = null,
       temperature = 1,
-      top_p,
       user,
       stream = false,
       tools: _tools,
     } = args[0];
+    const top_p = args[0].topP ?? args[0].top_p;
+    const max_tokens = args[0].maxTokens ?? args[0].max_tokens ?? null;
+    const seed = args[0].randomSeed ?? args[0].seed ?? null;
+    const presence_penalty = args[0].presencePenalty ?? args[0].presence_penalty ?? 0;
+    const frequency_penalty = args[0].frequencyPenalty ?? args[0].frequency_penalty ?? 0;
 
-    span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p || 1);
+    span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p ?? 1);
     if (max_tokens != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, max_tokens);
     }
