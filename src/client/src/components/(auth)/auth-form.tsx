@@ -54,8 +54,27 @@ const SignInError = ({ error }: { error: string }) => {
 export function AuthForm({ type }: { type: "login" | "register" }) {
 	const posthog = usePostHog();
 	const searchParams = useSearchParams();
-	const callbackUrl: string =
-		(searchParams.get("callbackUrl") as string) || DEFAULT_LOGGED_IN_ROUTE;
+	// Only allow same-origin, path-relative callbacks. `signIn(..., { redirect:
+	// false })` bypasses NextAuth's built-in callback validation, so an
+	// attacker-supplied `?callbackUrl=https://evil.example` (or protocol-relative
+	// `//evil.example`) would otherwise drive the post-login
+	// `window.location.replace`, giving an open redirect for phishing.
+	const safeInternalPath = (value: string | null): string => {
+		if (!value) return DEFAULT_LOGGED_IN_ROUTE;
+		// Reject absolute URLs, protocol-relative (`//host`), and backslash tricks.
+		if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
+			return DEFAULT_LOGGED_IN_ROUTE;
+		}
+		try {
+			// Resolve against the current origin and confirm it stays same-origin.
+			const resolved = new URL(value, window.location.origin);
+			if (resolved.origin !== window.location.origin) return DEFAULT_LOGGED_IN_ROUTE;
+			return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+		} catch {
+			return DEFAULT_LOGGED_IN_ROUTE;
+		}
+	};
+	const callbackUrl: string = safeInternalPath(searchParams.get("callbackUrl"));
 	const errorType: string = (searchParams.get("error") as string);
 	const [error, setError] = useState<string>(errorType || "");
 	const [pendingProvider, setPendingProvider] = useState<string | null>(null);
