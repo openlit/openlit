@@ -176,47 +176,15 @@
         }
     },
     "videos": {
-        "veo-2.0-generate-001": {
-            "720p": 0.5
-        },
-        "veo-3.0-generate-001": {
-            "720p": 0.4,
-            "1080p": 0.4
-        },
-        "veo-3.0-generate-preview": {
-            "720p": 0.4,
-            "1080p": 0.4
-        },
-        "veo-3.0-fast-generate-001": {
-            "720p": 0.1,
-            "1080p": 0.12,
-            "4k": 0.3
-        },
-        "veo-3.0-fast-generate-preview": {
-            "720p": 0.1,
-            "1080p": 0.12,
-            "4k": 0.3
-        },
-        "veo-3.1-generate-001": {
-            "720p": 0.4,
-            "1080p": 0.4,
-            "4k": 0.6
-        },
-        "veo-3.1-generate-preview": {
-            "720p": 0.4,
-            "1080p": 0.4,
-            "4k": 0.6
-        },
-        "veo-3.1-fast-generate-001": {
-            "720p": 0.1,
-            "1080p": 0.12,
-            "4k": 0.3
-        },
-        "veo-3.1-fast-generate-preview": {
-            "720p": 0.1,
-            "1080p": 0.12,
-            "4k": 0.3
-        }
+        "veo-2.0-generate-001": 0.5,
+        "veo-3.0-generate-001": 0.4,
+        "veo-3.0-generate-preview": 0.4,
+        "veo-3.0-fast-generate-001": 0.1,
+        "veo-3.0-fast-generate-preview": 0.1,
+        "veo-3.1-generate-001": 0.4,
+        "veo-3.1-generate-preview": 0.4,
+        "veo-3.1-fast-generate-001": 0.1,
+        "veo-3.1-fast-generate-preview": 0.1
     },
     "audio": {
         "tts-1": 0.015,
