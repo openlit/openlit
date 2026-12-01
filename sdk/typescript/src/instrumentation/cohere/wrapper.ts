@@ -396,7 +396,7 @@ export default class CohereWrapper extends BaseWrapper {
       span.setAttribute(SemanticConvention.GEN_AI_INPUT_MESSAGES, OpenLitHelper.buildInputMessages(inputMessages));
     }
 
-    const responseId = result.response_id || result.id || '';
+    const responseId = result.responseId || result.response_id || result.id || '';
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_ID, responseId);
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};

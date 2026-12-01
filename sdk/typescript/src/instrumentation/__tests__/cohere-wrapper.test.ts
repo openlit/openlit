@@ -421,6 +421,61 @@ describe('CohereWrapper', () => {
       expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.9);
     });
 
+    it('should record the response id from responseId', async () => {
+      const mockArgs = [{ model: 'command-r-plus', message: 'test' }];
+      const mockResult = {
+        responseId: 'abc',
+        meta: { billedUnits: { inputTokens: 5, outputTokens: 10 } },
+        text: 'ok',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_ID,
+        'abc'
+      );
+    });
+
+    it('should prefer responseId over response_id', async () => {
+      const mockArgs = [{ model: 'command-r-plus', message: 'test' }];
+      const mockResult = {
+        responseId: 'abc',
+        response_id: 'legacy',
+        meta: { billedUnits: { inputTokens: 5, outputTokens: 10 } },
+        text: 'ok',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_ID,
+        'abc'
+      );
+    });
+
     it('should handle tool calls properly', async () => {
       const mockArgs = [
         {
