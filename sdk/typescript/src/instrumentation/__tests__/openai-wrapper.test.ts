@@ -164,6 +164,14 @@ describe('OpenAIWrapper', () => {
         SemanticConvention.OPENAI_RESPONSE_SERVICE_TIER,
         'default'
       );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        5
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        20
+      );
       expect(metricParams).toEqual({
         genAIEndpoint: mockGenAIEndpoint,
         model: 'gpt-3.5-turbo',
@@ -342,6 +350,121 @@ describe('OpenAIWrapper', () => {
         expect.objectContaining({
           runtimeConfig: expect.objectContaining({ max_tokens: 256 }),
         })
+      );
+    });
+
+    it('should not set reasoning tokens when the usage detail is absent', async () => {
+      const mockArgs = [{ messages: [{ role: 'user', content: 'hi' }] }];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const attrKeys = (span.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS);
+    });
+
+    it('should set reasoning tokens when the reported value is zero', async () => {
+      const mockArgs = [{ messages: [{ role: 'user', content: 'hi' }] }];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 20,
+          total_tokens: 30,
+          completion_tokens_details: { reasoning_tokens: 0 },
+        },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        0
+      );
+    });
+  });
+
+  describe('_chatCompletionGenerator', () => {
+    const runStream = async (chunks: any[]) => {
+      async function* source() {
+        for (const chunk of chunks) {
+          yield chunk;
+        }
+      }
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+      const generator = OpenAIWrapper._chatCompletionGenerator({
+        args: [{ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }],
+        genAIEndpoint: 'openai.resources.chat.completions',
+        response: source(),
+        span,
+      });
+      for await (const _chunk of generator) {
+        void _chunk;
+      }
+    };
+
+    const contentChunk = {
+      id: 'c1',
+      created: 1,
+      model: 'gpt-4o',
+      choices: [{ delta: { content: 'ok' }, finish_reason: null }],
+    };
+
+    it('should not record reasoning tokens when no usage chunk arrives', async () => {
+      await runStream([contentChunk]);
+
+      const attrKeys = (span.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS);
+    });
+
+    it('should record reasoning tokens reported by the final usage chunk', async () => {
+      await runStream([
+        contentChunk,
+        {
+          id: 'c1',
+          created: 1,
+          model: 'gpt-4o',
+          choices: [],
+          usage: {
+            prompt_tokens: 10,
+            completion_tokens: 20,
+            total_tokens: 30,
+            completion_tokens_details: { reasoning_tokens: 7 },
+          },
+        },
+      ]);
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        7
       );
     });
   });
