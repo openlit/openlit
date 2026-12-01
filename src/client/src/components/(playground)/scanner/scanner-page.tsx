@@ -532,7 +532,8 @@ export default function ScannerPage() {
 									<Play className="size-3.5" />
 									{messages.SCANNER_RUN}
 								</Button>
-								<DropdownMenu>
+								{/* Non-modal: its items open dialogs, and a modal menu's focus trap fights the dialog's. */}
+								<DropdownMenu modal={false}>
 									<DropdownMenuTrigger asChild>
 										<Button
 											size="sm"
