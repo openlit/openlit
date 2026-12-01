@@ -9,6 +9,10 @@ jest.mock("@/lib/platform/connectors/scanner/enrich-crud", () => ({
 	listScannerEnrichProvidersFor: jest.fn(),
 	startScannerEnrich: jest.fn(),
 }));
+jest.mock("@/lib/access/scanner-route", () => ({
+	withScannerAccess: jest.fn((_action: string, handler: unknown) => handler),
+	withScannerAudit: (handler: unknown) => handler,
+}));
 jest.mock("@/utils/asaw", () =>
 	jest.fn(async (promise: Promise<unknown>) => {
 		try {
@@ -24,6 +28,7 @@ import { GET as GETProviders } from "@/app/api/scanners/[id]/enrich/providers/ro
 import { DELETE, GET as GETRun } from "@/app/api/scanners/[id]/enrich/[runId]/route";
 import { POST as POSTCancel } from "@/app/api/scanners/[id]/enrich/[runId]/cancel/route";
 import { getCurrentUser } from "@/lib/session";
+import { withScannerAccess } from "@/lib/access/scanner-route";
 import {
 	cancelScannerEnrich,
 	discardScannerEnrich,
@@ -66,6 +71,24 @@ function makePostRequest(body: unknown) {
 beforeEach(() => {
 	jest.clearAllMocks();
 	(getCurrentUser as jest.Mock).mockResolvedValue({ id: "user-1" });
+});
+
+// Recorded at import time, before mocks are cleared between tests.
+const accessCalls = [...(withScannerAccess as jest.Mock).mock.calls];
+
+describe("access actions", () => {
+	function actionFor(handler: unknown) {
+		return accessCalls.find(([, wrapped]) => wrapped === handler)?.[0];
+	}
+
+	it("uses the shared scanner actions: read for reads, scan for runs", () => {
+		expect(actionFor(GET)).toBe("read");
+		expect(actionFor(GETProviders)).toBe("read");
+		expect(actionFor(GETRun)).toBe("read");
+		expect(actionFor(POST)).toBe("scan");
+		expect(actionFor(POSTCancel)).toBe("scan");
+		expect(actionFor(DELETE)).toBe("scan");
+	});
 });
 
 describe("authentication", () => {

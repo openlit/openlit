@@ -13,6 +13,19 @@ import {
 	unifiedLineDiff,
 } from "@/lib/platform/connectors/scanner/enrich-result";
 import type { ScannerFinding } from "@/lib/platform/connectors/scanner/types";
+import { parseUnifiedDiff } from "@/lib/platform/connectors/scanner/enrich-diff";
+
+/** Removes a `-- old note` SQL comment and adds a `++ new note` line. */
+const SQL_DIFF = [
+	"--- a/query.sql",
+	"+++ b/query.sql",
+	"@@ -1,3 +1,3 @@",
+	" select 1;",
+	"--- old note",
+	"+++ new note",
+	" select 2;",
+	"",
+].join("\n");
 
 const FIXTURES = join(__dirname, "../../../fixtures/trustabl-enrich");
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
@@ -123,6 +136,26 @@ describe("diffStats", () => {
 	it("counts changed lines without the file headers", () => {
 		const parsed = parseEnrichOutput(fixture("enrich-applied.json"), "");
 		expect(diffStats(parsed.diff || "")).toEqual({ additions: 1, deletions: 1 });
+	});
+
+	it("counts body lines that look like file headers", () => {
+		expect(diffStats(SQL_DIFF)).toEqual({ additions: 1, deletions: 1 });
+	});
+});
+
+describe("parseUnifiedDiff", () => {
+	it("drops the file headers but keeps body lines that start with dashes or pluses", () => {
+		expect(parseUnifiedDiff(SQL_DIFF)).toEqual({
+			lines: ["@@ -1,3 +1,3 @@", " select 1;", "--- old note", "+++ new note", " select 2;"],
+			additions: 1,
+			deletions: 1,
+		});
+	});
+
+	it("drops the headers of a second file", () => {
+		const twoFiles = `${SQL_DIFF}--- a/other.sql\n+++ b/other.sql\n@@ -1 +1 @@\n-a\n+b\n`;
+		expect(parseUnifiedDiff(twoFiles)).toMatchObject({ additions: 2, deletions: 2 });
+		expect(parseUnifiedDiff(twoFiles).lines).not.toContain("--- a/other.sql");
 	});
 });
 

@@ -99,6 +99,22 @@ const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
 
 const BASE = "/api/scanners/scanner%3A1/enrich";
 
+const other: ScannerFinding = { ...finding, id: "f3", line: 20, endLine: 21, title: "Another finding" };
+const jobWithOther: ScannerJob = { ...job, findings: [...(job.findings || []), other] };
+
+function sheet(props: Partial<{ open: boolean; finding: ScannerFinding; alertNumber: number }> = {}) {
+	return (
+		<ScannerFindingSheet
+			open={props.open ?? true}
+			finding={props.finding ?? finding}
+			alertNumber={props.alertNumber ?? 2}
+			job={jobWithOther}
+			connectorId="scanner:1"
+			onClose={jest.fn()}
+		/>
+	);
+}
+
 function renderSheet(props: Partial<{ finding: ScannerFinding; connectorId?: string }> = {}) {
 	return render(
 		<ScannerFindingSheet
@@ -255,4 +271,38 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 		await waitFor(() => expect(deleted).toBe(true));
 		await waitFor(() => expect(screen.queryByRole("button", { name: SCANNER_ENRICH_DISCARD })).not.toBeInTheDocument());
 	});
+
+	it("does not show a run started for a finding that is no longer selected", async () => {
+		let respond!: (body: unknown) => void;
+		routes[`POST ${BASE}`] = () => new Promise((resolve) => (respond = resolve));
+		const view = render(sheet());
+		await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
+		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
+		fireEvent.click(screen.getAllByRole("button", { name: SCANNER_ENRICH }).at(-1)!);
+		await waitFor(() => expect(respond).toBeDefined());
+		view.rerender(sheet({ finding: other, alertNumber: 3 }));
+		await act(async () => respond({ run: run() }));
+		expect(screen.queryByText(SCANNER_ENRICH_RUNNING_TITLE("Trustabl default"))).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeEnabled();
+	});
+
+	it("closes the Enrich dialog when another finding is selected", async () => {
+		const view = render(sheet());
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
+		expect(await screen.findByText(SCANNER_ENRICH_DIALOG_TITLE)).toBeInTheDocument();
+		view.rerender(sheet({ finding: other, alertNumber: 3 }));
+		await waitFor(() => expect(screen.queryByText(SCANNER_ENRICH_DIALOG_TITLE)).not.toBeInTheDocument());
+	});
+
+	it("does not reopen the Enrich dialog with the sheet", async () => {
+		const view = render(sheet());
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
+		expect(await screen.findByText(SCANNER_ENRICH_DIALOG_TITLE)).toBeInTheDocument();
+		view.rerender(sheet({ open: false }));
+		view.rerender(sheet({ finding: other, alertNumber: 3 }));
+		await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("alertNumber=3"), expect.anything()));
+		expect(screen.queryByText(SCANNER_ENRICH_DIALOG_TITLE)).not.toBeInTheDocument();
+	});
 });
+

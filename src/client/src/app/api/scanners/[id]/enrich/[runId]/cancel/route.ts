@@ -20,4 +20,4 @@ async function POSTHandler(
 	return Response.json({ run });
 }
 
-export const POST = withScannerAudit(withScannerAccess("enrich", POSTHandler));
+export const POST = withScannerAudit(withScannerAccess("scan", POSTHandler));

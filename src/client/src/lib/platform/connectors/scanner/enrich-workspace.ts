@@ -3,20 +3,24 @@
  *
  * The OpenLIT image has no `git`, and Trustabl does not keep its own clone, so
  * Enrich downloads the commit tarball through the GitHub REST API and extracts
- * it with the system `tar` into a fresh temp directory. Only directories this
- * module created are ever removed.
+ * it with the system `tar` into a fresh temp directory. The archive's tar
+ * headers are read first so a highly compressible repository cannot fill the
+ * disk or its inodes. Only directories this module created are ever removed.
  */
 
 import { execFile } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { createGunzip } from "node:zlib";
 import {
 	SCANNER_ENRICH_CLONE_FAILED,
 	SCANNER_ENRICH_PATH_OUTSIDE,
 	SCANNER_ENRICH_REPO_TOO_LARGE,
+	SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED,
 	SCANNER_REF_INVALID,
 	SCANNER_REPO_NOT_FOUND,
 	SCANNER_TARGET_INVALID,
@@ -29,6 +33,9 @@ const DEFAULT_GITHUB_API = "https://api.github.com";
 const WORKSPACE_PREFIX = "openlit-enrich-";
 const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
 const EXTRACT_TIMEOUT_MS = 2 * 60 * 1000;
+const TAR_BLOCK = 512;
+
+export const ENRICH_ARCHIVE_LIMITS = { maxEntries: 100_000, maxBytes: 1024 * 1024 * 1024 };
 const GITHUB_REPO = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 
@@ -110,6 +117,65 @@ async function downloadArchive(
 	}
 }
 
+/** Size field of a ustar header: octal, or base-256 when the high bit is set. */
+function tarEntrySize(header: Buffer): number {
+	const field = header.subarray(124, 136);
+	if (field[0] & 0x80) {
+		let size = field[0] & 0x7f;
+		for (let index = 1; index < field.length; index += 1) size = size * 256 + field[index];
+		return size;
+	}
+	return parseInt(field.toString("ascii").replace(/[\0 ]+/g, ""), 8) || 0;
+}
+
+/**
+ * Reads the tar headers of a gzipped archive without extracting it and refuses
+ * it once its entries or their total size pass the limits. GitHub builds the
+ * tarball with git archive, so sizes are in the ustar headers themselves.
+ */
+export async function checkEnrichArchive(
+	archive: string,
+	signal: AbortSignal,
+	limits = ENRICH_ARCHIVE_LIMITS
+): Promise<void> {
+	let header = Buffer.alloc(0);
+	let skip = 0;
+	let entries = 0;
+	let bytes = 0;
+	await pipeline(
+		createReadStream(archive),
+		createGunzip(),
+		async function (source: AsyncIterable<Buffer>) {
+			for await (const chunk of source) {
+				let offset = 0;
+				while (offset < chunk.length) {
+					if (skip > 0) {
+						const skipped = Math.min(skip, chunk.length - offset);
+						skip -= skipped;
+						offset += skipped;
+						continue;
+					}
+					const part = chunk.subarray(offset, offset + TAR_BLOCK - header.length);
+					header = header.length ? Buffer.concat([header, part]) : part;
+					offset += part.length;
+					if (header.length < TAR_BLOCK) break;
+					if (header.some((byte) => byte !== 0)) {
+						const size = tarEntrySize(header);
+						entries += 1;
+						bytes += size;
+						if (entries > limits.maxEntries || bytes > limits.maxBytes) {
+							throw new Error(SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED);
+						}
+						skip = Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+					}
+					header = Buffer.alloc(0);
+				}
+			}
+		},
+		{ signal }
+	);
+}
+
 export async function createEnrichWorkspace(input: {
 	target: string;
 	ref?: string;
@@ -131,6 +197,7 @@ export async function createEnrichWorkspace(input: {
 		const commitSha = await resolveCommit(api, repo, ref, input.token, input.signal);
 		const archive = join(root, "source.tar.gz");
 		await downloadArchive(`${api}/repos/${repo}/tarball/${commitSha}`, archive, input.token, input.signal);
+		await checkEnrichArchive(archive, input.signal);
 		const repoDir = join(root, "repo");
 		await mkdir(repoDir);
 		await execFileAsync(

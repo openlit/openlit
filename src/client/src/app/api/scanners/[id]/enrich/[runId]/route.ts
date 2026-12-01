@@ -34,4 +34,4 @@ async function DELETEHandler(_request: Request, { params }: RouteContext) {
 }
 
 export const GET = withScannerAccess("read", GETHandler);
-export const DELETE = withScannerAudit(withScannerAccess("enrich", DELETEHandler));
+export const DELETE = withScannerAudit(withScannerAccess("scan", DELETEHandler));

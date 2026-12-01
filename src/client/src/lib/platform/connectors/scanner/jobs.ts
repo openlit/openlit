@@ -1,4 +1,3 @@
-import prisma from "@/lib/prisma";
 import type { ScannerJob } from "./types";
 import { summarizeJob } from "./report";
 import { parseJsonObject, updateScannerMetadata } from "./metadata";
@@ -7,9 +6,12 @@ export { parseJsonObject };
 
 const MAX_JOBS = 20;
 
-export function jobsFromMetadata(raw: string): ScannerJob[] {
-	const metadata = parseJsonObject(raw);
+export function jobsOf(metadata: Record<string, unknown>): ScannerJob[] {
 	return Array.isArray(metadata.jobs) ? (metadata.jobs as ScannerJob[]) : [];
+}
+
+export function jobsFromMetadata(raw: string): ScannerJob[] {
+	return jobsOf(parseJsonObject(raw));
 }
 
 export function hasRunningScannerJob(raw: string): boolean {
@@ -31,17 +33,15 @@ export async function prependScannerJob(
 	instanceId: string,
 	job: ScannerJob
 ): Promise<ScannerJob[]> {
-	const existing = await prisma.connectorInstance.findFirst({
-		where: { id: instanceId },
-		select: { metadata: true },
+	let next: ScannerJob[] = [];
+	await updateScannerMetadata(instanceId, (metadata) => {
+		const withoutStale = jobsOf(metadata).filter((item) => {
+			if (item.id === job.id) return false;
+			if (job.status !== "running" && item.status === "running") return false;
+			return true;
+		});
+		next = [summarizeJob(job), ...withoutStale].slice(0, MAX_JOBS);
+		return { ...metadata, category: "scanner", jobs: next };
 	});
-	const current = existing ? jobsFromMetadata(existing.metadata || "{}") : [];
-	const withoutStale = current.filter((item) => {
-		if (item.id === job.id) return false;
-		if (job.status !== "running" && item.status === "running") return false;
-		return true;
-	});
-	const next = [summarizeJob(job), ...withoutStale].slice(0, MAX_JOBS);
-	await recordScannerJobs(instanceId, next);
 	return next;
 }

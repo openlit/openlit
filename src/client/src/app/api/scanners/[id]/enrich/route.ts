@@ -54,4 +54,4 @@ async function POSTHandler(request: NextRequest, { params }: { params: { id: str
 }
 
 export const GET = withScannerAccess("read", GETHandler);
-export const POST = withScannerAudit(withScannerAccess("enrich", POSTHandler));
+export const POST = withScannerAudit(withScannerAccess("scan", POSTHandler));

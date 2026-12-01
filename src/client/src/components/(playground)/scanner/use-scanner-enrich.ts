@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import getMessage from "@/constants/messages";
 import { getRequestHeaders } from "@/utils/api";
@@ -59,6 +59,10 @@ export function useScannerEnrich({
 	const [busy, setBusy] = useState(false);
 	const [pollRetry, setPollRetry] = useState(0);
 	const base = connectorId ? `/api/scanners/${encodeURIComponent(connectorId)}/enrich` : "";
+	// Action responses apply only while the finding they were sent for is still selected.
+	const selection = `${base}|${jobId}|${alertNumber}`;
+	const selectionRef = useRef(selection);
+	selectionRef.current = selection;
 
 	useEffect(() => {
 		setRun(null);
@@ -120,11 +124,12 @@ export function useScannerEnrich({
 		(params: ScannerEnrichParams) =>
 			perform(async () => {
 				if (!base || !jobId || !alertNumber) return;
+				const sentFor = selectionRef.current;
 				const body = await requestJson<{ run: ScannerEnrichRun }>(base, messages.SCANNER_ENRICH_FAILED, {
 					method: "POST",
 					body: JSON.stringify({ jobId, alertNumber, ...params }),
 				});
-				setRun(body.run);
+				if (selectionRef.current === sentFor) setRun(body.run);
 			}),
 		[alertNumber, base, jobId, messages.SCANNER_ENRICH_FAILED, perform]
 	);
@@ -133,12 +138,13 @@ export function useScannerEnrich({
 		() =>
 			perform(async () => {
 				if (!base || !run) return;
+				const sentFor = selectionRef.current;
 				const body = await requestJson<{ run: ScannerEnrichRun }>(
 					`${base}/${encodeURIComponent(run.id)}/cancel`,
 					messages.SCANNER_ENRICH_FAILED,
 					{ method: "POST" }
 				);
-				setRun(body.run);
+				if (selectionRef.current === sentFor) setRun(body.run);
 			}),
 		[base, messages.SCANNER_ENRICH_FAILED, perform, run]
 	);
@@ -147,10 +153,11 @@ export function useScannerEnrich({
 		() =>
 			perform(async () => {
 				if (!base || !run) return;
+				const sentFor = selectionRef.current;
 				await requestJson(`${base}/${encodeURIComponent(run.id)}`, messages.SCANNER_ENRICH_FAILED, {
 					method: "DELETE",
 				});
-				setRun(null);
+				if (selectionRef.current === sentFor) setRun(null);
 			}),
 		[base, messages.SCANNER_ENRICH_FAILED, perform, run]
 	);

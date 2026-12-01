@@ -36,6 +36,13 @@ jest.mock("@/lib/prisma", () => ({
 				mockRows.set(where.id, next);
 				return next;
 			}),
+	
+			updateMany: jest.fn(async ({ where, data }: { where: Partial<Row>; data: Partial<Row> }) => {
+				const row = mockRows.get(where.id as string);
+				if (!row || !matches(row, where)) return { count: 0 };
+				mockRows.set(row.id, { ...row, ...data });
+				return { count: 1 };
+			}),
 		},
 	},
 }));

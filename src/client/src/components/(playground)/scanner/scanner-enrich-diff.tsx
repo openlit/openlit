@@ -1,5 +1,7 @@
 "use client";
 
+import { parseUnifiedDiff } from "@/lib/platform/connectors/scanner/enrich-diff";
+
 function lineTone(line: string): string {
 	if (line.startsWith("@@")) {
 		return "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300";
@@ -15,13 +17,7 @@ function lineTone(line: string): string {
 
 /** Unified diff of one Enrich run, without the `---`/`+++` file headers. */
 export default function ScannerEnrichDiff({ diff, path }: { diff: string; path?: string }) {
-	// Counted here because enrich-result's diffStats lives in server-side code.
-	const lines = diff
-		.split("\n")
-		.filter((line, index, all) => !(index === all.length - 1 && line === ""))
-		.filter((line) => !line.startsWith("--- ") && !line.startsWith("+++ "));
-	const additions = lines.filter((line) => line.startsWith("+")).length;
-	const deletions = lines.filter((line) => line.startsWith("-")).length;
+	const { lines, additions, deletions } = parseUnifiedDiff(diff);
 
 	return (
 		<div className="overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">

@@ -13,6 +13,7 @@ import { join } from "node:path";
 import {
 	SCANNER_ENRICH_APPLIED_BY_OPENLIT,
 	SCANNER_ENRICH_CANCELLED,
+	SCANNER_ENRICH_FAILED,
 	SCANNER_ENRICH_MODEL_DEFAULT,
 	SCANNER_ENRICH_NOT_APPLIED,
 	SCANNER_ENRICH_NOT_DETECTED,
@@ -107,8 +108,8 @@ function location(path: string | undefined, line?: number, endLine?: number): st
 
 /**
  * The file with the model's fix spliced in when `--apply` declined it (its
- * exact-echo anchor failed) but the fix is usable and touches the finding's
- * lines. The re-check still decides whether the run succeeds.
+ * exact-echo anchor failed) but the fix is usable and stays within the
+ * finding's lines. The re-check still decides whether the run succeeds.
  */
 function declinedFixContent(
 	output: ScannerEnrichOutput,
@@ -120,7 +121,8 @@ function declinedFixContent(
 	if (!replacement || !lineStart || !lineEnd) return null;
 	const findingStart = Number(row.start_line) || 0;
 	const findingEnd = Number(row.end_line) || findingStart;
-	if (!findingStart || lineStart > findingEnd || lineEnd < findingStart) return null;
+	// One line of slack covers a closing blank line the model includes in its range.
+	if (!findingStart || lineStart < findingStart || lineEnd > findingEnd + 1) return null;
 	return applyEnrichReplacement(original, lineStart, lineEnd, replacement);
 }
 
@@ -253,8 +255,12 @@ export async function runTrustablEnrich(
 			const attemptStarted = Date.now();
 			const result = await run(enrichArgv, enrichEnv, root);
 			for (const line of result.stderr.split("\n").filter((item) => item.trim())) log(line);
-			const output = parseEnrichOutput(result.stdout, result.stderr);
 			await rm(`${file}.trustabl.bak`, { force: true });
+			// Provider errors exit 0 with "enriched": false; any other exit is a command error.
+			if (result.exitCode !== 0) {
+				throw new EnrichFailure("error", redact(formatScannerError(result.stderr || SCANNER_ENRICH_FAILED)));
+			}
+			const output = parseEnrichOutput(result.stdout, result.stderr);
 			if (!output.enriched) {
 				throw new EnrichFailure(
 					"provider",

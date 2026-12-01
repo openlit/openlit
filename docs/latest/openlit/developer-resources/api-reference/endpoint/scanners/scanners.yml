@@ -314,6 +314,7 @@ paths:
                   default: true
                 baseRef:
                   type: string
+                  description: Branch, tag, or commit to download. Defaults to the ref the scan ran on, then the repository's default branch.
                   example: main
       responses:
         '200':

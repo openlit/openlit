@@ -62,7 +62,9 @@ type EnrichMode =
 	| "declined"
 	| "declined-elsewhere"
 	| "declined-false-positive"
-	| "declined-noop";
+	| "declined-noop"
+	| "declined-overreach"
+	| "exit-error";
 
 const FIXED_TOOLS = '        tools=["Glob", "Read", "Write"],';
 
@@ -127,6 +129,10 @@ function fakeTrustabl(input: ScannerProcessRunInput) {
 	if (mode === "declined-false-positive") {
 		return declined(row, { line_start: 6, line_end: 6, replacement: FIXED_TOOLS, false_positive: true });
 	}
+	if (mode === "declined-overreach") {
+		// Overlaps the finding (lines 4-9) but reaches past it to the end of the file.
+		return declined(row, { line_start: 6, line_end: 12, replacement: FIXED_TOOLS });
+	}
 	if (mode === "declined-noop") {
 		return declined(row, {
 			line_start: 5,
@@ -135,7 +141,17 @@ function fakeTrustabl(input: ScannerProcessRunInput) {
 		});
 	}
 	writeFileSync(`${file}.trustabl.bak`, readFileSync(file));
-	if (mode === "fix") writeFileSync(file, readFileSync(file, "utf8").replace('"Bash", ', ""));
+	if (mode === "fix" || mode === "exit-error") {
+		writeFileSync(file, readFileSync(file, "utf8").replace('"Bash", ', ""));
+	}
+	if (mode === "exit-error") {
+		// Usable output, but the command still reports an error.
+		return Promise.resolve({
+			exitCode: 1,
+			stdout: JSON.stringify(APPLIED),
+			stderr: "Error: write enriched output: disk quota exceeded\n",
+		});
+	}
 	return Promise.resolve({
 		exitCode: 0,
 		stdout: JSON.stringify(APPLIED),
@@ -309,6 +325,22 @@ describe("runTrustablEnrich", () => {
 		expect(result).toMatchObject({ status: "failed", failure: "not-applied" });
 		// No change was written, so there was nothing to re-check.
 		expect(calls.filter((call) => call.argv[0] === "scan")).toHaveLength(1);
+	});
+
+	it("does not apply a declined fix that reaches past the finding", async () => {
+		modes = ["declined-overreach"];
+		const result = await run(request());
+		expect(result).toMatchObject({ status: "failed", failure: "not-applied" });
+		expect(calls.filter((call) => call.argv[0] === "scan")).toHaveLength(1);
+	});
+
+	it("fails when the enrich command exits with an error", async () => {
+		modes = ["exit-error"];
+		const result = await run(request({ params: { provider: "anthropic", attempts: 2, recheck: true } }));
+		expect(result).toMatchObject({ status: "failed", failure: "error" });
+		expect(result.error).toContain("disk quota exceeded");
+		expect(result.diff).toBeUndefined();
+		expect(calls.filter((call) => call.argv[0] === "enrich")).toHaveLength(1);
 	});
 
 	it("does not apply a declined fix the model marks a false positive", async () => {

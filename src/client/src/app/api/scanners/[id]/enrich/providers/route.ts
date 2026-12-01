@@ -13,4 +13,4 @@ async function GETHandler(_request: Request, { params }: { params: { id: string 
 	return Response.json({ providers });
 }
 
-export const GET = withScannerAccess("enrich", GETHandler);
+export const GET = withScannerAccess("read", GETHandler);

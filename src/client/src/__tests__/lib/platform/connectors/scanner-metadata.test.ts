@@ -15,19 +15,22 @@ jest.mock("@/lib/prisma", () => ({
 				await pause(5);
 				return row ? { ...row } : null;
 			}),
-			update: jest.fn(async ({ where, data }: { where: { id: string }; data: { metadata: string } }) => {
-				await pause(5);
-				const next = { ...(mockRows.get(where.id) as { id: string; metadata: string }), ...data };
-				mockRows.set(where.id, next);
-				return next;
-			}),
+			// Conditional write: only lands when the stored metadata is still the one read.
+			updateMany: jest.fn(
+				async ({ where, data }: { where: { id: string; metadata?: string }; data: { metadata: string } }) => {
+					await pause(5);
+					const row = mockRows.get(where.id);
+					if (!row || (where.metadata !== undefined && row.metadata !== where.metadata)) return { count: 0 };
+					mockRows.set(where.id, { ...row, ...data });
+					return { count: 1 };
+				}
+			),
 		},
 	},
 }));
 
 import { updateScannerMetadata } from "@/lib/platform/connectors/scanner/metadata";
-import { BaseScannerAdapter } from "@/lib/platform/connectors/scanner/base-adapter";
-import { UnsupportedScannerCapabilityError } from "@/lib/platform/connectors/scanner/types";
+import { SCANNER_METADATA_CONFLICT } from "@/constants/messages/en";
 
 describe("updateScannerMetadata", () => {
 	beforeEach(() => {
@@ -47,6 +50,35 @@ describe("updateScannerMetadata", () => {
 		});
 	});
 
+	it("keeps both keys when another server process writes at the same time", async () => {
+		let otherProcess!: typeof import("@/lib/platform/connectors/scanner/metadata");
+		jest.isolateModules(() => {
+			otherProcess = require("@/lib/platform/connectors/scanner/metadata");
+		});
+		await Promise.all([
+			updateScannerMetadata("scanner:1", (metadata) => ({ ...metadata, jobs: [1] })),
+			otherProcess.updateScannerMetadata("scanner:1", (metadata) => ({ ...metadata, enrichRuns: [2] })),
+		]);
+		expect(JSON.parse(mockRows.get("scanner:1")!.metadata)).toEqual({
+			category: "scanner",
+			jobs: [1],
+			enrichRuns: [2],
+		});
+	});
+
+	it("gives up after repeated conflicting writes", async () => {
+		const updateMany = jest.requireMock("@/lib/prisma").default.connectorInstance.updateMany as jest.Mock;
+		const conditionalWrite = updateMany.getMockImplementation();
+		updateMany.mockImplementation(async () => ({ count: 0 }));
+		try {
+			await expect(
+				updateScannerMetadata("scanner:1", (metadata) => ({ ...metadata, jobs: [1] }))
+			).rejects.toThrow(SCANNER_METADATA_CONFLICT);
+		} finally {
+			updateMany.mockImplementation(conditionalWrite);
+		}
+	});
+
 	it("returns null for a missing connector", async () => {
 		await expect(updateScannerMetadata("scanner:missing", (metadata) => metadata)).resolves.toBeNull();
 	});
@@ -59,22 +91,5 @@ describe("updateScannerMetadata", () => {
 		).rejects.toThrow("boom");
 		await updateScannerMetadata("scanner:1", (metadata) => ({ ...metadata, ok: true }));
 		expect(JSON.parse(mockRows.get("scanner:1")!.metadata).ok).toBe(true);
-	});
-});
-
-describe("BaseScannerAdapter.enrich", () => {
-	class MinimalAdapter extends BaseScannerAdapter {
-		readonly type = "minimal";
-		capabilities() {
-			return { install: false, scan: false, listFindings: false, enrich: false };
-		}
-		async healthCheck() {
-			return { ok: true };
-		}
-	}
-
-	it("throws an unsupported capability error", async () => {
-		const adapter = new MinimalAdapter({ type: "minimal", id: "scanner:1", settings: {}, name: "m" });
-		await expect(adapter.enrich({} as never)).rejects.toBeInstanceOf(UnsupportedScannerCapabilityError);
 	});
 });

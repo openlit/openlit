@@ -6,6 +6,9 @@
  * running, and then executed in the background by the connector's adapter.
  * Progress lands in connector metadata, which the UI polls. Keys and tokens
  * are only ever held in memory for the duration of the run.
+ *
+ * The stored run is shared between server processes: the owner checks it
+ * while running and stops when another process cancelled or removed it.
  */
 
 import { randomUUID } from "crypto";
@@ -27,9 +30,11 @@ import { listScannerEnrichProviders, resolveScannerEnrichProviderKey } from "./e
 import { scannerFindingKey } from "./enrich-result";
 import {
 	enrichRunsFromMetadata,
+	readScannerEnrichRun,
 	removeScannerEnrichRun,
+	reserveScannerEnrichRun,
 	settleStaleEnrichRun,
-	upsertScannerEnrichRun,
+	updateScannerEnrichRun,
 } from "./enrich-runs";
 import { jobsFromMetadata } from "./jobs";
 import { probeTrustablRuntime } from "./runtime";
@@ -40,6 +45,9 @@ import {
 	type ScannerFinding,
 	type ScannerJob,
 } from "./types";
+
+/** How often a run's owner checks whether another process stopped the run. */
+export const ENRICH_STOP_POLL_MS = 2_000;
 
 const activeRuns = new Map<string, AbortController>();
 /** Connectors whose start is past the one-run check but not yet registered. */
@@ -111,6 +119,8 @@ async function launchScannerEnrich(
 	});
 	const githubToken = secret.credentials.githubToken || secret.credentials.token || undefined;
 
+	// Without an explicit ref, Enrich works on the ref the scan recorded.
+	const baseRef = input.baseRef || job.ref;
 	let run: ScannerEnrichRun = {
 		id: `enrich:${randomUUID()}`,
 		status: "running",
@@ -122,7 +132,7 @@ async function launchScannerEnrich(
 		line: finding.line,
 		endLine: finding.endLine,
 		target: job.target,
-		baseRef: input.baseRef,
+		baseRef,
 		provider: input.provider,
 		model: input.model,
 		attempts: input.attempts,
@@ -139,7 +149,7 @@ async function launchScannerEnrich(
 	const controller = new AbortController();
 	activeRuns.set(run.id, controller);
 	try {
-		await upsertScannerEnrichRun(row.id, run);
+		await reserveScannerEnrichRun(row.id, run);
 	} catch (error) {
 		activeRuns.delete(run.id);
 		throw error;
@@ -148,6 +158,22 @@ async function launchScannerEnrich(
 	const timeout = setTimeout(
 		() => controller.abort(Object.assign(new Error(SCANNER_ENRICH_TIMED_OUT), { name: "TimeoutError" })),
 		ENRICH_RUN_TIMEOUT_MS
+	);
+	const stopWatch = setInterval(() => {
+		readScannerEnrichRun(row.id, run.id)
+			.then((stored) => {
+				if (stored?.status !== "running") controller.abort();
+			})
+			.catch(() => undefined);
+	}, ENRICH_STOP_POLL_MS);
+	stopWatch.unref?.();
+	controller.signal.addEventListener(
+		"abort",
+		() => {
+			clearTimeout(timeout);
+			clearInterval(stopWatch);
+		},
+		{ once: true }
 	);
 
 	void (async () => {
@@ -162,7 +188,7 @@ async function launchScannerEnrich(
 					model: input.model,
 					attempts: input.attempts,
 					recheck: input.recheck,
-					baseRef: input.baseRef,
+					baseRef,
 				},
 				providerKey,
 				githubToken,
@@ -175,7 +201,7 @@ async function launchScannerEnrich(
 				signal: controller.signal,
 				onProgress: async (patch) => {
 					run = { ...run, ...patch, status: "running" };
-					await upsertScannerEnrichRun(row.id, run);
+					if (!(await updateScannerEnrichRun(row.id, run))) controller.abort();
 				},
 			});
 			run = { ...run, ...result };
@@ -189,8 +215,10 @@ async function launchScannerEnrich(
 			};
 		} finally {
 			clearTimeout(timeout);
+			clearInterval(stopWatch);
+			// Still claimed while the result is written, and never written over a cancel or discard.
+			await updateScannerEnrichRun(row.id, run).catch(() => undefined);
 			activeRuns.delete(run.id);
-			await upsertScannerEnrichRun(row.id, run).catch(() => undefined);
 		}
 	})();
 
@@ -222,14 +250,17 @@ export async function cancelScannerEnrich(id: string, runId: string): Promise<Sc
 		return run;
 	}
 	if (run.status !== "running") return settle(run);
+	// Another process owns the run: it sees the stored cancel and stops.
 	const cancelled: ScannerEnrichRun = {
 		...run,
 		status: "cancelled",
 		error: SCANNER_ENRICH_CANCELLED,
 		finishedAt: new Date().toISOString(),
 	};
-	await upsertScannerEnrichRun(row.id, cancelled);
-	return cancelled;
+	if (await updateScannerEnrichRun(row.id, cancelled)) return cancelled;
+	const current = await readScannerEnrichRun(row.id, run.id);
+	if (!current) throw new Error(SCANNER_ENRICH_RUN_NOT_FOUND);
+	return settle(current);
 }
 
 export async function discardScannerEnrich(id: string, runId: string): Promise<{ ok: true }> {

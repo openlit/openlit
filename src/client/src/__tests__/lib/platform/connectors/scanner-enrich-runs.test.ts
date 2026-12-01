@@ -19,6 +19,15 @@ jest.mock("@/lib/prisma", () => ({
 				mockRows.set(where.id, next);
 				return next;
 			}),
+			updateMany: jest.fn(
+				async ({ where, data }: { where: { id: string; metadata?: string }; data: { metadata: string } }) => {
+					await pause(3);
+					const row = mockRows.get(where.id);
+					if (!row || (where.metadata !== undefined && row.metadata !== where.metadata)) return { count: 0 };
+					mockRows.set(where.id, { ...row, ...data });
+					return { count: 1 };
+				}
+			),
 		},
 	},
 }));
@@ -26,14 +35,16 @@ jest.mock("@/lib/prisma", () => ({
 import {
 	enrichRunsFromMetadata,
 	MAX_ENRICH_RUNS,
+	readScannerEnrichRun,
 	removeScannerEnrichRun,
+	reserveScannerEnrichRun,
 	settleStaleEnrichRun,
-	upsertScannerEnrichRun,
+	updateScannerEnrichRun,
 } from "@/lib/platform/connectors/scanner/enrich-runs";
 import { ENRICH_RUN_TIMEOUT_MS } from "@/lib/platform/connectors/scanner/enrich-params";
 import { jobsFromMetadata, prependScannerJob } from "@/lib/platform/connectors/scanner/jobs";
 import type { ScannerEnrichRun } from "@/lib/platform/connectors/scanner/types";
-import { SCANNER_ENRICH_INTERRUPTED } from "@/constants/messages/en";
+import { SCANNER_ENRICH_INTERRUPTED, SCANNER_ENRICH_RUNNING } from "@/constants/messages/en";
 
 const ID = "scanner:1";
 
@@ -64,21 +75,22 @@ beforeEach(() => {
 });
 
 describe("enrich run persistence", () => {
-	it("stores runs newest first and replaces a run by id", async () => {
-		await upsertScannerEnrichRun(ID, makeRun("enrich:a"));
-		await upsertScannerEnrichRun(ID, makeRun("enrich:b"));
-		await upsertScannerEnrichRun(ID, makeRun("enrich:a", { status: "succeeded" }));
+	it("stores runs newest first and updates a run by id", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a"));
+		await updateScannerEnrichRun(ID, makeRun("enrich:a", { status: "failed" }));
+		await reserveScannerEnrichRun(ID, makeRun("enrich:b"));
+		await updateScannerEnrichRun(ID, makeRun("enrich:b", { status: "succeeded" }));
 		expect(stored().map((run) => [run.id, run.status])).toEqual([
-			["enrich:a", "succeeded"],
-			["enrich:b", "running"],
+			["enrich:b", "succeeded"],
+			["enrich:a", "failed"],
 		]);
 	});
 
 	it("keeps the last runs only and caps diffs and logs", async () => {
 		for (let index = 0; index < MAX_ENRICH_RUNS + 3; index += 1) {
-			await upsertScannerEnrichRun(ID, makeRun(`enrich:${index}`));
+			await reserveScannerEnrichRun(ID, makeRun(`enrich:${index}`, { alertNumber: index, status: "succeeded" }));
 		}
-		await upsertScannerEnrichRun(
+		await reserveScannerEnrichRun(
 			ID,
 			makeRun("enrich:big", {
 				diff: "x".repeat(300_000),
@@ -88,26 +100,91 @@ describe("enrich run persistence", () => {
 		);
 		const runs = stored();
 		expect(runs).toHaveLength(MAX_ENRICH_RUNS);
-		expect(runs[0].diff).toHaveLength(200_000);
-		expect(runs[0].partialDiff).toHaveLength(200_000);
+		expect(runs[0].diff).toHaveLength(50_000);
+		expect(runs[0].partialDiff).toHaveLength(50_000);
 		expect(runs[0].log).toHaveLength(200);
 		expect(runs[0].log?.[199]).toBe("line 299");
 	});
 
-	it("removes a run", async () => {
-		await upsertScannerEnrichRun(ID, makeRun("enrich:a"));
+	it("keeps the diff and log only on the latest run of a finding", async () => {
+		const output = { diff: "--- a\n+++ b\n", partialDiff: "-x\n+y\n", log: ["$ trustabl enrich"] };
+		await reserveScannerEnrichRun(ID, makeRun("enrich:old", { ...output, status: "failed" }));
+		await reserveScannerEnrichRun(ID, makeRun("enrich:other", { ...output, alertNumber: 9, status: "failed" }));
+		await reserveScannerEnrichRun(ID, makeRun("enrich:new"));
+		const [latest, other, old] = stored();
+		expect(latest.id).toBe("enrich:new");
+		expect(other).toMatchObject(output);
+		expect(old).toMatchObject({ id: "enrich:old", status: "failed" });
+		expect(old).not.toHaveProperty("diff");
+		expect(old).not.toHaveProperty("partialDiff");
+		expect(old).not.toHaveProperty("log");
+	});
+
+	it("removes a finished run", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a", { status: "succeeded" }));
 		await removeScannerEnrichRun(ID, "enrich:a");
 		expect(stored()).toEqual([]);
+	});
+
+	it("refuses to remove a running run", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a"));
+		await expect(removeScannerEnrichRun(ID, "enrich:a")).rejects.toThrow(SCANNER_ENRICH_RUNNING);
+		expect(stored()).toHaveLength(1);
 	});
 
 	it("concurrent scan job and enrich run updates both survive", async () => {
 		await Promise.all([
 			prependScannerJob(ID, { id: "job:2", status: "succeeded", target: "t", startedAt: "now" }),
-			upsertScannerEnrichRun(ID, makeRun("enrich:a")),
+			reserveScannerEnrichRun(ID, makeRun("enrich:a")),
 		]);
 		const metadata = mockRows.get(ID)!.metadata;
 		expect(jobsFromMetadata(metadata).map((job) => job.id)).toEqual(["job:2"]);
 		expect(enrichRunsFromMetadata(metadata).map((run) => run.id)).toEqual(["enrich:a"]);
+	});
+});
+
+describe("enrich run claims", () => {
+	const old = new Date(Date.now() - ENRICH_RUN_TIMEOUT_MS - 60_000).toISOString();
+
+	it("refuses a second run while the stored one is running", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a"));
+		await expect(reserveScannerEnrichRun(ID, makeRun("enrich:b"))).rejects.toThrow(SCANNER_ENRICH_RUNNING);
+		expect(stored().map((run) => run.id)).toEqual(["enrich:a"]);
+	});
+
+	it("claims only one of two simultaneous reservations", async () => {
+		const results = await Promise.allSettled([
+			reserveScannerEnrichRun(ID, makeRun("enrich:a")),
+			reserveScannerEnrichRun(ID, makeRun("enrich:b")),
+		]);
+		expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+		expect(stored()).toHaveLength(1);
+	});
+
+	it("does not let an interrupted run block a new one", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a", { startedAt: old }));
+		await reserveScannerEnrichRun(ID, makeRun("enrich:b"));
+		expect(stored().map((run) => run.id)).toEqual(["enrich:b", "enrich:a"]);
+	});
+
+	it("does not bring back a discarded run", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a", { status: "succeeded" }));
+		await removeScannerEnrichRun(ID, "enrich:a");
+		await expect(updateScannerEnrichRun(ID, makeRun("enrich:a", { status: "succeeded" }))).resolves.toBe(false);
+		expect(stored()).toEqual([]);
+	});
+
+	it("does not overwrite a run that was cancelled elsewhere", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a"));
+		await updateScannerEnrichRun(ID, makeRun("enrich:a", { status: "cancelled" }));
+		await expect(updateScannerEnrichRun(ID, makeRun("enrich:a", { status: "succeeded" }))).resolves.toBe(false);
+		expect(stored()[0].status).toBe("cancelled");
+	});
+
+	it("reads one stored run", async () => {
+		await reserveScannerEnrichRun(ID, makeRun("enrich:a"));
+		await expect(readScannerEnrichRun(ID, "enrich:a")).resolves.toMatchObject({ status: "running" });
+		await expect(readScannerEnrichRun(ID, "enrich:missing")).resolves.toBeNull();
 	});
 });
 

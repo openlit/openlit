@@ -27,6 +27,13 @@ jest.mock("@/lib/prisma", () => ({
 				mockRows.set(where.id, next);
 				return next;
 			}),
+	
+			updateMany: jest.fn(async ({ where, data }: { where: Partial<Row>; data: Partial<Row> }) => {
+				const row = mockRows.get(where.id as string);
+				if (!row || !matches(row, where)) return { count: 0 };
+				mockRows.set(row.id, { ...row, ...data });
+				return { count: 1 };
+			}),
 		},
 	},
 }));
@@ -66,6 +73,7 @@ jest.mock("@/lib/platform/connectors/scanner/enrich-providers", () => ({
 
 import {
 	__resetScannerEnrichRegistryForTests,
+	ENRICH_STOP_POLL_MS,
 	cancelScannerEnrich,
 	discardScannerEnrich,
 	getScannerEnrichRun,
@@ -115,6 +123,15 @@ const job: ScannerJob = {
 const input = { jobId: "job:1", alertNumber: 2, provider: "anthropic" as const, attempts: 1, recheck: true };
 
 let release: () => void;
+
+/** The same module loaded again: a second server process with its own in-memory state. */
+function otherProcess(): typeof import("@/lib/platform/connectors/scanner/enrich-crud") {
+	let loaded!: typeof import("@/lib/platform/connectors/scanner/enrich-crud");
+	jest.isolateModules(() => {
+		loaded = require("@/lib/platform/connectors/scanner/enrich-crud");
+	});
+	return loaded;
+}
 
 async function settle() {
 	for (let index = 0; index < 20; index += 1) await new Promise((resolve) => setImmediate(resolve));
@@ -236,6 +253,20 @@ describe("startScannerEnrich", () => {
 		mockProject.id = "proj-2";
 		await expect(startScannerEnrich(ID, input)).rejects.toThrow(SCANNER_CONNECTOR_NOT_FOUND);
 	});
+
+	it("refuses a start while another server process runs Enrich on the connector", async () => {
+		await startScannerEnrich(ID, input);
+		await expect(otherProcess().startScannerEnrich(ID, input)).rejects.toThrow(SCANNER_ENRICH_RUNNING);
+		expect(mockEnrich).toHaveBeenCalledTimes(1);
+	});
+
+	it("works on the scanned ref when the request names none", async () => {
+		const scanned = { ...job, ref: "release" };
+		mockRows.set(ID, { ...mockRows.get(ID)!, metadata: JSON.stringify({ category: "scanner", jobs: [scanned] }) });
+		const run = await startScannerEnrich(ID, input);
+		expect(run.baseRef).toBe("release");
+		expect((mockEnrich.mock.calls[0][0] as ScannerEnrichRequest).params.baseRef).toBe("release");
+	});
 });
 
 describe("enrich run lifecycle", () => {
@@ -244,6 +275,37 @@ describe("enrich run lifecycle", () => {
 		await cancelScannerEnrich(ID, run.id);
 		await settle();
 		await expect(getScannerEnrichRun(ID, run.id)).resolves.toMatchObject({ status: "cancelled" });
+	});
+
+	it("stops the run when another server process cancels it", async () => {
+		jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick", "queueMicrotask"] });
+		try {
+			const run = await startScannerEnrich(ID, input);
+			await expect(otherProcess().cancelScannerEnrich(ID, run.id)).resolves.toMatchObject({
+				status: "cancelled",
+			});
+			await jest.advanceTimersByTimeAsync(ENRICH_STOP_POLL_MS);
+			await settle();
+			const request = mockEnrich.mock.calls[0][0] as ScannerEnrichRequest;
+			expect(request.signal.aborted).toBe(true);
+			await expect(getScannerEnrichRun(ID, run.id)).resolves.toMatchObject({ status: "cancelled" });
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it("does not overwrite a cancel from another process with its result", async () => {
+		const run = await startScannerEnrich(ID, input);
+		await otherProcess().cancelScannerEnrich(ID, run.id);
+		release();
+		await settle();
+		await expect(getScannerEnrichRun(ID, run.id)).resolves.toMatchObject({ status: "cancelled" });
+	});
+
+	it("refuses to discard a run another server process is running", async () => {
+		const run = await startScannerEnrich(ID, input);
+		await expect(otherProcess().discardScannerEnrich(ID, run.id)).rejects.toThrow(SCANNER_ENRICH_RUNNING);
+		await expect(getScannerEnrichRun(ID, run.id)).resolves.toMatchObject({ status: "running" });
 	});
 
 	it("finds the latest run for a finding", async () => {

@@ -2471,7 +2471,7 @@ components:
           description: Re-run the rule on the patched copy.
         baseRef:
           type: string
-          description: Branch, tag, or commit to download. Defaults to the repository's default branch.
+          description: Branch, tag, or commit to download. Defaults to the ref the scan ran on, then the repository's default branch.
           example: main
 
     ScannerEnrichStep:
@@ -2518,6 +2518,7 @@ components:
           type: string
         commitSha:
           type: string
+          description: Commit the run downloaded.
         provider:
           type: string
           enum: [anthropic, openai, google]
@@ -2539,10 +2540,10 @@ components:
           type: string
         diff:
           type: string
-          description: Unified diff of the fix. Present when the run succeeded.
+          description: Unified diff of the fix, cut at 50,000 characters. Present when the run succeeded and it is the finding's latest run.
         partialDiff:
           type: string
-          description: Last diff of a run whose re-check still detected the rule.
+          description: Last diff of a run whose re-check still detected the rule. Kept on the finding's latest run only.
         additions:
           type: integer
         deletions:
@@ -2555,7 +2556,7 @@ components:
           type: array
           items:
             type: string
-          description: Last 200 CLI log lines, with keys redacted.
+          description: Last 200 CLI log lines, with keys redacted. Kept on the finding's latest run only.
         error:
           type: string
         startedAt:

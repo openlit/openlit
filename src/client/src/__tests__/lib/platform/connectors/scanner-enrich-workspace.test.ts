@@ -1,11 +1,21 @@
 /**
  * @jest-environment node
  */
+// Workspaces go under this file's own temp dir, so workspaces that other suites
+// create at the same time never show up in listWorkspaces.
+let mockTmp: string | undefined;
+jest.mock("node:os", () => {
+	const actual = jest.requireActual("node:os");
+	return { ...actual, tmpdir: () => mockTmp ?? actual.tmpdir() };
+});
+
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { gzipSync } from "node:zlib";
 import {
+	checkEnrichArchive,
 	createEnrichWorkspace,
 	removeEnrichWorkspace,
 	resolveInsideWorkspace,
@@ -15,6 +25,7 @@ import {
 	SCANNER_ENRICH_CLONE_FAILED,
 	SCANNER_ENRICH_PATH_OUTSIDE,
 	SCANNER_ENRICH_REPO_TOO_LARGE,
+	SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED,
 	SCANNER_REF_INVALID,
 	SCANNER_REPO_NOT_FOUND,
 } from "@/constants/messages/en";
@@ -27,6 +38,7 @@ let tarball: Buffer;
 
 beforeAll(() => {
 	fixtureDir = mkdtempSync(join(tmpdir(), "enrich-ws-fixture-"));
+	mockTmp = fixtureDir;
 	const top = join(fixtureDir, "Acme-agents-826b268");
 	mkdirSync(join(top, "agent"), { recursive: true });
 	writeFileSync(join(top, "agent", "agent.py"), 'tools=["Bash"]\n');
@@ -34,7 +46,10 @@ beforeAll(() => {
 	tarball = readFileSync(join(fixtureDir, "repo.tar.gz"));
 });
 
-afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
+afterAll(() => {
+	mockTmp = undefined;
+	rmSync(fixtureDir, { recursive: true, force: true });
+});
 
 const fetchMock = jest.fn();
 
@@ -146,6 +161,17 @@ describe("createEnrichWorkspace", () => {
 		expect(listWorkspaces().filter((name) => !before.has(name))).toEqual([]);
 	});
 
+	it("refuses an archive that would expand past the extracted size limit and cleans up", async () => {
+		// A header that claims an 8 GiB file compresses to a few bytes.
+		const bomb = gzipSync(Buffer.concat([tarHeader("Acme-agents-826b268/huge.bin", 0o77777777777), Buffer.alloc(1024)]));
+		githubResponses(bomb);
+		const before = new Set(listWorkspaces());
+		await expect(
+			createEnrichWorkspace({ target: TARGET, signal: new AbortController().signal })
+		).rejects.toThrow(SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED);
+		expect(listWorkspaces().filter((name) => !before.has(name))).toEqual([]);
+	});
+
 	it("refuses a ref that walks out of the commits path before calling GitHub", async () => {
 		for (const ref of ["../../user", "feature/../../../user", "./main"]) {
 			await expect(
@@ -162,6 +188,44 @@ describe("createEnrichWorkspace", () => {
 		expect(scannerGithubApiBase()).toBe("https://api.github.com");
 	});
 });
+
+describe("checkEnrichArchive", () => {
+	it("accepts an archive within the limits", async () => {
+		const file = join(fixtureDir, "repo.tar.gz");
+		await expect(checkEnrichArchive(file, new AbortController().signal)).resolves.toBeUndefined();
+	});
+
+	it("refuses an archive with too many entries", async () => {
+		const file = join(fixtureDir, "repo.tar.gz");
+		await expect(
+			checkEnrichArchive(file, new AbortController().signal, { maxEntries: 2, maxBytes: 1024 * 1024 })
+		).rejects.toThrow(SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED);
+	});
+
+	it("refuses an archive whose files add up past the byte limit", async () => {
+		const file = join(fixtureDir, "repo.tar.gz");
+		await expect(
+			checkEnrichArchive(file, new AbortController().signal, { maxEntries: 100, maxBytes: 4 })
+		).rejects.toThrow(SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED);
+	});
+});
+
+/** A minimal ustar header for a regular file of the given size. */
+function tarHeader(name: string, size: number): Buffer {
+	const header = Buffer.alloc(512);
+	header.write(name, 0);
+	header.write("0000644\0", 100);
+	header.write("0000000\0", 108);
+	header.write("0000000\0", 116);
+	header.write(`${size.toString(8).padStart(11, "0")}\0`, 124);
+	header.write("00000000000\0", 136);
+	header.write("        ", 148);
+	header.write("0", 156);
+	header.write("ustar\u000000", 257);
+	const checksum = header.reduce((sum, byte) => sum + byte, 0);
+	header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148);
+	return header;
+}
 
 function listWorkspaces(): string[] {
 	return require("node:fs")

@@ -2898,6 +2898,8 @@ export const SCANNER_JOB_ID_INVALID = "Scanner job id is invalid.";
 export const SCANNER_JOB_RUNNING =
 	"A scan is already running for this connector. Wait for it to finish.";
 export const SCANNER_SCAN_FAILED = "The scanner failed before producing a report.";
+export const SCANNER_METADATA_CONFLICT =
+	"The scanner history changed while it was being saved. Try again.";
 export const SCANNER_INVALID_JSON = "Request body is not valid JSON.";
 export const SCANNER_ENRICH_FAILED = "Enrich failed before producing a result.";
 export const SCANNER_ENRICH_RUN_ID_INVALID = "Enrich run id is invalid.";
@@ -2918,6 +2920,8 @@ export const SCANNER_ENRICH_CLONE_FAILED = (status: number) =>
 	`GitHub returned HTTP ${status} while downloading the repository.`;
 export const SCANNER_ENRICH_REPO_TOO_LARGE =
 	"The repository archive is larger than 200 MB, so Enrich cannot download it.";
+export const SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED =
+	"The repository is too large to unpack for Enrich (over 1 GB or 100,000 files).";
 export const SCANNER_ENRICH_PATH_OUTSIDE =
 	"The flagged file resolves outside the repository, so Enrich will not edit it.";
 export const SCANNER_ENRICH_NOT_DETECTED = (ref: string) =>

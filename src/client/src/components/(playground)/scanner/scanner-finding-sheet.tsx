@@ -93,6 +93,8 @@ export default function ScannerFindingSheet({
 		alertNumber,
 	});
 	const [enrichOpen, setEnrichOpen] = useState(false);
+	// The sheet stays mounted across findings, so an open dialog must not carry over.
+	useEffect(() => setEnrichOpen(false), [alertNumber, connectorId, job?.id, open]);
 	const [copied, setCopied] = useState(false);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
 

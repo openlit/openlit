@@ -111,7 +111,7 @@ Enrich needs a code location on the finding and a provider key in [Vault](/lates
     Set one or two attempts. With **Re-check rule after enrich** on, OpenLIT runs the rule again after each attempt and retries while the finding is still detected.
   </Step>
   <Step title="Review the diff">
-    A run downloads the repository at the scanned commit, runs `trustabl enrich --apply --diff`, re-checks the rule, and shows the diff with the LLM's explanation. **Copy diff**, **Retry**, or **Discard** the result.
+    A run downloads the latest commit of the branch the scan ran on, unless you pick another branch, tag or commit, and records that commit. It then runs `trustabl enrich --apply --diff`, re-checks the rule, and shows the diff with the LLM's explanation. **Copy diff**, **Retry**, or **Discard** the result.
   </Step>
 </Steps>
 
@@ -120,6 +120,8 @@ Enrich sends the finding and the code around the flagged lines to the selected L
 </Warning>
 
 Nothing is committed or pushed. The diff stays in OpenLIT until you discard it. One run per connector can be active at a time, and a run stops after 10 minutes. **Cancel** stops a running run.
+
+OpenLIT keeps the last 10 runs per connector. Only the latest run of each finding keeps its diff and log, and diffs are cut at 50,000 characters. A repository that unpacks to more than 1 GB or 100,000 files is refused.
 
 ## Coding agents and Otter
 
