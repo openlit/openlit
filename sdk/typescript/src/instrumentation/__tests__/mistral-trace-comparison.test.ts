@@ -273,6 +273,107 @@ describe('MistralWrapper', () => {
       );
     });
 
+    it('should record tool calls returned in camelCase by the Mistral SDK', async () => {
+      const mockArgs = [
+        {
+          messages: [{ role: 'user', content: 'test message' }],
+          tools: [{ type: 'function', function: { name: 'get_weather' } }],
+        },
+      ];
+
+      const mockResult = {
+        id: '123',
+        model: 'mistral-small-latest',
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+        choices: [
+          {
+            message: {
+              content: '',
+              role: 'assistant',
+              toolCalls: [
+                {
+                  id: 'call_456',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: { location: 'SF' } },
+                },
+              ],
+            },
+            finishReason: 'tool_calls',
+          },
+        ],
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = false;
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await MistralWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'mistral.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_NAME,
+        'get_weather'
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_CALL_ID,
+        'call_456'
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"location":"SF"}'
+      );
+    });
+
+    it('should pass camelCase tool calls to buildOutputMessages when content capture is on', async () => {
+      const mockResult = {
+        id: '123',
+        model: 'mistral-small-latest',
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+        choices: [
+          {
+            message: {
+              content: '',
+              role: 'assistant',
+              toolCalls: [
+                {
+                  id: 'call_456',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: { location: 'SF' } },
+                },
+              ],
+            },
+            finishReason: 'tool_calls',
+          },
+        ],
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = true;
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+      const buildOutput = jest.spyOn(OpenLitHelper, 'buildOutputMessages').mockReturnValue('[]');
+
+      await MistralWrapper._chatCompletionCommonSetter({
+        args: [{ messages: [{ role: 'user', content: 'test message' }] }],
+        genAIEndpoint: 'mistral.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(buildOutput).toHaveBeenCalledWith(
+        '',
+        'tool_calls',
+        expect.arrayContaining([expect.objectContaining({ id: 'call_456' })])
+      );
+    });
+
     it('should emit inference event when events not disabled', async () => {
       const mockArgs = [
         {

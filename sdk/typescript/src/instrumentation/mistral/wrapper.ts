@@ -413,11 +413,18 @@ class MistralWrapper extends BaseWrapper {
       : SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON;
     span.setAttribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, outputType);
 
-    if (result.choices[0].message.tool_calls) {
-      const toolCalls = result.choices[0].message.tool_calls;
+    const responseToolCalls =
+      result.choices[0].message.toolCalls ?? result.choices[0].message.tool_calls;
+    if (responseToolCalls) {
+      const toolCalls = responseToolCalls;
       const toolNames = toolCalls.map((t: any) => t.function?.name || '').filter(Boolean);
       const toolIds = toolCalls.map((t: any) => t.id || '').filter(Boolean);
-      const toolArgs = toolCalls.map((t: any) => t.function?.arguments || '').filter(Boolean);
+      const toolArgs = toolCalls
+        .map((t: any) => {
+          const fnArgs = t.function?.arguments;
+          return fnArgs && typeof fnArgs !== 'string' ? JSON.stringify(fnArgs) : fnArgs || '';
+        })
+        .filter(Boolean);
 
       if (toolNames.length > 0) {
         span.setAttribute(SemanticConvention.GEN_AI_TOOL_NAME, toolNames.join(', '));
@@ -448,11 +455,10 @@ class MistralWrapper extends BaseWrapper {
       max_tokens,
     });
     if (captureContent) {
-      const toolCalls = result.choices[0].message.tool_calls;
       outputMessagesJson = OpenLitHelper.buildOutputMessages(
         result.choices[0].message.content || '',
         finishReason || 'stop',
-        toolCalls
+        responseToolCalls
       );
       span.setAttribute(SemanticConvention.GEN_AI_OUTPUT_MESSAGES, outputMessagesJson);
       inputMessagesJson = OpenLitHelper.buildInputMessages(messages || []);
