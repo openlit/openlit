@@ -181,11 +181,13 @@ def test_number_schema_accepts_exact_decimal_values(value):
 @pytest.mark.parametrize("schema_type", [["integer", "null"], ["number", "null"]])
 @pytest.mark.parametrize("value", ["1.0", "1e309", "null"])
 def test_nullable_numeric_types_accept_exact_numbers(schema_type, value):
+    """Nullable numeric schemas retain exact-number and null acceptance."""
     result = Schema(schema={"type": schema_type}).evaluate(value)
     assert result.action == GuardAction.ALLOW
 
 
 @pytest.mark.parametrize("value", ["1e-9999", "1.0000000000000000000000000001", "true"])
 def test_nullable_integer_type_rejects_exact_fractional_values(value):
+    """Nullable integers still reject fractions and booleans."""
     result = Schema(schema={"type": ["integer", "null"]}).evaluate(value)
     assert result.action == GuardAction.DENY

@@ -91,8 +91,18 @@ def set_framework_llm_active():
 
 
 def reset_framework_llm_active(token):
-    """Reset the framework LLM flag using the token from set_framework_llm_active."""
-    _framework_llm_span_active.reset(token)
+    """Reset the framework LLM flag using the token from set_framework_llm_active.
+
+    Tolerates tokens created in a different ``Context``: async framework
+    callbacks (e.g. LangChain's ``@shielded``) run in a task with a copied
+    context, where ``ContextVar.reset()`` raises ``ValueError``. Clearing the
+    flag in the current context instead keeps cleanup from aborting span
+    teardown (issue #1762).
+    """
+    try:
+        _framework_llm_span_active.reset(token)
+    except ValueError:
+        _framework_llm_span_active.set(False)
 
 
 def is_framework_llm_active() -> bool:
@@ -393,8 +403,12 @@ def get_env_variable(name, arg_value, error_message):
 def general_tokens(text):
     """
     Calculate the number of tokens a given text would take up.
+
+    Returns 0 for None or empty input to avoid a TypeError from len(None).
     """
 
+    if text is None:
+        return 0
     return math.ceil(len(text) / 2)
 
 
@@ -567,7 +581,7 @@ def get_image_model_cost(model, pricing_info, size, quality):
 
     try:
         cost = pricing_info["images"][model][quality][size]
-    except:
+    except Exception:
         cost = 0
     return cost
 
@@ -578,11 +592,14 @@ def get_audio_model_cost(model, pricing_info, prompt, duration=None):
     """
 
     try:
+        audio_pricing = pricing_info["audio"][model]
         if prompt:
-            cost = (len(prompt) / 1000) * pricing_info["audio"][model]
+            cost = (len(prompt) / 1000) * audio_pricing
+        elif duration is not None:
+            cost = duration * audio_pricing
         else:
-            cost = duration * pricing_info["audio"][model]
-    except:
+            cost = 0
+    except Exception:
         cost = 0
     return cost
 
@@ -1186,7 +1203,7 @@ def record_completion_metrics(
         )
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
-    if "genai_cost" in metrics:
+    if "genai_cost" in metrics and cost is not None:
         metrics["genai_cost"].record(cost, base_attributes)
 
 
@@ -1375,7 +1392,7 @@ def record_embedding_metrics(
     )
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
-    if "genai_cost" in metrics:
+    if "genai_cost" in metrics and cost is not None:
         metrics["genai_cost"].record(cost, base_attributes)
 
 
