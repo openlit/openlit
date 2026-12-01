@@ -8,11 +8,20 @@ import {
 } from "@/lib/platform/manage-dashboard/board";
 import PostHogServer from "@/lib/posthog";
 import { Board } from "@/types/manage-dashboard";
+import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 async function POSTHandler(request: NextRequest) {
 	const startTimestamp = Date.now();
-	const board: Board = await request.json();
+	let board: Board;
+	try {
+		board = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 
 	const res = await createBoard(board);
 	PostHogServer.fireEvent({
@@ -24,7 +33,15 @@ async function POSTHandler(request: NextRequest) {
 
 async function PUTHandler(request: NextRequest) {
 	const startTimestamp = Date.now();
-	const board: Board & { updateParent?: boolean } = await request.json();
+	let board: Board & { updateParent?: boolean };
+	try {
+		board = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 	const res = await updateBoard(board);
 	PostHogServer.fireEvent({
 		event: res.err ? SERVER_EVENTS.DASHBOARD_UPDATE_FAILURE : SERVER_EVENTS.DASHBOARD_UPDATE_SUCCESS,
