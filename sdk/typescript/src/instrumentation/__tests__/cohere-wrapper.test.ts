@@ -233,6 +233,98 @@ describe('CohereWrapper', () => {
       });
     });
 
+    it('should record camelCase request parameters from the Cohere SDK', async () => {
+      const mockArgs = [
+        {
+          model: 'command-r-plus',
+          message: 'test message',
+          maxTokens: 64,
+          frequencyPenalty: 0.4,
+          presencePenalty: 0.2,
+          stopSequences: ['END'],
+        },
+      ];
+      const mockResult = {
+        response_id: '123',
+        meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+        text: 'response text',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        64
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
+        ['END']
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
+        0.4
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY,
+        0.2
+      );
+    });
+
+    it('should prefer camelCase over snake_case request parameters', async () => {
+      const mockArgs = [
+        {
+          model: 'command-r-plus',
+          message: 'test message',
+          maxTokens: 64,
+          max_tokens: 10,
+          frequencyPenalty: 0,
+          frequency_penalty: 0.9,
+        },
+      ];
+      const mockResult = {
+        response_id: '123',
+        meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+        text: 'response text',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        64
+      );
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        10
+      );
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
+        expect.anything()
+      );
+    });
+
     it('should handle tool calls properly', async () => {
       const mockArgs = [
         {

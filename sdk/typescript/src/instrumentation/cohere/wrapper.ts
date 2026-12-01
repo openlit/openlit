@@ -345,17 +345,25 @@ export default class CohereWrapper extends BaseWrapper {
     const {
       message,
       messages,
-      frequency_penalty = 0,
-      max_tokens = null,
-      presence_penalty = 0,
+      frequency_penalty: frequencyPenaltySnake,
+      frequencyPenalty: frequencyPenaltyCamel,
+      max_tokens: maxTokensSnake,
+      maxTokens: maxTokensCamel,
+      presence_penalty: presencePenaltySnake,
+      presencePenalty: presencePenaltyCamel,
       seed = null,
-      stop_sequences = null,
+      stop_sequences: stopSequencesSnake,
+      stopSequences: stopSequencesCamel,
       temperature = 1,
       p: topP,
       k: topK,
       user,
       tools: _tools,
     } = args[0];
+    const frequency_penalty = frequencyPenaltyCamel ?? frequencyPenaltySnake ?? 0;
+    const max_tokens = maxTokensCamel ?? maxTokensSnake ?? null;
+    const presence_penalty = presencePenaltyCamel ?? presencePenaltySnake ?? 0;
+    const stop_sequences = stopSequencesCamel ?? stopSequencesSnake ?? null;
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, topP ?? 1);
     if (topK != null) {
