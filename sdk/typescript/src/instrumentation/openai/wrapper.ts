@@ -191,7 +191,6 @@ class OpenAIWrapper extends BaseWrapper {
           completion_tokens: 0,
           total_tokens: 0,
           completion_tokens_details: {
-            reasoning_tokens: 0,
             audio_tokens: 0,
           },
           prompt_tokens_details: {
@@ -448,6 +447,10 @@ class OpenAIWrapper extends BaseWrapper {
     const outputTokens = result.usage.completion_tokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    const reasoningTokens = result.usage.completion_tokens_details?.reasoning_tokens;
+    if (typeof reasoningTokens === 'number') {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, reasoningTokens);
+    }
     
     if (cacheReadTokens) {
       span.setAttribute(
