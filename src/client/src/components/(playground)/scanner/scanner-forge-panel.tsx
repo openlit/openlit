@@ -3,9 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, Clock, Hammer, History, Loader2 } from "lucide-react";
 import ScannerForgeSkillView, {
+	ForgeBlockedTitle,
 	ScannerForgeRunPicker,
 } from "@/components/(playground)/scanner/scanner-forge-skill-view";
 import { Button } from "@/components/ui/button";
+import FeatureAccess from "@/components/rbac/feature-access";
 import { Skeleton } from "@/components/ui/skeleton";
 import getMessage from "@/constants/messages";
 import { getRequestHeaders } from "@/utils/api";
@@ -140,7 +142,7 @@ function ForgeRunning({ forging, onCancel }: { forging: ScannerForgeInFlight; on
 			<section className="rounded-lg border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-stone-950">
 				<div className="flex items-start justify-between gap-3">
 					<div className="flex min-w-0 items-start gap-3">
-						<Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-blue-600 dark:text-blue-400" />
+						<Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
 						<div className="min-w-0">
 							<p className="text-sm font-semibold text-stone-950 dark:text-stone-50">
 								{messages.SCANNER_FORGE_RUNNING_TITLE}
@@ -195,7 +197,15 @@ function ForgeRunning({ forging, onCancel }: { forging: ScannerForgeInFlight; on
 	);
 }
 
-function ForgeEmpty({ prefillPolicies, onRunForge }: { prefillPolicies: string[]; onRunForge: () => void }) {
+function ForgeEmpty({
+	prefillPolicies,
+	onRunForge,
+	blockedReason,
+}: {
+	prefillPolicies: string[];
+	onRunForge: () => void;
+	blockedReason?: string;
+}) {
 	const messages = getMessage();
 	return (
 		<div className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -207,10 +217,20 @@ function ForgeEmpty({ prefillPolicies, onRunForge }: { prefillPolicies: string[]
 					{messages.SCANNER_FORGE_EMPTY_TITLE}
 				</p>
 				<p className="mt-1 text-xs leading-5 text-stone-500 dark:text-stone-400">{messages.SCANNER_FORGE_EMPTY_BODY}</p>
-				<Button size="sm" className="mt-4 h-8 gap-1.5" onClick={onRunForge}>
-					<Hammer className="size-3.5" />
-					{messages.SCANNER_FORGE_RUN}
-				</Button>
+				<FeatureAccess access="scanner.scan" hideWhenDenied>
+					<ForgeBlockedTitle reason={blockedReason}>
+						<Button
+							size="sm"
+							className="mt-4 h-8 gap-1.5"
+							onClick={onRunForge}
+							disabled={Boolean(blockedReason)}
+							title={blockedReason}
+						>
+							<Hammer className="size-3.5" />
+							{messages.SCANNER_FORGE_RUN}
+						</Button>
+					</ForgeBlockedTitle>
+				</FeatureAccess>
 				<p className="mt-3 text-[11px] text-muted-foreground">
 					{prefillPolicies.length
 						? messages.SCANNER_FORGE_EMPTY_USES(prefillPolicies.join(", "))
@@ -228,6 +248,7 @@ function ForgeError({
 	selectedRun,
 	onSelectRun,
 	onRunForge,
+	blockedReason,
 }: {
 	title: string;
 	message?: string;
@@ -235,6 +256,7 @@ function ForgeError({
 	selectedRun?: ScannerForgeRun;
 	onSelectRun: (id: string) => void;
 	onRunForge: () => void;
+	blockedReason?: string;
 }) {
 	const messages = getMessage();
 	return (
@@ -244,7 +266,10 @@ function ForgeError({
 					<ScannerForgeRunPicker runs={runs} selectedRun={selectedRun} onSelectRun={onSelectRun} />
 				</div>
 			) : null}
-			<div className="flex items-start justify-between gap-3 rounded-lg border border-error/30 bg-error/5 p-4 dark:bg-error/10">
+			<div
+				role="alert"
+				className="flex items-start justify-between gap-3 rounded-lg border border-error/30 bg-error/5 p-4 dark:bg-error/10"
+			>
 				<div className="flex min-w-0 items-start gap-2">
 					<AlertTriangle className="mt-0.5 size-4 shrink-0 text-error" />
 					<div className="min-w-0">
@@ -254,10 +279,20 @@ function ForgeError({
 						) : null}
 					</div>
 				</div>
-				<Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={onRunForge}>
-					<Hammer className="size-3.5" />
-					{messages.SCANNER_FORGE_RUN}
-				</Button>
+				<FeatureAccess access="scanner.scan" hideWhenDenied>
+					<ForgeBlockedTitle reason={blockedReason}>
+						<Button
+							size="sm"
+							className="h-8 shrink-0 gap-1.5"
+							onClick={onRunForge}
+							disabled={Boolean(blockedReason)}
+							title={blockedReason}
+						>
+							<Hammer className="size-3.5" />
+							{messages.SCANNER_FORGE_RUN}
+						</Button>
+					</ForgeBlockedTitle>
+				</FeatureAccess>
 			</div>
 		</div>
 	);
@@ -268,11 +303,13 @@ function ForgeContentPruned({
 	runs,
 	onSelectRun,
 	onRegenerate,
+	blockedReason,
 }: {
 	run: ScannerForgeRun;
 	runs: ScannerForgeRun[];
 	onSelectRun: (id: string) => void;
 	onRegenerate: (run: ScannerForgeRun) => void;
+	blockedReason?: string;
 }) {
 	const messages = getMessage();
 	return (
@@ -290,13 +327,49 @@ function ForgeContentPruned({
 						<p className="mt-1 text-xs text-muted-foreground">{messages.SCANNER_FORGE_CONTENT_PRUNED_BODY}</p>
 					</div>
 				</div>
-				<Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => onRegenerate(run)}>
-					<Hammer className="size-3.5" />
-					{messages.SCANNER_FORGE_REGENERATE}
-				</Button>
+				<FeatureAccess access="scanner.scan" hideWhenDenied>
+					<ForgeBlockedTitle reason={blockedReason}>
+						<Button
+							size="sm"
+							className="h-8 shrink-0 gap-1.5"
+							onClick={() => onRegenerate(run)}
+							disabled={Boolean(blockedReason)}
+							title={blockedReason}
+						>
+							<Hammer className="size-3.5" />
+							{messages.SCANNER_FORGE_REGENERATE}
+						</Button>
+					</ForgeBlockedTitle>
+				</FeatureAccess>
 			</div>
 		</div>
 	);
+}
+
+type ForgePanelState = "running" | "empty" | "failed" | "loading" | "pruned" | "ready";
+
+function forgePanelState({
+	forging,
+	runs,
+	selectedRun,
+	detail,
+	loadingDetail,
+	loadError,
+}: {
+	forging?: ScannerForgeInFlight;
+	runs: ScannerForgeRun[];
+	selectedRun?: ScannerForgeRun;
+	detail?: ScannerForgeRun;
+	loadingDetail: boolean;
+	loadError?: string;
+}): ForgePanelState {
+	if (forging) return "running";
+	if (!runs.length || !selectedRun) return "empty";
+	if (selectedRun.status === "running") return "running";
+	if (selectedRun.status === "failed" || selectedRun.status === "runtime-missing" || loadError) return "failed";
+	if (loadingDetail || detail?.id !== selectedRun.id) return "loading";
+	if (!detail.content) return "pruned";
+	return "ready";
 }
 
 export default function ScannerForgePanel({
@@ -308,6 +381,7 @@ export default function ScannerForgePanel({
 	prefillPolicies,
 	onRunForge,
 	onRegenerate,
+	forgeBlockedReason,
 	detail,
 	check,
 	loadingDetail,
@@ -321,21 +395,38 @@ export default function ScannerForgePanel({
 	prefillPolicies: string[];
 	onRunForge: () => void;
 	onRegenerate: (run: ScannerForgeRun) => void;
+	/** Why Forge cannot run right now; disables the run and regenerate buttons. */
+	forgeBlockedReason?: string;
 	detail?: ScannerForgeRun;
 	check?: ScannerForgeCheck;
 	loadingDetail: boolean;
 	loadError?: string;
 }) {
 	const messages = getMessage();
-
-	if (forging) return <ForgeRunning forging={forging} onCancel={onCancel} />;
-	if (!runs.length || !selectedRun) {
-		return <ForgeEmpty prefillPolicies={prefillPolicies} onRunForge={onRunForge} />;
+	const state = forgePanelState({ forging, runs, selectedRun, detail, loadingDetail, loadError });
+	const skillName = detail?.summary?.name || selectedRun?.summary?.name;
+	const announce = (text: string) => messages.SCANNER_FORGE_STATUS_ANNOUNCE(text);
+	let liveText = "";
+	if (state === "running") liveText = announce(messages.SCANNER_FORGE_RUNNING_TITLE);
+	else if (state === "failed") {
+		liveText = announce(loadError ? messages.SCANNER_FORGE_LOAD_FAILED : messages.SCANNER_FORGE_FAILED_TITLE);
+	} else if (state === "pruned") liveText = announce(messages.SCANNER_FORGE_CONTENT_PRUNED_TITLE);
+	else if (state === "ready" && selectedRun) {
+		liveText = messages.SCANNER_FORGE_SKILL_READY(
+			skillName ? `${skillName} · ${selectedRun.fileName}` : selectedRun.fileName
+		);
 	}
-	// Started elsewhere, or still finishing after Cancel; the page refreshes until it settles.
-	if (selectedRun.status === "running") return <ForgeRunning forging={forgingFromRun(selectedRun)} />;
-	if (selectedRun.status === "failed" || selectedRun.status === "runtime-missing" || loadError) {
-		return (
+
+	let body: ReactNode;
+	if (state === "running" && forging) {
+		body = <ForgeRunning forging={forging} onCancel={onCancel} />;
+	} else if (state === "empty" || !selectedRun) {
+		body = <ForgeEmpty prefillPolicies={prefillPolicies} onRunForge={onRunForge} blockedReason={forgeBlockedReason} />;
+	} else if (state === "running") {
+		// Started elsewhere, or still finishing after Cancel; the page refreshes until it settles.
+		body = <ForgeRunning forging={forgingFromRun(selectedRun)} />;
+	} else if (state === "failed") {
+		body = (
 			<ForgeError
 				title={loadError ? messages.SCANNER_FORGE_LOAD_FAILED : messages.SCANNER_FORGE_FAILED_TITLE}
 				message={loadError || selectedRun.error}
@@ -343,36 +434,49 @@ export default function ScannerForgePanel({
 				selectedRun={selectedRun}
 				onSelectRun={onSelectRun}
 				onRunForge={onRunForge}
+				blockedReason={forgeBlockedReason}
 			/>
 		);
-	}
-	if (loadingDetail || detail?.id !== selectedRun.id) {
-		return (
-			<div className="space-y-3 p-3">
+	} else if (state === "loading") {
+		body = (
+			<div aria-busy="true" className="space-y-3 p-3">
 				<Skeleton className="h-10 w-full" />
 				<Skeleton className="h-14 w-full" />
 				<Skeleton className="h-72 w-full" />
 			</div>
 		);
-	}
-	if (!detail.content) {
-		return (
+	} else if (state === "pruned") {
+		body = (
 			<ForgeContentPruned
 				run={selectedRun}
 				runs={runs}
 				onSelectRun={onSelectRun}
 				onRegenerate={onRegenerate}
+				blockedReason={forgeBlockedReason}
+			/>
+		);
+	} else {
+		body = (
+			<ScannerForgeSkillView
+				run={selectedRun}
+				detail={detail as ScannerForgeRun}
+				check={check}
+				runs={runs}
+				onSelectRun={onSelectRun}
+				onRegenerate={onRegenerate}
+				forgeBlockedReason={forgeBlockedReason}
 			/>
 		);
 	}
+
+	// One live region stays mounted while the state changes, so a finished run is announced too.
+	// The ticking elapsed clock lives in the body, outside it.
 	return (
-		<ScannerForgeSkillView
-			run={selectedRun}
-			detail={detail}
-			check={check}
-			runs={runs}
-			onSelectRun={onSelectRun}
-			onRegenerate={onRegenerate}
-		/>
+		<div className="flex min-h-0 flex-1 flex-col">
+			<p role="status" className="sr-only">
+				{liveText}
+			</p>
+			{body}
+		</div>
 	);
 }

@@ -29,7 +29,11 @@ import ScannerForgePanel, {
 import ScannerForgeParamsDialog, {
 	type ScannerForgeDefaults,
 } from "@/components/(playground)/scanner/scanner-forge-params-dialog";
-import { ScannerForgeStatusBadge } from "@/components/(playground)/scanner/scanner-forge-skill-view";
+import {
+	forgeCheckBadge,
+	ScannerForgeStatusBadge,
+	type ScannerForgeBadgeProps,
+} from "@/components/(playground)/scanner/scanner-forge-skill-view";
 import ScannerRunParamsDialog, {
 	emptyScannerRunDefaults,
 	type ScannerRunDefaults,
@@ -56,7 +60,7 @@ import {
 	SelectTrigger,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import getMessage from "@/constants/messages";
 import DOCUMENTATION_LINKS from "@/constants/documentation-links";
 import { getCurrentProject, getCurrentProjectEnvironment } from "@/selectors/project";
@@ -76,7 +80,6 @@ import {
 	latestAnalyzerJobForRepo,
 } from "@/lib/platform/connectors/scanner/forge-policies";
 import { groupScannerJobsByRepo, scannerJobRepoKey } from "@/lib/platform/connectors/scanner/job-repos";
-import { scannerRepoKey } from "@/lib/platform/connectors/scanner/target";
 import type {
 	ScannerCapabilities,
 	ScannerFinding,
@@ -141,7 +144,7 @@ function connectorRunDefaults(
 }
 
 const scannerTabClass =
-	"h-9 gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-2.5 text-xs shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-stone-900 data-[state=active]:shadow-none dark:data-[state=active]:text-stone-50";
+	"h-9 gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-2.5 text-xs shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-stone-900 data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-stone-50";
 
 const toolbarSelectTriggerClass =
 	"h-9 w-fit max-w-[20rem] shrink-0 gap-2 bg-white px-2 text-left text-xs dark:bg-stone-950 [&>span]:line-clamp-none [&>span]:flex [&>span]:w-max [&>span]:max-w-full [&>svg]:ml-0 [&>svg]:size-3.5 [&>svg]:shrink-0";
@@ -220,10 +223,24 @@ export default function ScannerPage() {
 	jobIdRef.current = jobId;
 	const repoKeyRef = useRef(repoKey);
 	repoKeyRef.current = repoKey;
+	// Unset while the runtime is still being probed or the probe failed, so Forge stays usable.
+	const [forgeBlockedReason, setForgeBlockedReason] = useState<string | undefined>();
 	const handleRuntimeChange = useCallback((runtime: ScannerRuntimeInfo | null) => {
 		setCliSchema(runtime?.schema);
 		setForgeSchema(runtime?.forge);
+		const messages = getMessage();
+		setForgeBlockedReason(
+			!runtime
+				? undefined
+				: !runtime.installed
+					? messages.SCANNER_FORGE_RUNTIME_MISSING_HINT
+					: !runtime.forge
+						? messages.SCANNER_FORGE_UNSUPPORTED
+						: undefined
+		);
 	}, []);
+	// A new probe, or the panel going away, means the runtime is unknown again.
+	const handleProbeStart = useCallback(() => setForgeBlockedReason(undefined), []);
 
 	const emptySteps = [
 		{
@@ -280,7 +297,7 @@ export default function ScannerPage() {
 	const repoForgeRuns = useMemo(
 		() =>
 			selectedRepo
-				? forgeRuns.filter((run) => (scannerRepoKey(run.target) || run.target) === selectedRepo.repoKey)
+				? forgeRuns.filter((run) => scannerJobRepoKey(run) === selectedRepo.repoKey)
 				: [],
 		[forgeRuns, selectedRepo]
 	);
@@ -306,15 +323,12 @@ export default function ScannerPage() {
 		[defaultTarget, forgePrefill?.policies, selectedRepo?.target]
 	);
 	const forging = selected?.id ? forgingByConnector[selected.id] : undefined;
-	const forgeStatus = forging || selectedForgeRun?.status === "running"
-		? "running"
-		: selectedForgeRun && selectedForgeRun.status !== "succeeded"
-			? "failed"
-			: forgeRun.check?.status === "stale"
-				? "stale"
-				: forgeRun.check?.status === "current"
-					? "current"
-					: undefined;
+	const forgeBadge: ScannerForgeBadgeProps | undefined =
+		forging || selectedForgeRun?.status === "running"
+			? { status: "running" }
+			: selectedForgeRun && selectedForgeRun.status !== "succeeded"
+				? { status: "failed" }
+				: forgeCheckBadge(forgeRun.check, Boolean(forgeRun.detail?.content));
 	const runDefaults = useMemo(() => {
 		const next = connectorRunDefaults(selected?.settings, trustablRunParamFields(cliSchema));
 		if (selectedRepo?.target) next.target = selectedRepo.target;
@@ -462,14 +476,14 @@ export default function ScannerPage() {
 				body: JSON.stringify(payload),
 				signal: controller.signal,
 			});
-			const body = await response.json();
+			const body = await response.json().catch(() => null);
 			// Failures the server recorded come back with their run; select it like a finished one.
 			const run = body?.run as ScannerForgeRun | undefined;
 			if (run?.id && connectorIdRef.current === startedOn) {
 				setForgeRunId(run.id);
 				if (run.target) {
 					// Set the ref too: the reload below must not wait for a render to see it.
-					repoKeyRef.current = scannerRepoKey(run.target) || run.target;
+					repoKeyRef.current = scannerJobRepoKey(run);
 					setRepoKey(repoKeyRef.current);
 				}
 			}
@@ -576,21 +590,28 @@ export default function ScannerPage() {
 												</DropdownMenuLabel>
 												<DropdownMenuItem
 													className="flex-col items-start gap-0.5"
-													disabled={Boolean(forging)}
+													disabled={Boolean(forging) || Boolean(forgeBlockedReason)}
+													title={forgeBlockedReason}
 													onSelect={() => void runForge()}
 												>
 													<span>{messages.SCANNER_FORGE_RUN}</span>
 													<span className="text-[10px] text-muted-foreground">
-														{forgePrefill
-															? messages.SCANNER_FORGE_RUN_HINT(forgePrefill.policies.join(", "))
-															: messages.SCANNER_FORGE_RUN_HINT_EMPTY}
+														{forgeBlockedReason ||
+															(forgePrefill
+																? messages.SCANNER_FORGE_RUN_HINT(forgePrefill.policies.join(", "))
+																: messages.SCANNER_FORGE_RUN_HINT_EMPTY)}
 													</span>
 												</DropdownMenuItem>
 												<DropdownMenuItem
-													disabled={Boolean(forging)}
+													className={forgeBlockedReason ? "flex-col items-start gap-0.5" : undefined}
+													disabled={Boolean(forging) || Boolean(forgeBlockedReason)}
+													title={forgeBlockedReason}
 													onSelect={() => setForgeParamsOpen(true)}
 												>
-													{messages.SCANNER_FORGE_RUN_PARAMS}
+													<span>{messages.SCANNER_FORGE_RUN_PARAMS}</span>
+													{forgeBlockedReason ? (
+														<span className="text-[10px] text-muted-foreground">{forgeBlockedReason}</span>
+													) : null}
 												</DropdownMenuItem>
 											</>
 										) : null}
@@ -700,6 +721,7 @@ export default function ScannerPage() {
 									<ScannerRuntimePanel
 										compact
 										onRuntimeChange={handleRuntimeChange}
+										onProbeStart={handleProbeStart}
 									/>
 								</div>
 							) : null}
@@ -818,8 +840,12 @@ export default function ScannerPage() {
 					) : (
 						<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 							{forgeEnabled ? (
-								<Tabs value={view} onValueChange={(next) => setView(next as ScannerView)}>
-									<TabsList className="h-9 w-full justify-start gap-1 rounded-none border-b border-stone-200 bg-transparent px-3 py-0 dark:border-stone-800">
+								<Tabs
+									value={view}
+									onValueChange={(next) => setView(next as ScannerView)}
+									className="flex min-h-0 flex-1 flex-col overflow-hidden"
+								>
+									<TabsList className="h-9 w-full justify-start gap-1 rounded-none border-b border-stone-200 bg-transparent px-3 py-0 dark:border-stone-800 dark:bg-transparent">
 										<TabsTrigger value="analyzer" className={scannerTabClass}>
 											<ShieldCheck className="size-3.5" />
 											{messages.SCANNER_TAB_ANALYZER}
@@ -830,27 +856,47 @@ export default function ScannerPage() {
 										<TabsTrigger value="forge" className={scannerTabClass}>
 											<FileCode2 className="size-3.5" />
 											{messages.SCANNER_TAB_FORGE}
-											{forgeStatus ? <ScannerForgeStatusBadge status={forgeStatus} /> : null}
+											{forgeBadge ? <ScannerForgeStatusBadge {...forgeBadge} /> : null}
 										</TabsTrigger>
 									</TabsList>
+									<TabsContent value="analyzer" className="m-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+										<ScannerWorkspace
+											key={selectedRepo?.repoKey || "empty"}
+											connectorId={selected?.id}
+											repoLabel={selectedRepo?.label}
+											jobs={repoJobs}
+											selectedJob={selectedJob}
+											previousJob={previousJob}
+											onSelectJob={(next) => {
+												setJobId(next);
+												setFinding(null);
+												setAlertNumber(undefined);
+											}}
+											onOpenFinding={(item, number) => {
+												setFinding(item);
+												setAlertNumber(number);
+											}}
+										/>
+									</TabsContent>
+									<TabsContent value="forge" className="m-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+										<ScannerForgePanel
+											key={`forge-${selectedRepo?.repoKey || "empty"}`}
+											runs={repoForgeRuns}
+											selectedRun={selectedForgeRun}
+											onSelectRun={setForgeRunId}
+											forging={forging}
+											onCancel={cancelForge}
+											prefillPolicies={forgePrefill?.policies || []}
+											onRunForge={() => void runForge()}
+											onRegenerate={regenerateForge}
+											forgeBlockedReason={forgeBlockedReason}
+											detail={forgeRun.detail}
+											check={forgeRun.check}
+											loadingDetail={forgeRun.loading}
+											loadError={forgeRun.error}
+										/>
+									</TabsContent>
 								</Tabs>
-							) : null}
-							{forgeEnabled && view === "forge" ? (
-								<ScannerForgePanel
-									key={`forge-${selectedRepo?.repoKey || "empty"}`}
-									runs={repoForgeRuns}
-									selectedRun={selectedForgeRun}
-									onSelectRun={setForgeRunId}
-									forging={forging}
-									onCancel={cancelForge}
-									prefillPolicies={forgePrefill?.policies || []}
-									onRunForge={() => void runForge()}
-									onRegenerate={regenerateForge}
-									detail={forgeRun.detail}
-									check={forgeRun.check}
-									loadingDetail={forgeRun.loading}
-									loadError={forgeRun.error}
-								/>
 							) : (
 								<ScannerWorkspace
 									key={selectedRepo?.repoKey || "empty"}

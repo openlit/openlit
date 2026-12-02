@@ -133,7 +133,7 @@ export default function ScannerForgeParamsDialog({
 		label: messages.SCANNER_FIELD_TARGET,
 		kind: "url",
 		group: "settings",
-		placeholder: "https://github.com/owner/repo",
+		placeholder: messages.SCANNER_FORGE_FIELD_TARGET_PLACEHOLDER,
 		description: messages.SCANNER_FORGE_FIELD_TARGET_HELP,
 	};
 	const fileNameField: FieldDef = {

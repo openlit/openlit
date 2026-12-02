@@ -20,7 +20,13 @@ async function POSTHandler(
 	let body: Record<string, unknown> = {};
 	try {
 		const text = await request.text();
-		if (text.trim()) body = JSON.parse(text) as Record<string, unknown>;
+		if (text.trim()) {
+			const parsed: unknown = JSON.parse(text);
+			if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+				return Response.json({ err: SCANNER_INVALID_JSON }, { status: 400 });
+			}
+			body = parsed as Record<string, unknown>;
+		}
 	} catch {
 		return Response.json({ err: SCANNER_INVALID_JSON }, { status: 400 });
 	}

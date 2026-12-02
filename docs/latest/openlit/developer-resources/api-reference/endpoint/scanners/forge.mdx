@@ -3,8 +3,33 @@ title: 'Run Forge'
 openapi: 'POST /api/scanners/{id}/forge'
 ---
 
-Generate a pre-coding `SKILL.md` with Trustabl Forge. Omit `policies` to use the policies from the latest succeeded Analyzer scan of the repository. Forge does not clone the repository.
+Generate a pre-coding `SKILL.md` with Trustabl Forge. Omit `policies` to use the policies from the latest succeeded Analyzer scan of the repository. Forge does not clone the repository. A run takes up to 120 seconds.
 
-The response includes the finished **run** without its content. Read the skill with [Get forge run](/latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-run).
+The response is `{ connector, run }`. The **run** is the finished run without its content. Read the skill with [Get forge run](/latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-run). The `connector` is read before the run is saved, so its `forgeRuns` does not include this run; use `run` for the result.
+
+## Check `run.status`
+
+A run that fails inside the Trustabl CLI still returns **HTTP 200**. The run is recorded, `run.status` is `failed` or `runtime-missing`, and `run.error` says why. This covers a missing CLI, a CLI without a forge command, a nonzero exit, a timeout, empty output, and output over 512 KB. Always check `run.status` before you read the skill.
+
+## Errors
+
+HTTP 400 means the request or its preconditions were rejected. The body is a bare JSON string or an object with `err`, and sometimes `run`.
+
+| Case | Body |
+| --- | --- |
+| The body is not valid JSON, or is not a JSON object (`null`, an array, a string, or a number) | `{ "err": "Request body is not valid JSON." }` |
+| After ids are trimmed, lowercased and de-duplicated, `policies` has more than 32 ids or an id that does not match `^[a-z][a-z0-9_]{0,62}$` | `{ "err": "Policies must be up to 32 policy ids such as claude_sdk or mcp." }` |
+| `fileName` is not a Markdown file name such as `SKILL.md` (no folders, no leading dot) | A bare string |
+| No `policies`, and no succeeded Analyzer scan of the repository to take them from | A bare string |
+| A forge run is already running on the connector | A bare string |
+| The connector is not in the current project, or its type does not support Forge | A bare string |
+| The installed CLI does not accept a policy | `{ "err": "…", "run": { … } }` with the recorded failed run |
+
+## Request limits
+
+- `policies` is an array or a comma-separated string, with at most 32 ids. Ids are trimmed, lowercased and de-duplicated before the pattern and the limit of 32 are applied.
+- `fileName` matches `^[A-Za-z0-9._-]{1,100}\.md$` and does not start with a dot. It defaults to `SKILL.md`.
+- String values are trimmed and cut to 500 characters.
+- `extras` holds other `trustabl forge` flags the installed CLI reports. Keys and values that are not accepted are ignored.
 
 See [Forge skill](/latest/openlit/connectors/scanner#forge-skill) for how policies are chosen.

@@ -217,7 +217,7 @@ export function scannerCliSchemaFromHelp(text: string, version?: string): Scanne
 }
 
 const ACCEPTED_POLICIES = /accepted (?:values|categories):\s*\[([^\]]*)\]/i;
-const POLICY_ID = /^[a-z][a-z0-9_]{0,62}$/;
+export const POLICY_ID = /^[a-z][a-z0-9_]{0,62}$/;
 
 /** Read the policy ids from forge's "accepted categories: [a b c]" error text. */
 export function parseForgeAcceptedPolicies(text: string): string[] {

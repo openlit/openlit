@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import getMessage from "@/constants/messages";
 import type { ConnectorHealthResult } from "../../types";
@@ -8,7 +7,13 @@ import { BaseScannerAdapter } from "../base-adapter";
 import { trustablConfigFields } from "../config-fields";
 import { getScannerProcessRunner } from "../process";
 import { newScannerJobId, parseScannerReport, formatScannerError } from "../report";
-import { TRUSTABL_PINNED_VERSION, probeTrustablRuntime, resolveTrustablBinary, scannerCliVersionLabel } from "../runtime";
+import {
+	TRUSTABL_PINNED_VERSION,
+	probeTrustablRuntime,
+	resolveTrustablBinary,
+	scannerCliVersionLabel,
+	withEmptyForgeDir,
+} from "../runtime";
 import { describeTrustablRuntime, installTrustablCli } from "../install";
 import type { ScannerCliSchema } from "../cli-schema";
 import { buildScannerForgeArgv, forgeCommandPreview } from "../forge-params";
@@ -39,6 +44,7 @@ import {
 	SCANNER_FORGE_FAILED,
 	SCANNER_FORGE_OUTPUT_TOO_LARGE,
 	SCANNER_FORGE_POLICY_UNKNOWN,
+	SCANNER_FORGE_RUNTIME_NOT_INSTALLED,
 	SCANNER_FORGE_UNSUPPORTED,
 	SCANNER_RUNTIME_NOT_INSTALLED,
 	SCANNER_SCAN_FAILED,
@@ -56,19 +62,6 @@ const FORGE_TIMEOUT_MS = 2 * 60 * 1000;
 const FORGE_CHECK_TIMEOUT_MS = 60 * 1000;
 const FORGE_MAX_BYTES = 512 * 1024;
 const FORGE_CHECK_FILE = "SKILL.md";
-
-/**
- * Forge reads SDK manifests from its working directory. Give every run an
- * empty one so only the requested policies count and no host path is read.
- */
-async function withEmptyForgeDir<T>(run: (cwd: string) => Promise<T>): Promise<T> {
-	const cwd = await mkdtemp(join(tmpdir(), "openlit-forge-"));
-	try {
-		return await run(cwd);
-	} finally {
-		await rm(cwd, { recursive: true, force: true });
-	}
-}
 
 function forgeEnv(): NodeJS.ProcessEnv {
 	return { ...process.env, NO_COLOR: "1" };
@@ -240,7 +233,7 @@ export class TrustablAdapter extends BaseScannerAdapter {
 
 		const resolved = runtime.installed ? await resolveTrustablBinary() : null;
 		if (!runtime.installed || !resolved) {
-			return finish({ status: "runtime-missing", error: SCANNER_RUNTIME_NOT_INSTALLED });
+			return finish({ status: "runtime-missing", error: SCANNER_FORGE_RUNTIME_NOT_INSTALLED });
 		}
 		if (!runtime.forge) {
 			return finish({ status: "failed", error: SCANNER_FORGE_UNSUPPORTED });
@@ -298,7 +291,7 @@ export class TrustablAdapter extends BaseScannerAdapter {
 		const runtime = await probeTrustablRuntime();
 		const resolved = runtime.installed ? await resolveTrustablBinary() : null;
 		if (!runtime.installed || !resolved) {
-			return parseForgeCheckOutput(2, SCANNER_RUNTIME_NOT_INSTALLED, "");
+			return parseForgeCheckOutput(2, SCANNER_FORGE_RUNTIME_NOT_INSTALLED, "");
 		}
 		const argv = ["forge", "check", FORGE_CHECK_FILE];
 		if (rulesRef) argv.push("--rules-ref", rulesRef);

@@ -14,7 +14,7 @@ import {
 	SCANNER_FORGE_OUTPUT_TOO_LARGE,
 	SCANNER_FORGE_POLICY_UNKNOWN,
 	SCANNER_FORGE_UNSUPPORTED,
-	SCANNER_RUNTIME_NOT_INSTALLED,
+	SCANNER_FORGE_RUNTIME_NOT_INSTALLED,
 } from "@/constants/messages/en";
 
 const SKILL = readFileSync(join(__dirname, "../../../fixtures/trustabl/forge-skill.md"), "utf8");
@@ -26,6 +26,7 @@ jest.mock("@/lib/platform/connectors/scanner/runtime", () => ({
 	resolveTrustablBinary: jest.fn(async () => ({ bin: "/opt/trustabl", source: "cache" })),
 	scannerCliVersionLabel: (runtime: { binaryVersion?: string; version?: string }) =>
 		runtime.binaryVersion || runtime.version,
+	withEmptyForgeDir: jest.requireActual("@/lib/platform/connectors/scanner/runtime").withEmptyForgeDir,
 }));
 
 jest.mock("@/lib/platform/connectors/scanner/install", () => ({
@@ -165,11 +166,11 @@ describe("Trustabl adapter forge", () => {
 		expect(run.error).toBe(SCANNER_FORGE_OUTPUT_TOO_LARGE);
 	});
 
-	it("reports a missing runtime", async () => {
+	it("records a Forge-specific message when the CLI is missing", async () => {
 		(probeTrustablRuntime as jest.Mock).mockResolvedValue({ installed: false });
 		const run = await adapter().forge(forgeInput());
 		expect(run.status).toBe("runtime-missing");
-		expect(run.error).toBe(SCANNER_RUNTIME_NOT_INSTALLED);
+		expect(run.error).toBe(SCANNER_FORGE_RUNTIME_NOT_INSTALLED);
 	});
 
 	it("fails when the installed CLI has no forge command", async () => {
@@ -216,6 +217,6 @@ describe("Trustabl adapter forge check", () => {
 	it("reports an error when the CLI is missing", async () => {
 		(probeTrustablRuntime as jest.Mock).mockResolvedValue({ installed: false });
 		const check = await adapter().checkForge(SKILL);
-		expect(check).toMatchObject({ status: "error", message: SCANNER_RUNTIME_NOT_INSTALLED });
+		expect(check).toMatchObject({ status: "error", message: SCANNER_FORGE_RUNTIME_NOT_INSTALLED });
 	});
 });

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+	MAX_SKILL_GROUPS_PER_SECTION,
+	MAX_SKILL_SECTIONS,
 	forgeSkillPreviewMarkdown,
 	parseForgeCheckOutput,
 	parseForgeSkill,
@@ -44,6 +46,28 @@ describe("parseForgeSkill", () => {
 		expect(partial.stamp).toBeUndefined();
 		expect(partial.name).toBeUndefined();
 		expect(partial.sections).toEqual([]);
+	});
+
+	it("caps outline sections and groups but keeps counting rules", () => {
+		const sections = 120;
+		const groups = 60;
+		const lines: string[] = [];
+		for (let s = 0; s < sections; s++) {
+			lines.push(`## Section ${s}`);
+			for (let g = 0; g < groups; g++) {
+				lines.push(`### Group ${g}`, "#### [R-1] rule", "**Severity:** high");
+			}
+		}
+		const capped = parseForgeSkill(lines.join("\n"));
+		expect(MAX_SKILL_SECTIONS).toBe(100);
+		expect(MAX_SKILL_GROUPS_PER_SECTION).toBe(50);
+		expect(capped.sections).toHaveLength(MAX_SKILL_SECTIONS);
+		for (const section of capped.sections) {
+			expect(section.groups).toHaveLength(MAX_SKILL_GROUPS_PER_SECTION);
+			expect(section.ruleCount).toBe(groups);
+		}
+		expect(capped.ruleCount).toBe(sections * groups);
+		expect(capped.severityCounts.high).toBe(sections * groups);
 	});
 
 	it("returns zero counts for empty content", () => {

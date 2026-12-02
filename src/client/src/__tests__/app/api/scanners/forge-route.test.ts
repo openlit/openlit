@@ -68,6 +68,34 @@ describe("POST /api/scanners/[id]/forge", () => {
 		expect(runScannerForge).not.toHaveBeenCalled();
 	});
 
+	it("rejects a null body as invalid JSON", async () => {
+		const response = await POST({ text: async () => "null" } as any, { params: { id: "scanner:abc" } });
+		expect(response.status).toBe(400);
+		await expect(response.json()).resolves.toEqual({ err: SCANNER_INVALID_JSON });
+		expect(runScannerForge).not.toHaveBeenCalled();
+	});
+
+	it("rejects an array body as invalid JSON", async () => {
+		const response = await POST({ text: async () => "[1]" } as any, { params: { id: "scanner:abc" } });
+		expect(response.status).toBe(400);
+		await expect(response.json()).resolves.toEqual({ err: SCANNER_INVALID_JSON });
+		expect(runScannerForge).not.toHaveBeenCalled();
+	});
+
+	it("rejects a string body as invalid JSON", async () => {
+		const response = await POST({ text: async () => "\"x\"" } as any, { params: { id: "scanner:abc" } });
+		expect(response.status).toBe(400);
+		await expect(response.json()).resolves.toEqual({ err: SCANNER_INVALID_JSON });
+		expect(runScannerForge).not.toHaveBeenCalled();
+	});
+
+	it("treats an empty body as an empty object", async () => {
+		(runScannerForge as jest.Mock).mockResolvedValue({ run: { id: "forge:1" } });
+		const response = await POST({ text: async () => "   " } as any, { params: { id: "scanner:abc" } });
+		expect(response.status).toBe(200);
+		expect(runScannerForge).toHaveBeenCalledWith("scanner:abc", expect.any(Object));
+	});
+
 	it("rejects invalid policies before running", async () => {
 		const response = await POST(makePostRequest({ policies: ["--output"] }), {
 			params: { id: "scanner:abc" },

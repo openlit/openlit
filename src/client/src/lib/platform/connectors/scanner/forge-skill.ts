@@ -13,6 +13,10 @@ const STAMP = /<!--\s*generated:([^>]*)-->/;
 const RULE_HEADING = /^####\s+\[[^\]]+\]/;
 const SEVERITY = /^\*\*Severity:\*\*\s*([A-Za-z]+)/;
 
+/** Outline limits keep the stored summary small; rule counts still cover the whole file. */
+export const MAX_SKILL_SECTIONS = 100;
+export const MAX_SKILL_GROUPS_PER_SECTION = 50;
+
 type Severity = keyof ScannerForgeSkillSummary["severityCounts"];
 const SEVERITIES = new Set<Severity>(["critical", "high", "medium", "low"]);
 
@@ -92,13 +96,21 @@ export function parseForgeSkill(content: string): ScannerForgeSkillSummary {
 		}
 		if (line.startsWith("### ")) {
 			if (!section) continue;
+			if (section.groups.length >= MAX_SKILL_GROUPS_PER_SECTION) {
+				group = undefined;
+				continue;
+			}
 			group = { title: line.slice(4).trim(), ruleCount: 0 };
 			section.groups.push(group);
 			continue;
 		}
 		if (line.startsWith("## ")) {
-			section = { title: line.slice(3).trim(), ruleCount: 0, groups: [] };
 			group = undefined;
+			if (summary.sections.length >= MAX_SKILL_SECTIONS) {
+				section = undefined;
+				continue;
+			}
+			section = { title: line.slice(3).trim(), ruleCount: 0, groups: [] };
 			summary.sections.push(section);
 			continue;
 		}

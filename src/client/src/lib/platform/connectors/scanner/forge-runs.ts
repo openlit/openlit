@@ -1,17 +1,21 @@
 /**
  * Forge run history lives next to scanner jobs in
  * `connector_instances.metadata.forgeRuns`. Only the single-run endpoint
- * returns SKILL.md content; lists carry summaries. Only the newest succeeded
- * run of each repository keeps its content, so metadata stays small.
+ * returns SKILL.md content; lists carry summaries. Limits that keep metadata
+ * small: at most 10 runs are kept, SKILL.md content stays only on the newest 3
+ * runs that have it (and only on the newest run of each repository), and each
+ * SKILL.md is capped at 512 KB.
  */
 
 import { randomUUID } from "crypto";
 import { parseJsonObject, updateScannerMetadata } from "./metadata";
-import { scannerRepoKey } from "./target";
+import { scannerJobRepoKey } from "./job-repos";
 import type { ScannerForgeRun } from "./types";
 import { SCANNER_FORGE_FAILED, SCANNER_FORGE_RUNNING } from "@/constants/messages/en";
 
 const MAX_FORGE_RUNS = 10;
+/** Runs, newest first, that may keep SKILL.md content across all repositories. */
+export const MAX_FORGE_RUNS_WITH_CONTENT = 3;
 /** Forge times out after 2 minutes; older running entries are left over from a crash. */
 const RUNNING_STALE_MS = 5 * 60 * 1000;
 
@@ -45,7 +49,7 @@ export function forgeRunsFromMetadata(raw: string): ScannerForgeRun[] {
 }
 
 function forgeRepoKey(run: ScannerForgeRun): string {
-	return scannerRepoKey(run.target) || run.target;
+	return scannerJobRepoKey(run);
 }
 
 function isAbandoned(run: ScannerForgeRun, now: number): boolean {
@@ -84,14 +88,21 @@ export async function prependScannerForgeRun(
 	await updateScannerMetadata(instanceId, (metadata) => {
 		const now = Date.now();
 		const repoKey = forgeRepoKey(run);
-		const older = forgeRunsOf(metadata)
+		const older: ScannerForgeRun[] = forgeRunsOf(metadata)
 			.filter((item) => item.id !== run.id && !isAbandoned(item, now))
 			.map((item) => {
 				if (!run.content || !item.content || forgeRepoKey(item) !== repoKey) return item;
 				const { content: _content, ...rest } = item;
 				return rest;
 			});
-		next = [run, ...older].slice(0, MAX_FORGE_RUNS);
+		let withContent = 0;
+		next = [run, ...older].slice(0, MAX_FORGE_RUNS).map((item): ScannerForgeRun => {
+			if (!item.content) return item;
+			withContent += 1;
+			if (withContent <= MAX_FORGE_RUNS_WITH_CONTENT) return item;
+			const { content: _content, ...rest } = item;
+			return rest;
+		});
 		return { ...metadata, category: "scanner", forgeRuns: next };
 	});
 	return next;

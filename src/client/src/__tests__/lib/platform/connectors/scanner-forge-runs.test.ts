@@ -161,6 +161,23 @@ describe("prependScannerForgeRun", () => {
 		]);
 	});
 
+	it("keeps SKILL.md content on at most three runs across repositories", async () => {
+		seedMetadata({});
+		for (const repo of ["a", "b", "c", "d"]) {
+			await prependScannerForgeRun(
+				"scanner:1",
+				run({ id: `forge:${repo}`, target: `https://github.com/acme/${repo}`, content: `# ${repo}` })
+			);
+		}
+		const stored = storedMetadata().forgeRuns as ScannerForgeRun[];
+		expect(stored.map((item) => [item.id, item.content])).toEqual([
+			["forge:d", "# d"],
+			["forge:c", "# c"],
+			["forge:b", "# b"],
+			["forge:a", undefined],
+		]);
+	});
+
 	it("keeps older skill content when the new run failed", async () => {
 		seedMetadata({ forgeRuns: [run({ id: "forge:ok", content: "# ok" })] });
 		const next = await prependScannerForgeRun(

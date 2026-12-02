@@ -6,8 +6,10 @@
 import {
 	BLOCKED_FORGE_FLAGS,
 	flagFromKey,
+	POLICY_ID,
 	type ScannerForgeSchema,
 } from "./cli-schema";
+import { optionalString } from "./scan-params";
 import { normalizeScannerRef } from "./target";
 import type { ScannerForgeParams, ScannerForgeRunInput } from "./types";
 import {
@@ -17,7 +19,6 @@ import {
 
 export const FORGE_DEFAULT_FILE_NAME = "SKILL.md";
 const MAX_POLICIES = 32;
-const POLICY_ID = /^[a-z][a-z0-9_]{0,62}$/;
 const FILE_NAME = /^[A-Za-z0-9._-]{1,100}\.md$/;
 const EXTRA_KEY = /^[a-z][a-zA-Z0-9]{0,63}$/;
 /** Flags OpenLIT can pass before the CLI schema is known. */
@@ -44,12 +45,6 @@ export function normalizeForgeFileName(value: unknown): string {
 		throw new Error(SCANNER_FORGE_FILE_NAME_INVALID);
 	}
 	return name;
-}
-
-function optionalString(value: unknown): string | undefined {
-	if (typeof value !== "string") return undefined;
-	const trimmed = value.trim();
-	return trimmed ? trimmed.slice(0, 500) : undefined;
 }
 
 function parseExtras(value: unknown): Record<string, string | boolean> | undefined {

@@ -3106,6 +3106,10 @@ export const SCANNER_FORGE_OUTPUT_TOO_LARGE =
 	"The generated skill is larger than 512 KB, so OpenLIT did not store it.";
 export const SCANNER_FORGE_UNSUPPORTED =
 	"The installed Trustabl CLI has no forge command. Upgrade the CLI from the Scanner page.";
+export const SCANNER_FORGE_RUNTIME_NOT_INSTALLED =
+	"The Trustabl CLI is not installed on this OpenLIT server. Install it from the connector, then run Forge again.";
+export const SCANNER_FORGE_RUNTIME_MISSING_HINT =
+	"Install the Trustabl CLI from the connector to run Forge.";
 export const SCANNER_FORGE_FAILED = "Trustabl Forge failed before generating a skill.";
 export const SCANNER_FORGE_POLICIES_REQUIRED =
 	"Select at least one policy. Run the Analyzer first to prefill policies for this repository.";
@@ -3131,6 +3135,8 @@ export const SCANNER_FORGE_STATUS_RUNNING = "Running";
 export const SCANNER_FORGE_STATUS_CURRENT = "Current";
 export const SCANNER_FORGE_STATUS_STALE = "Stale";
 export const SCANNER_FORGE_STATUS_FAILED = "Failed";
+export const SCANNER_FORGE_STATUS_CHECKING = "Checking…";
+export const SCANNER_FORGE_STATUS_CHECK_FAILED = "Check failed";
 export const SCANNER_FORGE_PARAMS_TITLE = "Run Forge with parameters";
 export const SCANNER_FORGE_PARAMS_DESCRIPTION =
 	"Generate a pre-coding SKILL.md from the Trustabl rules for the selected policies. Coding agents read it before writing agent code.";
@@ -3141,7 +3147,8 @@ export const SCANNER_FORGE_FIELD_FILE_NAME_HELP =
 	"Name shown in the Skill panel and used when you download the skill.";
 export const SCANNER_FORGE_FIELD_RULES_REF_HELP =
 	"Pin the rules branch or tag. Leave blank for the latest cached pack.";
-export const SCANNER_FORGE_POLICIES_SECTION = "Policies (--policy)";
+export const SCANNER_FORGE_POLICIES_SECTION = "Policies";
+export const SCANNER_FORGE_FIELD_TARGET_PLACEHOLDER = "https://github.com/owner/repo";
 export const SCANNER_FORGE_POLICIES_HELP =
 	"Policy categories to include. Add or remove any before running.";
 export const SCANNER_FORGE_PREFILL_NOTE = (scannedAt: string, policies: string) =>
@@ -3179,7 +3186,7 @@ export const SCANNER_FORGE_DOWNLOAD = "Download";
 export const SCANNER_FORGE_REGENERATE = "Regenerate";
 export const SCANNER_FORGE_CONTENT_PRUNED_TITLE = "This skill is no longer stored";
 export const SCANNER_FORGE_CONTENT_PRUNED_BODY =
-	"OpenLIT keeps the SKILL.md of the newest successful run for each repository. Regenerate to get this skill again.";
+	"OpenLIT keeps the SKILL.md for the newest 3 runs that have one, and only for the newest successful run of each repository. Regenerate to get this skill again.";
 export const SCANNER_FORGE_RUN_LABEL = "Forge run";
 export const SCANNER_FORGE_STAT_CRITICAL_HIGH = "Critical / High";
 export const SCANNER_FORGE_STAT_MEDIUM_LOW = "Medium / Low";
@@ -3200,6 +3207,8 @@ export const SCANNER_FORGE_STALE_TITLE =
 export const SCANNER_FORGE_CHECK_LINE = (message: string) => `trustabl forge check · ${message}`;
 export const SCANNER_FORGE_FAILED_TITLE = "Forge run failed";
 export const SCANNER_FORGE_LOAD_FAILED = "Failed to load the forge skill.";
+export const SCANNER_FORGE_STATUS_ANNOUNCE = (state: string) => `Forge status: ${state}`;
+export const SCANNER_FORGE_SKILL_READY = (name: string) => `Forge skill ready: ${name}`;
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
 export const MEMORY_CONNECTOR_MEM0_DESCRIPTION =

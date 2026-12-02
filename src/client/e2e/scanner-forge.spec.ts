@@ -85,7 +85,7 @@ test("forges, reviews and regenerates a pre-coding skill", async ({ page }) => {
 
 	// F05: skill panel.
 	await expect(forgeTab(page).getByText("Current")).toBeVisible();
-	await expect(page.getByText("trustabl-pre-coding · SKILL.md")).toBeVisible();
+	await expect(page.getByRole("heading", { name: "trustabl-pre-coding · SKILL.md" })).toBeVisible();
 	const rules = page.getByText("Rules", { exact: true }).locator("..").locator("..");
 	await expect(rules).toContainText("75");
 	await expect(page.getByRole("navigation", { name: "Outline" }).getByRole("button", { name: /Tool Rules/ }).first()).toBeVisible();

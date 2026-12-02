@@ -111,8 +111,8 @@ Connector defaults apply when you run with defaults. Override them for one job f
 | --- | --- |
 | **No clone** | Forge runs in an empty temporary directory on the OpenLIT server with explicit `--policy` values. The repository is not cloned and no GitHub token is used. |
 | **Parameters** | The dialog shows the policies and flags the installed CLI reports (`trustabl forge --help`), such as `--rules-ref`. |
-| **Current or stale** | OpenLIT runs `trustabl forge check` on the selected skill. **Stale** means the rules changed after the skill was generated; use **Regenerate**. |
-| **History** | The last 10 forge runs per connector are kept. Only the newest succeeded run for each repository keeps its skill; regenerate to get an older one again. Skills larger than 512 KB are not stored. |
+| **Current, stale, or error** | OpenLIT runs `trustabl forge check` on the selected skill (up to 60 seconds). **Current** means it matches the current rules. **Stale** means the rules changed after the skill was generated; use **Regenerate**. **Error** means the check could not run. |
+| **History** | The last 10 forge runs per connector are kept. Skills are kept for the newest 3 runs that have one, and only for the newest succeeded run of each repository; failed runs do not use a slot or remove an older skill. Other runs show **This skill is no longer stored**, so use **Regenerate** to get one again. Skills larger than 512 KB are not stored. |
 
 ## Coding agents and Otter
 
@@ -130,11 +130,13 @@ Authenticate with an OpenLIT API key and send organisation, project, and environ
 | `POST` | `/api/scanners/{id}/scan` | Run a scan. Optional JSON body overrides connector defaults. Returns `{ connector, job }` with findings. |
 | `GET` | `/api/scanners` | List connectors in this environment, including recent jobs and findings. |
 | `GET` | `/api/scanners/findings?repoUrl=` | Latest succeeded scan for a GitHub repository URL. |
-| `POST` | `/api/scanners/{id}/forge` | Run Trustabl Forge. Omit `policies` to use the latest Analyzer scan. Returns `{ connector, run }` without the skill content. |
+| `POST` | `/api/scanners/{id}/forge` | Run Trustabl Forge. Omit `policies` to use the latest Analyzer scan. Returns `{ connector, run }` without the skill content. A run that fails inside the CLI still returns 200, so check `run.status`. |
 | `GET` | `/api/scanners/{id}/forge/{runId}` | One forge run, including the generated `SKILL.md`. |
-| `GET` | `/api/scanners/{id}/forge/{runId}/check` | Whether the skill is `current` or `stale` against the current rules. |
+| `GET` | `/api/scanners/{id}/forge/{runId}/check` | Whether the skill is `current`, `stale`, or `error` against the current rules. |
 
-`POST /api/scanners/{id}/scan` can take several minutes (up to 300 seconds). A second scan is rejected while one is already running on the same connector. The same applies to `POST /api/scanners/{id}/forge`, which usually finishes in a few seconds.
+`POST /api/scanners/{id}/scan` can take several minutes (up to 300 seconds). A second scan is rejected while one is already running on the same connector. The same applies to `POST /api/scanners/{id}/forge`, which can take up to 120 seconds; a skill check takes up to 60.
+
+A forge run that fails inside the Trustabl CLI (a missing CLI, a nonzero exit, a timeout, or empty output) returns HTTP 200 with `run.status` set to `failed` or `runtime-missing` and the reason in `run.error`. Check `run.status` before you read the skill. HTTP 400 is for rejected requests, such as a body that is not a JSON object, invalid parameters, no policies, an unknown policy, a run already in progress, or a connector outside the current project.
 
 ## Security
 

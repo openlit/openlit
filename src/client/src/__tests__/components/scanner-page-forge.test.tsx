@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import ScannerPage from "@/components/(playground)/scanner/scanner-page";
@@ -7,14 +7,23 @@ import { formatBrowserDateTime } from "@/utils/date";
 import {
 	CANCEL,
 	SCANNER_FORGE_CANCELLED,
+	SCANNER_CLI_MENU,
 	SCANNER_CONNECTOR_LABEL,
 	SCANNER_FORGE_DONE,
+	SCANNER_FORGE_FAILED,
 	SCANNER_FORGE_FAILED_TITLE,
 	SCANNER_FORGE_PARAMS_TITLE,
+	SCANNER_FORGE_REGENERATE,
 	SCANNER_FORGE_RUN,
 	SCANNER_FORGE_RUN_LABEL,
+	SCANNER_FORGE_RUN_PARAMS,
+	SCANNER_FORGE_RUNTIME_MISSING_HINT,
+	SCANNER_FORGE_UNSUPPORTED,
 	SCANNER_FORGE_RUNNING_TITLE,
+	SCANNER_FORGE_STATUS_CHECK_FAILED,
+	SCANNER_FORGE_STATUS_CHECKING,
 	SCANNER_RUN_MENU,
+	SCANNER_RUNTIME_CHECKING,
 	SCANNER_TAB_ANALYZER,
 	SCANNER_TAB_FORGE,
 } from "@/constants/messages/en";
@@ -59,9 +68,15 @@ jest.mock("@/components/(playground)/telemetry-source/data-sources-page", () => 
 	SourceFormDialog: () => null,
 }));
 
+// The real panel probes /api/scanners/runtime; most tests leave it out.
+let useRuntimePanel = false;
 jest.mock("@/components/(playground)/scanner/scanner-runtime-panel", () => ({
 	__esModule: true,
-	default: () => null,
+	default: (props: Record<string, unknown>) => {
+		if (!useRuntimePanel) return null;
+		const Real = jest.requireActual("@/components/(playground)/scanner/scanner-runtime-panel").default;
+		return <Real {...props} />;
+	},
 }));
 
 jest.mock("@/components/(playground)/scanner/scanner-workspace", () => ({
@@ -124,6 +139,8 @@ type Connector = {
 let connector: Connector;
 let otherConnectors: Connector[];
 let forgeResponse: (init: RequestInit) => Promise<unknown>;
+let runtimeResponse: () => Promise<unknown>;
+let checkResponse: () => Promise<unknown>;
 const fetchMock = jest.fn();
 
 function connectorWith(over: Partial<Connector> = {}): Connector {
@@ -148,11 +165,15 @@ beforeEach(() => {
 	connector = connectorWith();
 	otherConnectors = [];
 	forgeResponse = () => json({ run: FORGE_RUN });
+	checkResponse = () => json({ check: { status: "current", message: "up to date", checkedAt: "x" } });
+	useRuntimePanel = false;
+	runtimeResponse = () => json({ runtime: { installed: true, forge: { flags: [], policies: [] } } });
 	fetchMock.mockImplementation((url: string, init: RequestInit = {}) => {
 		if (url === "/api/scanners") return json({ connectors: [connector, ...otherConnectors] });
+		if (url === "/api/scanners/runtime") return runtimeResponse();
 		if (url === "/api/connectors/types") return json({ types: [] });
 		if (url === "/api/scanners/scanner%3A1/forge" && init.method === "POST") return forgeResponse(init);
-		if (url.endsWith("/check")) return json({ check: { status: "current", message: "up to date", checkedAt: "x" } });
+		if (url.endsWith("/check")) return checkResponse();
 		if (url.includes("/forge/")) {
 			const runId = decodeURIComponent(url.split("/forge/")[1].split("/")[0]);
 			return json({ run: { ...FORGE_RUN, id: runId, content: "# skill" } });
@@ -192,6 +213,23 @@ describe("ScannerPage Forge", () => {
 		render(<ScannerPage />);
 		expect(await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_ANALYZER) })).toBeInTheDocument();
 		expect(screen.getByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) })).toBeInTheDocument();
+	});
+
+	it("links each scanner tab to its panel", async () => {
+		connector = connectorWith({ forgeRuns: [FORGE_RUN] });
+		render(<ScannerPage />);
+		const analyzer = await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_ANALYZER) });
+		const analyzerPanel = document.getElementById(analyzer.getAttribute("aria-controls") || "");
+		expect(analyzerPanel).toHaveAttribute("role", "tabpanel");
+		expect(within(analyzerPanel as HTMLElement).getByTestId("analyzer-workspace")).toBeInTheDocument();
+
+		const forge = screen.getByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) });
+		fireEvent.mouseDown(forge);
+		await waitFor(() => expect(forge).toHaveAttribute("aria-selected", "true"));
+		const forgePanel = document.getElementById(forge.getAttribute("aria-controls") || "");
+		expect(forgePanel).toHaveAttribute("role", "tabpanel");
+		expect(forgePanel).not.toBe(analyzerPanel);
+		expect(screen.queryByTestId("analyzer-workspace")).not.toBeInTheDocument();
 	});
 
 	it("hides Forge for connectors without the capability", async () => {
@@ -320,6 +358,45 @@ describe("ScannerPage Forge", () => {
 		expect(await screen.findByText(SCANNER_FORGE_FAILED_TITLE)).toBeInTheDocument();
 	});
 
+	describe("Forge tab freshness badge", () => {
+		beforeEach(() => {
+			connector = connectorWith({ forgeRuns: [FORGE_RUN] });
+		});
+
+		it("shows Checking… on the tab while the check is pending", async () => {
+			checkResponse = () => new Promise(() => {});
+			render(<ScannerPage />);
+			const tab = await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) });
+			fireEvent.mouseDown(tab);
+			expect(await within(tab).findByText(SCANNER_FORGE_STATUS_CHECKING)).toBeInTheDocument();
+		});
+
+		it("shows Check failed on the tab with the reason as title", async () => {
+			checkResponse = () => json({ err: "boom" }, false);
+			render(<ScannerPage />);
+			const tab = await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) });
+			fireEvent.mouseDown(tab);
+			const badge = await within(tab).findByText(SCANNER_FORGE_STATUS_CHECK_FAILED);
+			expect(badge).toHaveAttribute("title", "boom");
+		});
+	});
+
+	it("shows a clean error when the forge request returns a non-JSON page", async () => {
+		forgeResponse = () =>
+			Promise.resolve({
+				ok: false,
+				status: 504,
+				json: async () => {
+					throw new SyntaxError("Unexpected token '<'");
+				},
+			});
+		render(<ScannerPage />);
+		fireEvent.mouseDown(await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) }));
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: /^Run Forge Generate/ }));
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(SCANNER_FORGE_FAILED, expect.anything()));
+	});
+
 	it("keeps the chosen run when Forge is rejected before it runs", async () => {
 		const newer: ScannerForgeRun = { ...FORGE_RUN, id: "forge:2", startedAt: "2026-11-12T09:00:00.000Z" };
 		connector = connectorWith({ forgeRuns: [newer, FORGE_RUN] });
@@ -373,5 +450,104 @@ describe("ScannerPage Forge", () => {
 		});
 		render(<ScannerPage />);
 		expect(await screen.findByText("acme/forged")).toBeInTheDocument();
+	});
+
+	describe("when the runtime cannot run Forge", () => {
+		async function openForgeTab() {
+			useRuntimePanel = true;
+			render(<ScannerPage />);
+			fireEvent.mouseDown(await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) }));
+			return screen.findByRole("button", { name: SCANNER_FORGE_RUN });
+		}
+
+		it("disables Forge when the CLI is not installed", async () => {
+			runtimeResponse = () => json({ runtime: { installed: false } });
+			const panelButton = await openForgeTab();
+			await waitFor(() => expect(panelButton).toBeDisabled());
+			expect(panelButton).toHaveAttribute("title", SCANNER_FORGE_RUNTIME_MISSING_HINT);
+			// A disabled button gets no pointer events, so the wrapper has to carry the reason.
+			expect(panelButton.parentElement).toHaveAttribute("title", SCANNER_FORGE_RUNTIME_MISSING_HINT);
+			await openMenu();
+			const items = [
+				await screen.findByRole("menuitem", { name: new RegExp(`^${SCANNER_FORGE_RUN}(?! with)`) }),
+				screen.getByRole("menuitem", { name: new RegExp(`^${SCANNER_FORGE_RUN_PARAMS}`) }),
+			];
+			for (const item of items) {
+				expect(item).toHaveAttribute("aria-disabled", "true");
+				expect(item).toHaveTextContent(SCANNER_FORGE_RUNTIME_MISSING_HINT);
+			}
+		});
+
+		it("disables Forge when the CLI has no forge command", async () => {
+			runtimeResponse = () => json({ runtime: { installed: true, forge: undefined } });
+			const panelButton = await openForgeTab();
+			await waitFor(() => expect(panelButton).toBeDisabled());
+			expect(panelButton).toHaveAttribute("title", SCANNER_FORGE_UNSUPPORTED);
+			expect(panelButton.parentElement).toHaveAttribute("title", SCANNER_FORGE_UNSUPPORTED);
+		});
+
+		it("disables Regenerate on a stored run", async () => {
+			connector = connectorWith({ forgeRuns: [FORGE_RUN] });
+			runtimeResponse = () => json({ runtime: { installed: false } });
+			useRuntimePanel = true;
+			render(<ScannerPage />);
+			fireEvent.mouseDown(await screen.findByRole("tab", { name: new RegExp(SCANNER_TAB_FORGE) }));
+			const regenerate = await screen.findByRole("button", { name: SCANNER_FORGE_REGENERATE });
+			await waitFor(() => expect(regenerate).toBeDisabled());
+			expect(regenerate).toHaveAttribute("title", SCANNER_FORGE_RUNTIME_MISSING_HINT);
+			expect(regenerate.parentElement).toHaveAttribute("title", SCANNER_FORGE_RUNTIME_MISSING_HINT);
+		});
+
+		it("keeps Forge enabled while the runtime is being probed", async () => {
+			runtimeResponse = () => new Promise(() => undefined);
+			const panelButton = await openForgeTab();
+			expect(panelButton).toBeEnabled();
+			expect(panelButton).not.toHaveAttribute("title");
+			expect(panelButton.parentElement).not.toHaveAttribute("title");
+			await openMenu();
+			expect(await screen.findByRole("menuitem", { name: new RegExp(`^${SCANNER_FORGE_RUN}(?! with)`) })).not.toHaveAttribute(
+				"aria-disabled"
+			);
+		});
+
+		it("keeps Forge enabled when the probe fails", async () => {
+			runtimeResponse = () => json({ err: "boom" }, false);
+			const panelButton = await openForgeTab();
+			await waitFor(() =>
+				expect(screen.getByRole("button", { name: SCANNER_CLI_MENU })).not.toHaveTextContent(
+					SCANNER_RUNTIME_CHECKING
+				)
+			);
+			expect(panelButton).toBeEnabled();
+			expect(panelButton).not.toHaveAttribute("title");
+		});
+
+		it("forgets a blocked runtime when the connector is no longer Trustabl", async () => {
+			otherConnectors = [connectorWith({ id: "scanner:2", name: "Second scanner", type: "other" })];
+			runtimeResponse = () => json({ runtime: { installed: false } });
+			const panelButton = await openForgeTab();
+			await waitFor(() => expect(panelButton).toBeDisabled());
+			await chooseOption(connectorSelect(), "Second scanner");
+			await waitFor(() => expect(connectorSelect()).toHaveTextContent("Second scanner"));
+			await waitFor(() => expect(screen.queryByRole("button", { name: SCANNER_CLI_MENU })).not.toBeInTheDocument());
+			await waitFor(() => expect(screen.getByRole("button", { name: SCANNER_FORGE_RUN })).toBeEnabled());
+			expect(screen.getByRole("button", { name: SCANNER_FORGE_RUN })).not.toHaveAttribute("title");
+		});
+
+		it("keeps a blocked runtime when switching between Trustabl connectors", async () => {
+			otherConnectors = [connectorWith({ id: "scanner:2", name: "Second scanner" })];
+			runtimeResponse = () => json({ runtime: { installed: false } });
+			const panelButton = await openForgeTab();
+			await waitFor(() => expect(panelButton).toBeDisabled());
+			const probes = () => fetchMock.mock.calls.filter(([url]) => url === "/api/scanners/runtime").length;
+			expect(probes()).toBe(1);
+			await chooseOption(connectorSelect(), "Second scanner");
+			await waitFor(() => expect(connectorSelect()).toHaveTextContent("Second scanner"));
+			const button = screen.getByRole("button", { name: SCANNER_FORGE_RUN });
+			expect(button).toBeDisabled();
+			expect(button).toHaveAttribute("title", SCANNER_FORGE_RUNTIME_MISSING_HINT);
+			// The runtime is server-wide, so the panel is not probed again.
+			expect(probes()).toBe(1);
+		});
 	});
 });

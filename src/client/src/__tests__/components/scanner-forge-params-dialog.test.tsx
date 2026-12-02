@@ -3,7 +3,9 @@ import ScannerForgeParamsDialog from "@/components/(playground)/scanner/scanner-
 import type { ScannerForgeSchema } from "@/lib/platform/connectors/scanner/cli-schema";
 import type { ScannerJob } from "@/lib/platform/connectors/scanner/types";
 import {
+	SCANNER_FORGE_FIELD_TARGET_PLACEHOLDER,
 	SCANNER_FORGE_NO_PREFILL_NOTE,
+	SCANNER_FORGE_POLICIES_SECTION,
 	SCANNER_FORGE_RUN,
 	RESET,
 } from "@/constants/messages/en";
@@ -63,6 +65,14 @@ function runButton() {
 }
 
 describe("ScannerForgeParamsDialog", () => {
+	it("titles the policies section without the CLI flag and reads the placeholder from messages", () => {
+		renderDialog({ defaults: { ...DEFAULTS, target: "" } });
+		expect(SCANNER_FORGE_POLICIES_SECTION).toBe("Policies");
+		expect(screen.getByText(SCANNER_FORGE_POLICIES_SECTION)).toBeInTheDocument();
+		expect(screen.queryByText(/--policy/)).not.toBeInTheDocument();
+		expect(screen.getByPlaceholderText(SCANNER_FORGE_FIELD_TARGET_PLACEHOLDER)).toBeInTheDocument();
+	});
+
 	it("prefills policies from the latest Analyzer scan", () => {
 		renderDialog();
 		expect(screen.getByText(/Prefilled from the latest Analyzer scan/)).toBeInTheDocument();

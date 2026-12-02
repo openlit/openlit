@@ -121,26 +121,38 @@ async function describeScanSchema(bin: string, version?: string | null): Promise
 }
 
 /**
+ * Forge reads SDK manifests from its working directory. Give every run an
+ * empty one so only the requested policies count and no host path is read.
+ */
+export async function withEmptyForgeDir<T>(run: (cwd: string) => Promise<T>): Promise<T> {
+	const cwd = await mkdtemp(join(tmpdir(), "openlit-forge-"));
+	try {
+		return await run(cwd);
+	} finally {
+		await rm(cwd, { recursive: true, force: true });
+	}
+}
+
+/**
  * Forge lists the policy ids it accepts when it runs without `--policy` in a
  * directory with no SDK manifests. Run it in an empty temp directory so it
  * never inspects the OpenLIT server's working directory.
  */
 async function describeForgePolicies(bin: string): Promise<string[]> {
-	const cwd = await mkdtemp(join(tmpdir(), "openlit-forge-"));
-	try {
-		const result = await getScannerProcessRunner().run({
-			bin,
-			argv: ["forge"],
-			env: process.env,
-			timeoutMs: HELP_TIMEOUT_MS,
-			cwd,
-		});
-		return parseForgeAcceptedPolicies(`${result.stdout || ""}\n${result.stderr || ""}`);
-	} catch {
-		return [];
-	} finally {
-		await rm(cwd, { recursive: true, force: true });
-	}
+	return withEmptyForgeDir(async (cwd) => {
+		try {
+			const result = await getScannerProcessRunner().run({
+				bin,
+				argv: ["forge"],
+				env: process.env,
+				timeoutMs: HELP_TIMEOUT_MS,
+				cwd,
+			});
+			return parseForgeAcceptedPolicies(`${result.stdout || ""}\n${result.stderr || ""}`);
+		} catch {
+			return [];
+		}
+	});
 }
 
 async function describeForgeSchema(
