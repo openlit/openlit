@@ -449,7 +449,17 @@ class OpenAIWrapper extends BaseWrapper {
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
     const reasoningTokens = result.usage.completion_tokens_details?.reasoning_tokens;
     if (typeof reasoningTokens === 'number') {
-      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, reasoningTokens);
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, true);
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS, reasoningTokens);
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        Math.max(outputTokens - reasoningTokens, 0)
+      );
+      if (reasoningTokens > 0) {
+        span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, reasoningTokens);
+      }
+    } else {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, false);
     }
     
     if (cacheReadTokens) {

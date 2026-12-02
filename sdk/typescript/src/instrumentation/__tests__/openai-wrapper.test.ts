@@ -169,6 +169,18 @@ describe('OpenAIWrapper', () => {
         5
       );
       expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        true
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        5
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        15
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
         SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
         20
       );
@@ -258,9 +270,14 @@ describe('OpenAIWrapper', () => {
 
       const attrKeys = (span.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
       expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS);
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        false
+      );
     });
 
-    it('should set reasoning tokens when the reported value is zero', async () => {
+    it('should record a reported zero without the legacy alias', async () => {
       const mockArgs = [{ messages: [{ role: 'user', content: 'hi' }] }];
       const mockResult = {
         id: '123',
@@ -287,7 +304,92 @@ describe('OpenAIWrapper', () => {
       });
 
       expect(span.setAttribute).toHaveBeenCalledWith(
-        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        true
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        0
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        20
+      );
+      const attrKeys = (span.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS);
+    });
+
+    it.each([
+      ['null', null],
+      ['a numeric string', '5'],
+    ])('should treat a reasoning_tokens of %s as unreported', async (_label, value) => {
+      const mockArgs = [{ messages: [{ role: 'user', content: 'hi' }] }];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 20,
+          total_tokens: 30,
+          completion_tokens_details: { reasoning_tokens: value },
+        },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const attrKeys = (span.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS);
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        false
+      );
+    });
+
+    it('should clamp the derived completed tokens at zero when reasoning exceeds output', async () => {
+      const mockArgs = [{ messages: [{ role: 'user', content: 'hi' }] }];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 20,
+          total_tokens: 30,
+          completion_tokens_details: { reasoning_tokens: 25 },
+        },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        25
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
         0
       );
     });
@@ -346,6 +448,10 @@ describe('OpenAIWrapper', () => {
 
       expect(span.setAttribute).toHaveBeenCalledWith(
         SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        7
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
         7
       );
     });
