@@ -250,10 +250,10 @@ describe('OpenAIWrapper', () => {
         span,
       });
 
-      expect(span.setAttribute).toHaveBeenCalledWith(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        256
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
       );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 256]]);
     });
 
     it('should prefer max_tokens when both limits are present', async () => {
@@ -279,10 +279,10 @@ describe('OpenAIWrapper', () => {
         span,
       });
 
-      expect(span.setAttribute).toHaveBeenCalledWith(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        100
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
       );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 100]]);
     });
 
     it('should keep a zero max_tokens instead of falling back to max_completion_tokens', async () => {
@@ -308,10 +308,10 @@ describe('OpenAIWrapper', () => {
         span,
       });
 
-      expect(span.setAttribute).toHaveBeenCalledWith(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        0
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
       );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 0]]);
     });
 
     it('should pass max_completion_tokens to the agent version hash', async () => {
