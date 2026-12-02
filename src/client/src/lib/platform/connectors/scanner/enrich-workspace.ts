@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { createGunzip } from "node:zlib";
 import {
 	SCANNER_ENRICH_CLONE_FAILED,
+	SCANNER_ENRICH_GITHUB_API_URL_INVALID,
 	SCANNER_ENRICH_PATH_OUTSIDE,
 	SCANNER_ENRICH_REPO_TOO_LARGE,
 	SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED,
@@ -29,6 +30,14 @@ import { scannerCloneTarget } from "./target";
 
 const execFileAsync = promisify(execFile);
 
+/** An error whose message is fixed and safe to show users, unlike raw tar or fetch errors. */
+export class ScannerWorkspaceError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "ScannerWorkspaceError";
+	}
+}
+
 const DEFAULT_GITHUB_API = "https://api.github.com";
 const WORKSPACE_PREFIX = "openlit-enrich-";
 const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
@@ -36,6 +45,7 @@ const EXTRACT_TIMEOUT_MS = 2 * 60 * 1000;
 const TAR_BLOCK = 512;
 
 export const ENRICH_ARCHIVE_LIMITS = { maxEntries: 100_000, maxBytes: 1024 * 1024 * 1024 };
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const GITHUB_REPO = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 
@@ -47,10 +57,30 @@ export interface EnrichWorkspace {
 	durationMs: number;
 }
 
-/** GitHub API base. `OPENLIT_GITHUB_API_URL` exists for hermetic tests. */
+/**
+ * GitHub API base: `https://api.github.com`, or an `OPENLIT_GITHUB_API_URL` override for a GitHub API
+ * mirror or proxy, or for hermetic tests. Enrich supports `github.com` repositories only: this is not
+ * GitHub Enterprise support. The connector's GitHub token is sent to this host, so an override must be
+ * `https`, or `http` on loopback. An invalid override is an error, never a fallback.
+ */
 export function scannerGithubApiBase(): string {
 	const override = String(process.env.OPENLIT_GITHUB_API_URL || "").trim();
-	return /^https?:\/\/[^\s]+$/.test(override) ? override.replace(/\/+$/, "") : DEFAULT_GITHUB_API;
+	if (!override) return DEFAULT_GITHUB_API;
+	if (!isAllowedGithubApiOverride(override)) throw new ScannerWorkspaceError(SCANNER_ENRICH_GITHUB_API_URL_INVALID);
+	return override.replace(/\/+$/, "");
+}
+
+function isAllowedGithubApiOverride(value: string): boolean {
+	// URL parsing ignores extra slashes after the scheme (`https:///evil.com`), so require the host right after `//`.
+	if (!/^https?:\/\/[^\s/\\]/i.test(value)) return false;
+	let url: URL;
+	try {
+		url = new URL(value);
+	} catch {
+		return false;
+	}
+	if (url.protocol === "https:") return Boolean(url.hostname);
+	return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
 }
 
 function githubHeaders(token: string | undefined, accept: string): Record<string, string> {
@@ -64,7 +94,7 @@ function githubHeaders(token: string | undefined, accept: string): Record<string
 }
 
 function githubError(status: number): Error {
-	return new Error(status === 404 ? SCANNER_REPO_NOT_FOUND : SCANNER_ENRICH_CLONE_FAILED(status));
+	return new ScannerWorkspaceError(status === 404 ? SCANNER_REPO_NOT_FOUND : SCANNER_ENRICH_CLONE_FAILED(status));
 }
 
 async function resolveCommit(
@@ -80,7 +110,7 @@ async function resolveCommit(
 	});
 	if (!response.ok) throw githubError(response.status);
 	const sha = (await response.text()).trim();
-	if (!COMMIT_SHA.test(sha)) throw new Error(SCANNER_ENRICH_CLONE_FAILED(response.status));
+	if (!COMMIT_SHA.test(sha)) throw new ScannerWorkspaceError(SCANNER_ENRICH_CLONE_FAILED(response.status));
 	return sha;
 }
 
@@ -96,7 +126,7 @@ async function downloadArchive(
 	});
 	if (!response.ok || !response.body) throw githubError(response.status);
 	if (Number(response.headers.get("content-length") || 0) > MAX_ARCHIVE_BYTES) {
-		throw new Error(SCANNER_ENRICH_REPO_TOO_LARGE);
+		throw new ScannerWorkspaceError(SCANNER_ENRICH_REPO_TOO_LARGE);
 	}
 	const out = createWriteStream(file);
 	let bytes = 0;
@@ -108,7 +138,7 @@ async function downloadArchive(
 			bytes += value.byteLength;
 			if (bytes > MAX_ARCHIVE_BYTES) {
 				await reader.cancel();
-				throw new Error(SCANNER_ENRICH_REPO_TOO_LARGE);
+				throw new ScannerWorkspaceError(SCANNER_ENRICH_REPO_TOO_LARGE);
 			}
 			if (!out.write(value)) await new Promise((resolve) => out.once("drain", resolve));
 		}
@@ -164,7 +194,7 @@ export async function checkEnrichArchive(
 						entries += 1;
 						bytes += size;
 						if (entries > limits.maxEntries || bytes > limits.maxBytes) {
-							throw new Error(SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED);
+							throw new ScannerWorkspaceError(SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED);
 						}
 						skip = Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
 					}
@@ -184,12 +214,12 @@ export async function createEnrichWorkspace(input: {
 }): Promise<EnrichWorkspace> {
 	const started = Date.now();
 	const match = scannerCloneTarget(input.target).match(GITHUB_REPO);
-	if (!match) throw new Error(SCANNER_TARGET_INVALID);
+	if (!match) throw new ScannerWorkspaceError(SCANNER_TARGET_INVALID);
 	const repo = `${match[1]}/${match[2]}`;
 	const ref = input.ref || "HEAD";
 	// The ref is part of a token-bearing API path; git refs never contain these segments.
 	if (ref.includes("..") || ref.split("/").includes(".")) {
-		throw new Error(SCANNER_REF_INVALID);
+		throw new ScannerWorkspaceError(SCANNER_REF_INVALID);
 	}
 	const api = scannerGithubApiBase();
 	const root = await mkdtemp(join(tmpdir(), WORKSPACE_PREFIX));
@@ -227,5 +257,5 @@ export async function resolveInsideWorkspace(repoDir: string, relPath: string): 
 	} catch {
 		/* missing files are rejected below */
 	}
-	throw new Error(SCANNER_ENRICH_PATH_OUTSIDE);
+	throw new ScannerWorkspaceError(SCANNER_ENRICH_PATH_OUTSIDE);
 }

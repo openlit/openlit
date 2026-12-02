@@ -8,7 +8,7 @@
 
 import { getSecrets } from "@/lib/platform/vault";
 import { DEFAULT_MODELS_BY_PROVIDER } from "@/lib/platform/providers/default-models";
-import { SCANNER_ENRICH_KEY_MISSING } from "@/constants/messages/en";
+import { SCANNER_ENRICH_KEY_MISSING, SCANNER_ENRICH_VAULT_UNAVAILABLE } from "@/constants/messages/en";
 import { SCANNER_ENRICH_PROVIDERS, scannerEnrichProviderEnvKey } from "./enrich-params";
 import type { ScannerEnrichProvider } from "./types";
 
@@ -30,12 +30,14 @@ export function scannerEnrichModels(provider: ScannerEnrichProvider): string[] {
 }
 
 async function vaultHasKey(key: string): Promise<boolean> {
+	let result: Awaited<ReturnType<typeof getSecrets>>;
 	try {
-		const result = await getSecrets({ key });
-		return Array.isArray(result?.data) && result.data.length > 0;
+		result = await getSecrets({ key });
 	} catch {
 		return false;
 	}
+	if (result?.err) throw new Error(SCANNER_ENRICH_VAULT_UNAVAILABLE);
+	return Array.isArray(result?.data) && result.data.length > 0;
 }
 
 export async function listScannerEnrichProviders(): Promise<ScannerEnrichProviderInfo[]> {
@@ -52,13 +54,14 @@ export async function resolveScannerEnrichProviderKey(
 	provider: ScannerEnrichProvider
 ): Promise<string> {
 	const envKey = scannerEnrichProviderEnvKey(provider);
-	let rows: { value?: unknown }[] = [];
+	let result: Awaited<ReturnType<typeof getSecrets>> | undefined;
 	try {
-		const result = await getSecrets({ key: envKey }, { selectValue: true });
-		rows = Array.isArray(result?.data) ? (result.data as { value?: unknown }[]) : [];
+		result = await getSecrets({ key: envKey }, { selectValue: true });
 	} catch {
-		rows = [];
+		result = undefined;
 	}
+	if (result?.err) throw new Error(SCANNER_ENRICH_VAULT_UNAVAILABLE);
+	const rows = Array.isArray(result?.data) ? (result.data as { value?: unknown }[]) : [];
 	const value = rows
 		.map((row) => (typeof row.value === "string" ? row.value.trim() : ""))
 		.find(Boolean);

@@ -90,6 +90,13 @@ test("copies the suggested fix and asks for a Vault key before Enrich", async ({
 	// Runs before the full flow adds the key (one worker, file order).
 	await enrich.click();
 	const dialog = enrichDialog(page);
+	if (!process.env.E2E_CLICKHOUSE_URL) {
+		// Without ClickHouse the Vault itself is unreachable, which Enrich reports
+		// instead of claiming the key is missing.
+		await expect(dialog.getByText("Could not check Vault for provider keys.")).toBeVisible();
+		await expect(dialog.getByRole("button", { name: "Enrich", exact: true })).toBeDisabled();
+		return;
+	}
 	await expect(dialog.getByText("No ANTHROPIC_API_KEY in Vault")).toBeVisible();
 	await expect(dialog.getByRole("link", { name: "Add key in Vault" })).toHaveAttribute("href", "/vault");
 	await expect(dialog.getByRole("button", { name: "Enrich", exact: true })).toBeDisabled();

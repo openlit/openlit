@@ -29,6 +29,9 @@ import type {
 	ScannerFinding,
 	ScannerJob,
 } from "@/lib/platform/connectors/scanner/types";
+import { scannerRepoDisplayLabel } from "@/lib/platform/connectors/scanner/job-repos";
+import { scannerRepoKey } from "@/lib/platform/connectors/scanner/target";
+import { severityTone } from "./severity-tone";
 
 type ProviderInfo = {
 	id: ScannerEnrichProvider;
@@ -42,7 +45,7 @@ const DEFAULT_MODEL = "__trustabl_default__";
 const ATTEMPT_OPTIONS = [1, 2];
 
 function repoLabel(target: string): string {
-	return target.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, "");
+	return scannerRepoDisplayLabel(scannerRepoKey(target) || target);
 }
 
 function findingLocation(finding: ScannerFinding): string {
@@ -151,7 +154,9 @@ export default function ScannerEnrichDialog({
 
 					<div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
 						<div className="flex items-start gap-3 rounded-md border border-stone-200 px-3 py-2.5 dark:border-stone-800">
-							<span className="mt-0.5 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-orange-800 dark:bg-orange-900/40 dark:text-orange-300">
+							<span
+								className={`mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${severityTone(finding.severity)}`}
+							>
 								{finding.severity}
 							</span>
 							<div className="min-w-0">
@@ -212,7 +217,7 @@ export default function ScannerEnrichDialog({
 
 						<Section title={messages.SCANNER_ENRICH_SECTION_RUN}>
 							<div className="grid gap-3 sm:grid-cols-2">
-								<Field id="scanner-enrich-scope" label={messages.SCANNER_ENRICH_SCOPE}>
+								<Field id="scanner-enrich-scope" label={messages.SCANNER_SCOPE}>
 									<Input
 										id="scanner-enrich-scope"
 										value={messages.SCANNER_ENRICH_SCOPE_VALUE(alertNumber)}

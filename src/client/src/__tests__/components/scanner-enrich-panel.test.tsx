@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import ScannerEnrichPanel from "@/components/(playground)/scanner/scanner-enrich-panel";
 import type { ScannerEnrichRun, ScannerFinding } from "@/lib/platform/connectors/scanner/types";
 import {
+	RETRY,
 	SCANNER_ENRICH_ATTEMPT,
 	SCANNER_ENRICH_CANCELLED,
 	SCANNER_ENRICH_CANCELLED_TITLE,
@@ -11,14 +12,20 @@ import {
 	SCANNER_ENRICH_FAILED_PROVIDER,
 	SCANNER_ENRICH_FAILED_STILL_DETECTED,
 	SCANNER_ENRICH_HIDE_LOG,
+	SCANNER_ENRICH_LOG_EMPTY,
 	SCANNER_ENRICH_NOT_RECHECKED,
 	SCANNER_ENRICH_RESOLVED_BADGE,
-	SCANNER_ENRICH_RETRY,
 	SCANNER_ENRICH_REVIEW_TITLE,
 	SCANNER_ENRICH_RUNNING_TITLE,
 	SCANNER_ENRICH_STEP_CLONE,
+	SCANNER_ENRICH_COPY_FAILED,
 	SCANNER_ENRICH_STEP_DIFF,
 	SCANNER_ENRICH_STEP_ENRICH,
+	SCANNER_ENRICH_STEP_STATUS_DONE,
+	SCANNER_ENRICH_STEP_STATUS_FAILED,
+	SCANNER_ENRICH_STEP_STATUS_PENDING,
+	SCANNER_ENRICH_STEP_STATUS_RUNNING,
+	SCANNER_ENRICH_STEP_STATUS_SKIPPED,
 	SCANNER_ENRICH_STEP_RECHECK,
 	SCANNER_ENRICH_STILL_DETECTED,
 	SCANNER_ENRICH_VIEW_LOG,
@@ -26,6 +33,9 @@ import {
 	SCANNER_ENRICH_MODEL_DEFAULT,
 	CANCEL,
 } from "@/constants/messages/en";
+
+const mockCopy = jest.fn();
+jest.mock("copy-to-clipboard", () => ({ __esModule: true, default: (...a: unknown[]) => mockCopy(...a) }));
 
 const mockToast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.success(...a), error: (...a: unknown[]) => mockToast.error(...a) } }));
@@ -92,7 +102,8 @@ function renderPanel(run: ScannerEnrichRun) {
 
 beforeEach(() => {
 	jest.clearAllMocks();
-	Object.assign(navigator, { clipboard: { writeText: jest.fn(async () => undefined) } });
+	mockCopy.mockReturnValue(true);
+	Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
 });
 
 describe("ScannerEnrichPanel", () => {
@@ -143,14 +154,27 @@ describe("ScannerEnrichPanel", () => {
 		expect(screen.getByText(REMOVED, EXACT)).toBeInTheDocument();
 
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_COPY_DIFF }));
-		expect(navigator.clipboard.writeText).toHaveBeenCalledWith(DIFF);
-		await screen.findByRole("button", { name: SCANNER_ENRICH_COPY_DIFF });
+		expect(mockCopy).toHaveBeenCalledWith(DIFF);
 		expect(mockToast.success).toHaveBeenCalledWith(SCANNER_ENRICH_DIFF_COPIED);
 
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_DISCARD }));
 		expect(onDiscard).toHaveBeenCalled();
-		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_RETRY }));
+		fireEvent.click(screen.getByRole("button", { name: RETRY }));
 		expect(onRetry).toHaveBeenCalled();
+	});
+
+	it("styles the log box with the finding sheet theme tokens", () => {
+		renderPanel(baseRun());
+		const box = screen.getByText(/enriching 1\/1 findings/).closest("pre");
+		expect(box).toHaveClass("bg-stone-50", "text-stone-800", "dark:bg-stone-900", "dark:text-stone-200");
+		expect(box).not.toHaveClass("bg-stone-950");
+	});
+
+	it("keeps the empty log message readable on the light log box", () => {
+		renderPanel(baseRun({ log: [] }));
+		const empty = screen.getByText(SCANNER_ENRICH_LOG_EMPTY);
+		expect(empty).toHaveClass("text-stone-500", "dark:text-stone-400");
+		expect(empty).not.toHaveClass("text-stone-400");
 	});
 
 	it("says when the fix was not re-checked", () => {
@@ -186,7 +210,7 @@ describe("ScannerEnrichPanel", () => {
 		expect(screen.queryByText(REMOVED, EXACT)).not.toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_VIEW_PARTIAL_DIFF }));
 		expect(screen.getByText(REMOVED, EXACT)).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_RETRY }));
+		fireEvent.click(screen.getByRole("button", { name: RETRY }));
 		expect(onRetry).toHaveBeenCalled();
 		expect(screen.queryByRole("button", { name: CANCEL })).not.toBeInTheDocument();
 	});
@@ -214,8 +238,103 @@ describe("ScannerEnrichPanel", () => {
 		const { onDiscard } = renderPanel(baseRun({ status: "cancelled", error: SCANNER_ENRICH_CANCELLED }));
 		expect(screen.getByText(SCANNER_ENRICH_CANCELLED_TITLE)).toBeInTheDocument();
 		expect(screen.getByText(SCANNER_ENRICH_CANCELLED)).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: SCANNER_ENRICH_RETRY })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: RETRY })).toBeInTheDocument();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_DISCARD }));
 		expect(onDiscard).toHaveBeenCalled();
+	});
+
+	it("gives ghost buttons a readable dark-mode colour", () => {
+		renderPanel(
+			baseRun({
+				status: "failed",
+				failure: "provider",
+				error: "boom",
+				steps: [{ key: "clone", status: "failed" }],
+			})
+		);
+		for (const name of [SCANNER_ENRICH_DISCARD, SCANNER_ENRICH_VIEW_LOG]) {
+			const button = screen.getByRole("button", { name });
+			expect(button).toHaveClass("text-stone-700", "dark:text-stone-200", "dark:hover:text-stone-50");
+		}
+	});
+
+	it("copies the diff without the async clipboard API", () => {
+		renderPanel(baseRun({ status: "succeeded", diff: DIFF, additions: 1, deletions: 1 }));
+		expect(navigator.clipboard).toBeUndefined();
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_COPY_DIFF }));
+		expect(mockCopy).toHaveBeenCalledWith(DIFF);
+		expect(mockToast.success).toHaveBeenCalledWith(SCANNER_ENRICH_DIFF_COPIED);
+		expect(mockToast.error).not.toHaveBeenCalled();
+	});
+
+	it("reports a failed copy", () => {
+		mockCopy.mockReturnValue(false);
+		renderPanel(baseRun({ status: "succeeded", diff: DIFF, additions: 1, deletions: 1 }));
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_COPY_DIFF }));
+		expect(mockToast.error).toHaveBeenCalledWith(SCANNER_ENRICH_COPY_FAILED);
+		expect(mockToast.success).not.toHaveBeenCalled();
+	});
+
+	it("names each step's status for screen readers", () => {
+		renderPanel(
+			baseRun({
+				status: "failed",
+				failure: "still-detected",
+				steps: [
+					{ key: "clone", status: "done" },
+					{ key: "enrich", status: "running" },
+					{ key: "recheck", status: "failed" },
+					{ key: "diff", status: "skipped" },
+				],
+			})
+		);
+		const row = (title: string) => screen.getByText(title).closest("li") as HTMLElement;
+		expect(row(SCANNER_ENRICH_STEP_CLONE)).toHaveTextContent(SCANNER_ENRICH_STEP_STATUS_DONE);
+		expect(row(SCANNER_ENRICH_STEP_ENRICH(4))).toHaveTextContent(SCANNER_ENRICH_STEP_STATUS_RUNNING);
+		expect(row(SCANNER_ENRICH_STEP_RECHECK("CSDK-101"))).toHaveTextContent(SCANNER_ENRICH_STEP_STATUS_FAILED);
+		expect(row(SCANNER_ENRICH_STEP_DIFF)).toHaveTextContent(SCANNER_ENRICH_STEP_STATUS_SKIPPED);
+		expect(screen.getByText(SCANNER_ENRICH_STEP_STATUS_DONE)).toHaveClass("sr-only");
+	});
+
+	it("announces a skipped step once", () => {
+		renderPanel(baseRun({ status: "failed", failure: "provider", steps: [{ key: "diff", status: "skipped" }] }));
+		const row = screen.getByText(SCANNER_ENRICH_STEP_DIFF).closest("li") as HTMLElement;
+		expect(row.textContent?.match(/skipped/gi)).toHaveLength(1);
+	});
+
+	it("hides step icons from assistive technology", () => {
+		renderPanel(baseRun());
+		const row = screen.getByText(SCANNER_ENRICH_STEP_CLONE).closest("li") as HTMLElement;
+		expect(row.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+	});
+
+	it("names a pending step for screen readers", () => {
+		renderPanel(baseRun());
+		const recheck = screen.getByText(SCANNER_ENRICH_STEP_RECHECK("CSDK-101")).closest("li") as HTMLElement;
+		expect(recheck).toHaveTextContent(SCANNER_ENRICH_STEP_STATUS_PENDING);
+	});
+
+	it("announces the run state", () => {
+		renderPanel(baseRun());
+		const header = screen.getByText(SCANNER_ENRICH_RUNNING_TITLE("claude-sonnet-4-5")).closest("[role='status']");
+		expect(header).not.toBeNull();
+		expect(header).toHaveAttribute("aria-live", "polite");
+	});
+
+	it("keeps the same live region when the run changes state", () => {
+		const handlers = { onCancel: jest.fn(), onDiscard: jest.fn(), onRetry: jest.fn() };
+		const { rerender } = render(<ScannerEnrichPanel run={baseRun()} finding={finding} {...handlers} />);
+		const region = screen.getByRole("status");
+		expect(region).toHaveTextContent(SCANNER_ENRICH_RUNNING_TITLE("claude-sonnet-4-5"));
+		rerender(
+			<ScannerEnrichPanel run={baseRun({ status: "succeeded", diff: DIFF })} finding={finding} {...handlers} />
+		);
+		expect(screen.getByRole("status")).toBe(region);
+		expect(region).toHaveTextContent(SCANNER_ENRICH_REVIEW_TITLE);
+		rerender(
+			<ScannerEnrichPanel run={baseRun({ status: "cancelled" })} finding={finding} {...handlers} />
+		);
+		expect(screen.getByRole("status")).toBe(region);
+		expect(region).toHaveTextContent(SCANNER_ENRICH_CANCELLED_TITLE);
 	});
 });

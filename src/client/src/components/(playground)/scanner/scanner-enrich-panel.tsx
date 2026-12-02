@@ -14,6 +14,7 @@ import {
 	ShieldCheck,
 	XCircle,
 } from "lucide-react";
+import copy from "copy-to-clipboard";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import getMessage from "@/constants/messages";
@@ -48,10 +49,19 @@ function useElapsed(startedAt: string, running: boolean): number {
 }
 
 function StepIcon({ status }: { status: ScannerEnrichStep["status"] }) {
-	if (status === "done") return <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />;
-	if (status === "running") return <Loader2 className="h-4 w-4 animate-spin text-sky-600 dark:text-sky-400" />;
-	if (status === "failed") return <XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />;
-	return <Circle className="h-4 w-4 text-stone-300 dark:text-stone-600" />;
+	if (status === "done") return <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />;
+	if (status === "running") return <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-sky-600 dark:text-sky-400" />;
+	if (status === "failed") return <XCircle aria-hidden="true" className="h-4 w-4 text-rose-600 dark:text-rose-400" />;
+	return <Circle aria-hidden="true" className="h-4 w-4 text-stone-300 dark:text-stone-600" />;
+}
+
+function stepStatusLabel(status: ScannerEnrichStep["status"]): string {
+	const messages = getMessage();
+	if (status === "done") return messages.SCANNER_ENRICH_STEP_STATUS_DONE;
+	if (status === "running") return messages.SCANNER_ENRICH_STEP_STATUS_RUNNING;
+	if (status === "failed") return messages.SCANNER_ENRICH_STEP_STATUS_FAILED;
+	if (status === "skipped") return messages.SCANNER_ENRICH_STEP_STATUS_SKIPPED;
+	return messages.SCANNER_ENRICH_STEP_STATUS_PENDING;
 }
 
 function stepTitle(step: ScannerEnrichStep, run: ScannerEnrichRun): string {
@@ -63,18 +73,17 @@ function stepTitle(step: ScannerEnrichStep, run: ScannerEnrichRun): string {
 }
 
 function Steps({ run }: { run: ScannerEnrichRun }) {
-	const messages = getMessage();
 	return (
 		<ol className="mt-3 space-y-2.5">
 			{run.steps.map((step) => {
 				const idle = step.status === "pending" || step.status === "skipped";
-				const detail =
-					[step.detail, formatDuration(step.durationMs)].filter(Boolean).join(" · ") ||
-					(step.status === "skipped" ? messages.SCANNER_ENRICH_STEP_SKIPPED : "");
+				// The sr-only status label already says "Skipped", so no visible fallback detail.
+				const detail = [step.detail, formatDuration(step.durationMs)].filter(Boolean).join(" · ");
 				return (
 					<li key={step.key} className="flex gap-2.5">
 						<span className="mt-0.5 shrink-0">
 							<StepIcon status={step.status} />
+							<span className="sr-only">{stepStatusLabel(step.status)}</span>
 						</span>
 						<div className="min-w-0">
 							<p
@@ -96,7 +105,7 @@ function Steps({ run }: { run: ScannerEnrichRun }) {
 function LogBox({ lines }: { lines: string[] }) {
 	const messages = getMessage();
 	return (
-		<pre className="mt-3 max-h-56 overflow-auto rounded-md bg-stone-950 p-3 font-mono text-[11px] leading-5 text-stone-100">
+		<pre className="mt-3 max-h-56 overflow-auto rounded-md border border-stone-200 bg-stone-50 p-3 font-mono text-[11px] leading-5 text-stone-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-200">
 			{lines.length ? (
 				lines.map((line, index) => (
 					<div key={index} className="whitespace-pre-wrap break-all">
@@ -104,7 +113,7 @@ function LogBox({ lines }: { lines: string[] }) {
 					</div>
 				))
 			) : (
-				<div className="text-stone-400">{messages.SCANNER_ENRICH_LOG_EMPTY}</div>
+				<div className="text-stone-500 dark:text-stone-400">{messages.SCANNER_ENRICH_LOG_EMPTY}</div>
 			)}
 		</pre>
 	);
@@ -130,15 +139,13 @@ function failureTitle(run: ScannerEnrichRun): string {
 	}
 }
 
-async function copyText(text: string, success: string) {
-	const messages = getMessage();
-	try {
-		await navigator.clipboard.writeText(text);
-		toast.success(success);
-	} catch {
-		toast.error(messages.SCANNER_ENRICH_COPY_FAILED);
-	}
+function copyText(text: string, success: string) {
+	if (copy(text)) toast.success(success);
+	else toast.error(getMessage().SCANNER_ENRICH_COPY_FAILED);
 }
+
+const GHOST_BUTTON_TONE =
+	"text-stone-700 hover:text-stone-900 dark:text-stone-200 dark:hover:text-stone-50";
 
 const PANEL_TONE: Record<ScannerEnrichRun["status"], string> = {
 	running: "border-sky-200 dark:border-sky-900",
@@ -175,7 +182,7 @@ export default function ScannerEnrichPanel({
 		run.failure === "still-detected" && run.explanation ? run.explanation : run.error;
 
 	const discardButton = (
-		<Button variant="ghost" size="sm" className="h-8" disabled={busy} onClick={onDiscard}>
+		<Button variant="ghost" size="sm" className={`h-8 ${GHOST_BUTTON_TONE}`} disabled={busy} onClick={onDiscard}>
 			{messages.SCANNER_ENRICH_DISCARD}
 		</Button>
 	);
@@ -188,43 +195,51 @@ export default function ScannerEnrichPanel({
 			onClick={onRetry}
 		>
 			<RotateCcw className="h-3.5 w-3.5" />
-			{messages.SCANNER_ENRICH_RETRY}
+			{messages.RETRY}
 		</Button>
+	);
+
+	const failed = run.status === "failed";
+	const title = running
+		? messages.SCANNER_ENRICH_RUNNING_TITLE(model)
+		: run.status === "succeeded"
+			? messages.SCANNER_ENRICH_REVIEW_TITLE
+			: failed
+				? failureTitle(run)
+				: messages.SCANNER_ENRICH_CANCELLED_TITLE;
+	const titleIcon = running ? (
+		<Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
+	) : run.status === "succeeded" ? (
+		<FileDiff aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+	) : failed ? (
+		<AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+	) : (
+		<Ban aria-hidden="true" className="h-4 w-4 shrink-0 text-stone-500 dark:text-stone-400" />
 	);
 
 	return (
 		<section className={`mt-4 rounded-md border bg-white p-4 dark:bg-stone-950 ${PANEL_TONE[run.status]}`}>
-			{running ? (
-				<>
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="flex min-w-0 items-center gap-2">
-							<Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-600 dark:text-sky-400" />
-							<h3 className="truncate text-xs font-semibold text-stone-950 dark:text-stone-50">
-								{messages.SCANNER_ENRICH_RUNNING_TITLE(model)}
-							</h3>
-						</div>
-						<div className="flex items-center gap-3">
-							<span className="inline-flex items-center gap-1 text-[11px] text-stone-500 dark:text-stone-400">
-								<Clock className="h-3.5 w-3.5" />
-								{`${formatClock(elapsed)} · ${messages.SCANNER_ENRICH_ATTEMPT(run.attempt, run.attempts)}`}
-							</span>
-							<Button variant="outline" size="sm" className="h-7" disabled={busy} onClick={onCancel}>
-								{messages.CANCEL}
-							</Button>
-						</div>
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+				{/* One live region that stays mounted, so a change of state is announced. */}
+				<div className="flex min-w-0 items-center gap-2" role="status" aria-live="polite">
+					{titleIcon}
+					<h3 className={`${running ? "truncate " : ""}text-xs font-semibold text-stone-950 dark:text-stone-50`}>
+						{title}
+					</h3>
+				</div>
+				{running ? (
+					<div className="ml-auto flex items-center gap-3">
+						<span className="inline-flex items-center gap-1 text-[11px] text-stone-500 dark:text-stone-400">
+							<Clock className="h-3.5 w-3.5" />
+							{`${formatClock(elapsed)} · ${messages.SCANNER_ENRICH_ATTEMPT(run.attempt, run.attempts)}`}
+						</span>
+						<Button variant="outline" size="sm" className="h-7" disabled={busy} onClick={onCancel}>
+							{messages.CANCEL}
+						</Button>
 					</div>
-					<Steps run={run} />
-					<LogBox lines={log} />
-				</>
-			) : null}
-
-			{run.status === "succeeded" ? (
-				<>
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-						<FileDiff className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-						<h3 className="text-xs font-semibold text-stone-950 dark:text-stone-50">
-							{messages.SCANNER_ENRICH_REVIEW_TITLE}
-						</h3>
+				) : null}
+				{run.status === "succeeded" ? (
+					<>
 						<span className="text-[11px] text-stone-500 dark:text-stone-400">
 							{messages.SCANNER_ENRICH_REVIEW_META(model, formatDuration(run.durationMs))}
 						</span>
@@ -238,7 +253,19 @@ export default function ScannerEnrichPanel({
 								{messages.SCANNER_ENRICH_NOT_RECHECKED}
 							</span>
 						)}
-					</div>
+					</>
+				) : null}
+			</div>
+
+			{running ? (
+				<>
+					<Steps run={run} />
+					<LogBox lines={log} />
+				</>
+			) : null}
+
+			{run.status === "succeeded" ? (
+				<>
 					{run.explanation ? (
 						<p className="mt-3 text-xs leading-5 text-stone-800 dark:text-stone-200">
 							<strong className="font-semibold">{messages.SCANNER_ENRICH_EXPLANATION}</strong>{" "}
@@ -257,7 +284,7 @@ export default function ScannerEnrichPanel({
 							size="sm"
 							className="h-8 gap-1.5"
 							disabled={!run.diff}
-							onClick={() => void copyText(run.diff || "", messages.SCANNER_ENRICH_DIFF_COPIED)}
+							onClick={() => copyText(run.diff || "", messages.SCANNER_ENRICH_DIFF_COPIED)}
 						>
 							<Copy className="h-3.5 w-3.5" />
 							{messages.SCANNER_ENRICH_COPY_DIFF}
@@ -268,21 +295,9 @@ export default function ScannerEnrichPanel({
 
 			{run.status === "failed" || run.status === "cancelled" ? (
 				<>
-					<div className="flex gap-2">
-						{run.status === "failed" ? (
-							<AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-						) : (
-							<Ban className="mt-0.5 h-4 w-4 shrink-0 text-stone-500 dark:text-stone-400" />
-						)}
-						<div className="min-w-0">
-							<h3 className="text-xs font-semibold text-stone-950 dark:text-stone-50">
-								{run.status === "failed" ? failureTitle(run) : messages.SCANNER_ENRICH_CANCELLED_TITLE}
-							</h3>
-							{failureBody ? (
-								<p className="mt-1 break-words text-xs leading-5 text-stone-600 dark:text-stone-300">{failureBody}</p>
-							) : null}
-						</div>
-					</div>
+					{failureBody ? (
+						<p className="mt-1 break-words pl-6 text-xs leading-5 text-stone-600 dark:text-stone-300">{failureBody}</p>
+					) : null}
 					<Steps run={run} />
 					{showLog ? <LogBox lines={log} /> : null}
 					{showPartial && run.partialDiff ? (
@@ -292,7 +307,7 @@ export default function ScannerEnrichPanel({
 					) : null}
 					<div className="mt-3 flex flex-wrap justify-end gap-2">
 						{log.length ? (
-							<Button variant="ghost" size="sm" className="h-8" onClick={() => setShowLog((value) => !value)}>
+							<Button variant="ghost" size="sm" className={`h-8 ${GHOST_BUTTON_TONE}`} onClick={() => setShowLog((value) => !value)}>
 								{showLog ? messages.SCANNER_ENRICH_HIDE_LOG : messages.SCANNER_ENRICH_VIEW_LOG}
 							</Button>
 						) : null}

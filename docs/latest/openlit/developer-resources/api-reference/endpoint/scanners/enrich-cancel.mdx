@@ -5,4 +5,6 @@ openapi: 'POST /api/scanners/{id}/enrich/{runId}/cancel'
 
 Stop a running Enrich run. The Trustabl process is stopped and the temporary copy of the repository is deleted. The run keeps its log with status `cancelled`.
 
+An unknown run id returns `404` with `{ "err": "Enrich run not found." }`.
+
 See [Scanner connectors](/latest/openlit/connectors/scanner#enrich-a-finding) for setup.

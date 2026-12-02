@@ -41,7 +41,9 @@ import {
 	SCANNER_ENRICH_FINDING_INVALID,
 	SCANNER_ENRICH_PROVIDER_INVALID,
 	SCANNER_ENRICH_RUN_ID_INVALID,
+	SCANNER_ENRICH_RUN_NOT_FOUND,
 	SCANNER_ENRICH_RUNNING,
+	SCANNER_ENRICH_SECRET_UNSUPPORTED,
 	SCANNER_INVALID_JSON,
 	SCANNER_JOB_ID_INVALID,
 } from "@/constants/messages/en";
@@ -165,6 +167,16 @@ describe("POST /api/scanners/[id]/enrich", () => {
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(SCANNER_ENRICH_RUNNING);
 	});
+
+	it("returns 400 when Enrich is refused for a secret finding", async () => {
+		(startScannerEnrich as jest.Mock).mockRejectedValue(new Error(SCANNER_ENRICH_SECRET_UNSUPPORTED));
+		const response = await POST(
+			makePostRequest({ jobId: JOB_ID, alertNumber: 2, provider: "anthropic" }),
+			{ params: { id: ID } }
+		);
+		expect(response.status).toBe(400);
+		await expect(response.json()).resolves.toBe(SCANNER_ENRICH_SECRET_UNSUPPORTED);
+	});
 });
 
 describe("GET /api/scanners/[id]/enrich", () => {
@@ -227,6 +239,19 @@ describe("/api/scanners/[id]/enrich/[runId]", () => {
 		expect(getScannerEnrichRun).toHaveBeenCalledWith(ID, RUN_ID);
 	});
 
+	it("returns 404 when the run does not exist", async () => {
+		(getScannerEnrichRun as jest.Mock).mockRejectedValue(new Error(SCANNER_ENRICH_RUN_NOT_FOUND));
+		const response = await GETRun(makeGetRequest(), { params: { id: ID, runId: RUN_ID } });
+		expect(response.status).toBe(404);
+		await expect(response.json()).resolves.toEqual({ err: SCANNER_ENRICH_RUN_NOT_FOUND });
+	});
+
+	it("returns 400 for any other progress check failure", async () => {
+		(getScannerEnrichRun as jest.Mock).mockRejectedValue(new Error("database is locked"));
+		const response = await GETRun(makeGetRequest(), { params: { id: ID, runId: RUN_ID } });
+		expect(response.status).toBe(400);
+	});
+
 	it("discards a run", async () => {
 		(discardScannerEnrich as jest.Mock).mockResolvedValue({ ok: true });
 		const response = await DELETE(makeGetRequest(), { params: { id: ID, runId: RUN_ID } });
@@ -241,5 +266,12 @@ describe("/api/scanners/[id]/enrich/[runId]", () => {
 		expect(response.status).toBe(200);
 		await expect(response.json()).resolves.toEqual({ run: { ...run, status: "cancelled" } });
 		expect(cancelScannerEnrich).toHaveBeenCalledWith(ID, RUN_ID);
+	});
+
+	it("returns 404 when cancelling a run that does not exist", async () => {
+		(cancelScannerEnrich as jest.Mock).mockRejectedValue(new Error(SCANNER_ENRICH_RUN_NOT_FOUND));
+		const response = await POSTCancel(makePostRequest({}), { params: { id: ID, runId: RUN_ID } });
+		expect(response.status).toBe(404);
+		await expect(response.json()).resolves.toEqual({ err: SCANNER_ENRICH_RUN_NOT_FOUND });
 	});
 });

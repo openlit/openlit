@@ -13,7 +13,10 @@ import { join } from "node:path";
 import {
 	SCANNER_ENRICH_APPLIED_BY_OPENLIT,
 	SCANNER_ENRICH_CANCELLED,
+	SCANNER_ENRICH_CLONE_UNAVAILABLE,
+	SCANNER_ENRICH_DETECTORS_ALL,
 	SCANNER_ENRICH_FAILED,
+	SCANNER_ENRICH_LOG_FINDINGS,
 	SCANNER_ENRICH_MODEL_DEFAULT,
 	SCANNER_ENRICH_NOT_APPLIED,
 	SCANNER_ENRICH_NOT_DETECTED,
@@ -40,7 +43,12 @@ import {
 	type ScannerEnrichOutput,
 } from "../enrich-result";
 import { ENRICH_RUN_TIMEOUT_MS, scannerEnrichProviderEnvKey } from "../enrich-params";
-import { createEnrichWorkspace, removeEnrichWorkspace, resolveInsideWorkspace } from "../enrich-workspace";
+import {
+	createEnrichWorkspace,
+	removeEnrichWorkspace,
+	resolveInsideWorkspace,
+	ScannerWorkspaceError,
+} from "../enrich-workspace";
 import { getScannerProcessRunner } from "../process";
 import { formatScannerError } from "../report";
 import { buildScannerScanArgv } from "../scan-params";
@@ -56,6 +64,8 @@ import type {
 
 const MAX_LOG_LINES = 200;
 const REPO_DIR = "repo";
+/** Shorter secrets are not removed by value: a tiny misconfigured value would blank out the log. */
+const MIN_REDACT_VALUE_LENGTH = 8;
 const PASSTHROUGH_ENV = [
 	"PATH",
 	"HTTPS_PROXY",
@@ -137,9 +147,16 @@ export async function runTrustablEnrich(
 		(key) => ({ key, status: key === "clone" ? "running" : "pending" })
 	);
 	const state: Partial<ScannerEnrichRun> = { steps, attempt: 0, log: [] };
-	// Known key shapes are caught by pattern; the run's own key is removed by value.
+	// Known key shapes are caught by pattern; the run's own provider key and GitHub token are removed by
+	// value, unless the value is so short that removing it would blank out ordinary log text.
 	const redact = (text: string) =>
-		redactEnrichText(request.providerKey ? text.split(request.providerKey).join("[redacted]") : text);
+		redactEnrichText(
+			[request.providerKey, request.githubToken].reduce<string>(
+				(result, secret) =>
+					secret && secret.length >= MIN_REDACT_VALUE_LENGTH ? result.split(secret).join("[redacted]") : result,
+				text
+			)
+		);
 	const log = (line: string) => {
 		const lines = state.log as string[];
 		lines.push(redact(line));
@@ -204,7 +221,12 @@ export async function runTrustablEnrich(
 		} catch {
 			detectors = undefined;
 		}
-		const scanArgv = buildScannerScanArgv(REPO_DIR, { ...request.rules, detectors }, deps.schema);
+		// The patched copy is scanned with an empty HOME, so --no-rules-update would find no rules.
+		const scanArgv = buildScannerScanArgv(
+			REPO_DIR,
+			{ ...request.scanParams, detectors, noRulesUpdate: undefined },
+			deps.schema
+		);
 		const scanCopy = async () => {
 			log(`$ trustabl ${scanArgv.join(" ")}`);
 			const result = await run(scanArgv, scanEnv, root);
@@ -214,7 +236,7 @@ export async function runTrustablEnrich(
 			try {
 				const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
 				const count = Array.isArray(parsed.findings) ? parsed.findings.length : 0;
-				log(`${count} findings`);
+				log(SCANNER_ENRICH_LOG_FINDINGS(count));
 				return parsed;
 			} catch {
 				throw new EnrichFailure("error", SCANNER_SCAN_FAILED);
@@ -295,7 +317,7 @@ export async function runTrustablEnrich(
 			}
 			Object.assign(recheck, {
 				status: "running",
-				detail: SCANNER_ENRICH_STEP_RECHECK_DETAIL(detectors || "all"),
+				detail: SCANNER_ENRICH_STEP_RECHECK_DETAIL(detectors || SCANNER_ENRICH_DETECTORS_ALL),
 			});
 			await report();
 			const recheckStarted = Date.now();
@@ -330,13 +352,18 @@ export async function runTrustablEnrich(
 		if (error instanceof EnrichFailure) {
 			return finish({ status: "failed", failure: error.failure, error: error.message });
 		}
-		const message = redact(
-			formatScannerError(error instanceof Error ? error.message : SCANNER_SCAN_FAILED)
-		);
+		const cloning = current?.key === "clone";
+		const failure = cloning ? "clone" : "error";
+		if (error instanceof ScannerWorkspaceError) {
+			return finish({ status: "failed", failure, error: error.message });
+		}
+		// The raw message can hold server paths: keep it in the run log, store a fixed one.
+		const raw = error instanceof Error ? error.message : SCANNER_SCAN_FAILED;
+		log(formatScannerError(raw).split("\n")[0]);
 		return finish({
 			status: "failed",
-			failure: current?.key === "clone" ? "clone" : "error",
-			error: message,
+			failure,
+			error: cloning ? SCANNER_ENRICH_CLONE_UNAVAILABLE : SCANNER_ENRICH_FAILED,
 		});
 	} finally {
 		if (root) await removeEnrichWorkspace(root);

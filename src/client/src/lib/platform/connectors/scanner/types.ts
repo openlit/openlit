@@ -217,8 +217,8 @@ export interface ScannerEnrichRequest {
 	params: ScannerEnrichParams;
 	providerKey: string;
 	githubToken?: string;
-	/** Rules flags of the scan that reported the finding, reused for the re-check. */
-	rules?: Pick<ScannerScanParams, "rulesRepo" | "rulesRef" | "rulesSource" | "requireSigned">;
+	/** Options of the scan that reported the finding, reused for the re-check. */
+	scanParams?: Omit<ScannerScanParams, "detectors" | "verbose" | "noRulesUpdate">;
 	signal: AbortSignal;
 	onProgress(run: Partial<ScannerEnrichRun>): Promise<void>;
 }

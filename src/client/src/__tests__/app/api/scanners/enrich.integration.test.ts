@@ -218,11 +218,11 @@ beforeEach(() => {
 		environment: "production",
 		metadata: JSON.stringify({ category: "scanner", jobs: [job] }),
 	});
-	process.env.OPENLIT_GITHUB_API_URL = "http://github.test";
+	process.env.OPENLIT_GITHUB_API_URL = "https://github.test";
 	global.fetch = jest.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
 		fetched.push({ url, headers: init?.headers || {} });
-		if (url === `http://github.test/repos/acme/agents/commits/HEAD`) return fakeResponse(SHA);
-		if (url === `http://github.test/repos/acme/agents/tarball/${SHA}`) return fakeResponse(tarball);
+		if (url === `https://github.test/repos/acme/agents/commits/HEAD`) return fakeResponse(SHA);
+		if (url === `https://github.test/repos/acme/agents/tarball/${SHA}`) return fakeResponse(tarball);
 		return fakeResponse("", 404);
 	}) as unknown as typeof fetch;
 	setScannerProcessRunnerForTests({ run: fakeTrustabl });
@@ -282,8 +282,8 @@ describe("enrich through the API", () => {
 		expect(run.diff).toContain(REMOVED_LINE);
 		expect(run.steps.map((step) => step.status)).toEqual(["done", "done", "done", "done"]);
 		expect(fetched.map((call) => call.url)).toEqual([
-			"http://github.test/repos/acme/agents/commits/HEAD",
-			`http://github.test/repos/acme/agents/tarball/${SHA}`,
+			"https://github.test/repos/acme/agents/commits/HEAD",
+			`https://github.test/repos/acme/agents/tarball/${SHA}`,
 		]);
 		expect(cliEnv.some((env) => env.ANTHROPIC_API_KEY === PROVIDER_KEY)).toBe(true);
 		expect(mockRows.get(ID)!.metadata).not.toContain(PROVIDER_KEY);

@@ -244,6 +244,8 @@ paths:
                           type: array
                           items:
                             type: string
+        '400':
+          description: OpenLIT could not read Vault ("OpenLIT could not read Vault. Check the database connection, then try again.").
         '401':
           description: Unauthorized.
   /api/scanners/{id}/enrich:
@@ -269,7 +271,7 @@ paths:
         - $ref: '#/components/parameters/Environment'
       responses:
         '200':
-          $ref: '#/components/responses/EnrichRun'
+          $ref: '#/components/responses/EnrichLatestRun'
         '400':
           description: Invalid job id or finding number.
         '401':
@@ -320,7 +322,11 @@ paths:
         '200':
           $ref: '#/components/responses/EnrichRun'
         '400':
-          description: Invalid JSON or parameters, no key in Vault, no code location, or a run already in progress.
+          description: >-
+            Invalid JSON or parameters, no key in Vault, Vault unreadable, no code location, a run already in progress,
+            or a secret finding. Secret findings (rule ids starting with `SECRET-`) are refused before a run starts with
+            "Enrich can't fix secret findings: it would send the secret to the model provider. Remove the secret and
+            rotate it, then run the Analyzer again."
         '401':
           description: Unauthorized.
   /api/scanners/{id}/enrich/{runId}:
@@ -338,9 +344,11 @@ paths:
         '200':
           $ref: '#/components/responses/EnrichRun'
         '400':
-          description: Invalid run id, or the run was not found.
+          description: Invalid run id.
         '401':
           description: Unauthorized.
+        '404':
+          description: 'Enrich run not found. The body is `{ "err": "Enrich run not found." }`.'
     delete:
       summary: Discard an Enrich run
       description: Remove a finished run. Cancel a running run first.
@@ -380,9 +388,11 @@ paths:
         '200':
           $ref: '#/components/responses/EnrichRun'
         '400':
-          description: Invalid run id, or the run was not found.
+          description: Invalid run id.
         '401':
           description: Unauthorized.
+        '404':
+          description: 'Enrich run not found. The body is `{ "err": "Enrich run not found." }`.'
 components:
   parameters:
     ConnectorId:
@@ -428,7 +438,31 @@ components:
             properties:
               run:
                 $ref: '#/components/schemas/ScannerEnrichRun'
+    EnrichLatestRun:
+      description: The latest run, or a null run when the finding has none.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              run:
+                nullable: true
+                allOf:
+                  - $ref: '#/components/schemas/ScannerEnrichRun'
   schemas:
+    ScannerEnrichStep:
+      type: object
+      properties:
+        key:
+          type: string
+          enum: [clone, enrich, recheck, diff]
+        status:
+          type: string
+          enum: [pending, running, done, failed, skipped]
+        detail:
+          type: string
+        durationMs:
+          type: integer
     ScannerEnrichRun:
       type: object
       properties:
@@ -445,39 +479,52 @@ components:
           type: string
         alertNumber:
           type: integer
+        findingKey:
+          type: string
+          description: Stable key of the finding. The re-check uses it to match the finding in the scan of the patched copy.
         ruleId:
           type: string
         path:
           type: string
+        line:
+          type: integer
+        endLine:
+          type: integer
+        target:
+          type: string
+          description: Repository URL the scan ran on.
+        baseRef:
+          type: string
+          description: Branch, tag, or commit the run was asked to download.
+        commitSha:
+          type: string
+          description: Commit the run downloaded.
         provider:
           type: string
+          enum: [anthropic, openai, google]
         model:
           type: string
         attempts:
           type: integer
         attempt:
           type: integer
+        recheck:
+          type: boolean
+          description: Whether the rule was re-run on the patched copy.
         steps:
           type: array
           items:
-            type: object
-            properties:
-              key:
-                type: string
-                enum: [clone, enrich, recheck, diff]
-              status:
-                type: string
-                enum: [pending, running, done, failed, skipped]
-              detail:
-                type: string
-              durationMs:
-                type: integer
+            $ref: '#/components/schemas/ScannerEnrichStep'
         explanation:
+          type: string
+        fixSummary:
           type: string
         diff:
           type: string
+          description: Unified diff of the fix, cut at 50,000 characters. Present when the run succeeded and it is the finding's latest run.
         partialDiff:
           type: string
+          description: Last diff of a run whose re-check still detected the rule. Kept on the finding's latest run only.
         additions:
           type: integer
         deletions:
@@ -490,6 +537,7 @@ components:
           type: array
           items:
             type: string
+          description: Last 200 CLI log lines, with keys redacted. Kept on the finding's latest run only.
         error:
           type: string
         startedAt:
@@ -498,6 +546,8 @@ components:
         finishedAt:
           type: string
           format: date-time
+        durationMs:
+          type: integer
     ScannerJob:
       type: object
       properties:

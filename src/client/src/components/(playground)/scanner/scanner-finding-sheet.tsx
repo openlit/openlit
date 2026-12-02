@@ -2,16 +2,21 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, Copy, Sparkles, X } from "lucide-react";
+import copy from "copy-to-clipboard";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ResizeablePanel } from "@/components/ui/resizeable-panel";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import getMessage from "@/constants/messages";
 import { formatBrowserDateTime } from "@/utils/date";
+import { isScannerSecretFinding } from "@/lib/platform/connectors/scanner/enrich-params";
 import type { ScannerFinding, ScannerJob } from "@/lib/platform/connectors/scanner/types";
 import ScannerEnrichDialog from "./scanner-enrich-dialog";
 import ScannerEnrichPanel from "./scanner-enrich-panel";
+import { severityTone } from "./severity-tone";
 import { useScannerEnrich } from "./use-scanner-enrich";
+
+export { severityTone };
 
 const COPIED_FEEDBACK_MS = 2000;
 
@@ -46,19 +51,6 @@ function ResizableFindingSheet({ children }: { children: ReactNode }) {
 			<div className="flex h-full min-h-0 flex-col overflow-hidden">{children}</div>
 		</ResizeablePanel>
 	);
-}
-
-function severityTone(severity: string): string {
-	if (severity === "critical") {
-		return "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300";
-	}
-	if (severity === "high") {
-		return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300";
-	}
-	if (severity === "medium") {
-		return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
-	}
-	return "bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300";
 }
 
 function MetaRow({ label, value }: { label: string; value?: string | number | null }) {
@@ -100,21 +92,30 @@ export default function ScannerFindingSheet({
 
 	useEffect(() => () => clearTimeout(copiedTimer.current), []);
 
-	const copyFix = async () => {
+	const copyFix = () => {
 		if (!finding?.fix) return;
-		try {
-			await navigator.clipboard.writeText(finding.fix);
-			setCopied(true);
-			toast.success(messages.SCANNER_ENRICH_FIX_COPIED);
-			clearTimeout(copiedTimer.current);
-			copiedTimer.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
-		} catch {
+		if (!copy(finding.fix)) {
 			toast.error(messages.SCANNER_ENRICH_COPY_FAILED);
+			return;
 		}
+		setCopied(true);
+		toast.success(messages.SCANNER_ENRICH_FIX_COPIED);
+		clearTimeout(copiedTimer.current);
+		copiedTimer.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
 	};
 
 	const canEnrich = Boolean(connectorId && job?.id && alertNumber);
 	const hasLocation = Boolean(finding?.path && finding?.line);
+	const isSecret = Boolean(finding && isScannerSecretFinding(finding));
+	const enrichBlockedReason = !hasLocation
+		? messages.SCANNER_ENRICH_NO_LOCATION
+		: isSecret
+			? messages.SCANNER_ENRICH_SECRET_UNSUPPORTED
+			: !enrich.loaded
+				? enrich.loadFailed
+					? messages.SCANNER_ENRICH_LOAD_FAILED
+					: messages.SCANNER_ENRICH_LOADING
+				: undefined;
 	const enriching = enrich.run?.status === "running";
 	const location = finding
 		? [finding.path, finding.line ? `${finding.line}${finding.endLine && finding.endLine !== finding.line ? `-${finding.endLine}` : ""}` : ""]
@@ -228,18 +229,18 @@ export default function ScannerFindingSheet({
 															variant="outline"
 															size="sm"
 															className="h-7 gap-1.5 text-xs"
-															onClick={() => void copyFix()}
+															onClick={copyFix}
 														>
 															{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-															{copied ? messages.SCANNER_ENRICH_COPIED : messages.SCANNER_ENRICH_COPY}
+															{copied ? messages.COPIED : messages.COPY}
 														</Button>
 													) : null}
 													{canEnrich ? (
-														<span title={hasLocation ? undefined : messages.SCANNER_ENRICH_NO_LOCATION}>
+														<span title={enrichBlockedReason}>
 															<Button
 																size="sm"
 																className="h-7 gap-1.5 text-xs"
-																disabled={!hasLocation || enriching || enrich.busy}
+																disabled={Boolean(enrichBlockedReason) || enriching || enrich.busy}
 																onClick={() => setEnrichOpen(true)}
 															>
 																<Sparkles className="h-3.5 w-3.5" />

@@ -20,9 +20,11 @@ export default function ScannerEnrichDiff({ diff, path }: { diff: string; path?:
 	const { lines, additions, deletions } = parseUnifiedDiff(diff);
 
 	return (
-		<div className="overflow-hidden rounded-md border border-stone-200 dark:border-stone-800">
+		<div className="overflow-hidden rounded-md">
 			<div className="flex items-center justify-between gap-2 border-b border-stone-200 bg-stone-50 px-3 py-1.5 dark:border-stone-800 dark:bg-stone-900">
-				<span className="truncate font-mono text-[11px] text-stone-700 dark:text-stone-300">{path}</span>
+				<span title={path} className="truncate font-mono text-[11px] text-stone-700 dark:text-stone-300">
+					{path}
+				</span>
 				<span className="shrink-0 font-mono text-[11px]">
 					<span className="text-emerald-700 dark:text-emerald-400">+{additions}</span>{" "}
 					<span className="text-rose-700 dark:text-rose-400">−{deletions}</span>
@@ -30,7 +32,7 @@ export default function ScannerEnrichDiff({ diff, path }: { diff: string; path?:
 			</div>
 			<pre className="max-h-96 overflow-auto bg-white py-1 font-mono text-[11px] leading-5 dark:bg-stone-950">
 				{lines.map((line, index) => (
-					<div key={index} className={`whitespace-pre px-3 ${lineTone(line)}`}>
+					<div key={index} className={`min-w-max whitespace-pre px-3 ${lineTone(line)}`}>
 						{line || " "}
 					</div>
 				))}

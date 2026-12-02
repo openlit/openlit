@@ -1616,7 +1616,7 @@ paths:
       description: |
         Return the LLM providers Trustabl Enrich supports and whether Vault holds a key
         for each (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`). Key values
-        are never returned.
+        are never returned. Returns 400 when OpenLIT cannot read Vault.
       security:
         - ApiKeyAuth: []
       parameters:
@@ -1641,7 +1641,7 @@ paths:
       tags:
         - Scanner
       summary: Get the latest Enrich run for a finding
-      description: Return the most recent Enrich run for one finding of a scan job, or `null`.
+      description: Return the most recent Enrich run for one finding of a scan job, or a null `run`.
       security:
         - ApiKeyAuth: []
       parameters:
@@ -1666,7 +1666,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScannerEnrichRunResponse'
+                $ref: '#/components/schemas/ScannerEnrichLatestRunResponse'
         '400':
           $ref: '#/components/responses/BadRequestError'
         '401':
@@ -1683,6 +1683,20 @@ paths:
 
         Returns immediately with a `running` run; poll
         `GET /api/scanners/{id}/enrich/{runId}`. One run at a time per connector.
+
+        The re-check uses the options of the scan that reported the finding, except
+        `detectors`, `verbose` and `noRulesUpdate`.
+
+        Secret findings (rule ids starting with `SECRET-`) are refused before a run is
+        reserved, with 400 and the message "Enrich can't fix secret findings: it would
+        send the secret to the model provider. Remove the secret and rotate it, then run
+        the Analyzer again." Other 400 causes: invalid JSON or parameters, no provider
+        key in Vault, Vault unreadable, a finding without a code location, a run already
+        in progress.
+
+        An `OPENLIT_GITHUB_API_URL` that is set but not valid does not fail this request.
+        The run starts, then fails at the clone step with `failure: "clone"` and the error
+        "OPENLIT_GITHUB_API_URL must be an https URL, or http on localhost."
       security:
         - ApiKeyAuth: []
       parameters:
@@ -1733,6 +1747,8 @@ paths:
           $ref: '#/components/responses/BadRequestError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/ScannerEnrichRunNotFound'
     delete:
       tags:
         - Scanner
@@ -1786,6 +1802,8 @@ paths:
           $ref: '#/components/responses/BadRequestError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/ScannerEnrichRunNotFound'
 
 components:
   parameters:
@@ -2504,6 +2522,9 @@ components:
           type: string
         alertNumber:
           type: integer
+        findingKey:
+          type: string
+          description: Stable key of the finding. The re-check uses it to match the finding in the scan of the patched copy.
         ruleId:
           type: string
         path:
@@ -2514,8 +2535,10 @@ components:
           type: integer
         target:
           type: string
+          description: Repository URL the scan ran on.
         baseRef:
           type: string
+          description: Branch, tag, or commit the run was asked to download.
         commitSha:
           type: string
           description: Commit the run downloaded.
@@ -2530,6 +2553,7 @@ components:
           type: integer
         recheck:
           type: boolean
+          description: Whether the rule was re-run on the patched copy.
         steps:
           type: array
           items:
@@ -2574,6 +2598,15 @@ components:
         run:
           $ref: '#/components/schemas/ScannerEnrichRun'
 
+    ScannerEnrichLatestRunResponse:
+      type: object
+      properties:
+        run:
+          nullable: true
+          description: The latest run, or null when the finding has none.
+          allOf:
+            - $ref: '#/components/schemas/ScannerEnrichRun'
+
     ScannerEnrichProvidersResponse:
       type: object
       properties:
@@ -2599,6 +2632,16 @@ components:
                   type: string
 
   responses:
+    ScannerEnrichRunNotFound:
+      description: The Enrich run does not exist.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              err:
+                type: string
+                example: Enrich run not found.
     UnauthorizedError:
       description: Authentication failed or credentials missing.
       content:

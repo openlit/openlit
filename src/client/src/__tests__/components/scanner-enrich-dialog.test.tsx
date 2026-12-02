@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ScannerEnrichDialog from "@/components/(playground)/scanner/scanner-enrich-dialog";
+import { severityTone } from "@/components/(playground)/scanner/severity-tone";
 import type { ScannerFinding, ScannerJob } from "@/lib/platform/connectors/scanner/types";
 import {
 	SCANNER_ENRICH,
 	SCANNER_ENRICH_ADD_KEY,
 	SCANNER_ENRICH_COMMAND_PREVIEW,
+	SCANNER_ENRICH_DIALOG_DESCRIPTION,
 	SCANNER_ENRICH_DIALOG_TITLE,
 	SCANNER_ENRICH_KEY_FROM_VAULT,
 	SCANNER_ENRICH_KEY_NOT_IN_VAULT,
@@ -60,14 +62,14 @@ const providers = [
 
 const fetchMock = jest.fn();
 
-function renderDialog(overrides: Partial<{ job: ScannerJob; alertNumber: number }> = {}) {
+function renderDialog(overrides: Partial<{ job: ScannerJob; alertNumber: number; finding: ScannerFinding }> = {}) {
 	const onEnrich = jest.fn();
 	const onClose = jest.fn();
 	render(
 		<ScannerEnrichDialog
 			open
 			connectorId="scanner:1"
-			finding={bash}
+			finding={overrides.finding ?? bash}
 			alertNumber={overrides.alertNumber ?? 4}
 			job={overrides.job ?? job}
 			onClose={onClose}
@@ -117,6 +119,13 @@ describe("ScannerEnrichDialog", () => {
 		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
 	});
 
+	it("shows owner/repo for tree targets", async () => {
+		renderDialog({ job: { ...job, target: "https://github.com/o/r/tree/main" } });
+		expect(screen.getByText(SCANNER_ENRICH_DIALOG_DESCRIPTION("o/r"))).toBeInTheDocument();
+		expect(screen.queryByText(/tree\/main/)).not.toBeInTheDocument();
+		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
+	});
+
 	it("says when the finding is the only one of its rule", async () => {
 		renderDialog({ job: { ...job, findings: [job.findings![0], bash] }, alertNumber: 2 });
 		expect(screen.getByText(SCANNER_ENRICH_SCOPE_ONLY("CSDK-101"))).toBeInTheDocument();
@@ -159,5 +168,13 @@ describe("ScannerEnrichDialog", () => {
 		renderDialog();
 		expect(await screen.findByText(SCANNER_ENRICH_PROVIDERS_FAILED)).toBeInTheDocument();
 		await waitFor(() => expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeDisabled());
+	});
+
+	it("colours the severity badge by severity", async () => {
+		renderDialog({ finding: { ...bash, severity: "critical" } });
+		const badge = screen.getByText("critical");
+		expect(badge).toHaveClass(...severityTone("critical").split(" "));
+		expect(badge).not.toHaveClass("bg-orange-100");
+		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
 	});
 });

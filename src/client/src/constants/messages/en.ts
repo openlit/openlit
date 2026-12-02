@@ -2910,6 +2910,8 @@ export const SCANNER_ENRICH_FINDING_INVALID = "Finding number is invalid.";
 export const SCANNER_ENRICH_FINDING_NOT_FOUND = "Finding not found in this scan.";
 export const SCANNER_ENRICH_NO_LOCATION =
 	"Enrich needs a finding with a file and line. This finding has no code location.";
+export const SCANNER_ENRICH_SECRET_UNSUPPORTED =
+	"Enrich can't fix secret findings: it would send the secret to the model provider. Remove the secret and rotate it, then run the Analyzer again.";
 export const SCANNER_ENRICH_PROVIDER_INVALID = "LLM provider must be anthropic, openai, or google.";
 export const SCANNER_ENRICH_MODEL_INVALID =
 	"Model must use letters, numbers, dots, colons, slashes, hyphens, or underscores.";
@@ -2918,6 +2920,11 @@ export const SCANNER_ENRICH_KEY_MISSING = (envKey: string) =>
 	`No ${envKey} in Vault. Add the key in Vault, then run Enrich again.`;
 export const SCANNER_ENRICH_CLONE_FAILED = (status: number) =>
 	`GitHub returned HTTP ${status} while downloading the repository.`;
+export const SCANNER_ENRICH_CLONE_UNAVAILABLE = "Could not download the repository.";
+export const SCANNER_ENRICH_VAULT_UNAVAILABLE =
+	"OpenLIT could not read Vault. Check the database connection, then try again.";
+export const SCANNER_ENRICH_GITHUB_API_URL_INVALID =
+	"OPENLIT_GITHUB_API_URL must be an https URL, or http on localhost.";
 export const SCANNER_ENRICH_REPO_TOO_LARGE =
 	"The repository archive is larger than 200 MB, so Enrich cannot download it.";
 export const SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED =
@@ -2930,7 +2937,7 @@ export const SCANNER_ENRICH_NOT_APPLIED =
 	"Trustabl LLM did not produce a change that could be applied to the flagged lines.";
 export const SCANNER_ENRICH_APPLIED_BY_OPENLIT = (location: string) =>
 	`Trustabl CLI declined --apply for ${location}; OpenLIT applied the model's change to the review copy and re-checked it.`;
-export const SCANNER_ENRICH_STILL_DETECTED =(ruleId: string, attempts: number) =>
+export const SCANNER_ENRICH_STILL_DETECTED = (ruleId: string, attempts: number) =>
 	`${ruleId} is still detected after ${attempts === 1 ? "1 attempt" : `${attempts} attempts`}.`;
 export const SCANNER_ENRICH_PROVIDER_FAILED = "The LLM provider rejected the request.";
 export const SCANNER_ENRICH_INTERRUPTED =
@@ -2939,17 +2946,19 @@ export const SCANNER_ENRICH_CANCELLED = "Enrich was cancelled. Nothing was pushe
 export const SCANNER_ENRICH_TIMED_OUT = "Enrich took longer than 10 minutes and was stopped.";
 export const SCANNER_ENRICH_MODEL_DEFAULT = "Trustabl default";
 export const SCANNER_ENRICH_STEP_NOTHING_PUSHED = "nothing is pushed";
+export const SCANNER_ENRICH_LOG_FINDINGS = (count: number) =>
+	`${count} ${count === 1 ? "finding" : "findings"}`;
+export const SCANNER_ENRICH_DETECTORS_ALL = "all";
 export const SCANNER_ENRICH_STEP_RECHECK_DETAIL = (detectors: string) =>
 	`trustabl scan --detectors ${detectors} on the patched tree`;
 export const SCANNER_ENRICH_STEP_RESOLVED = "resolved";
 export const SCANNER_ENRICH_STEP_STILL_DETECTED = (location: string) => `still detected at ${location}`;
 export const SCANNER_ENRICH = "Enrich";
 export const SCANNER_ENRICH_IN_PROGRESS = "Enriching…";
-export const SCANNER_ENRICH_COPY = "Copy";
-export const SCANNER_ENRICH_COPIED = "Copied";
 export const SCANNER_ENRICH_FIX_COPIED = "Suggested fix copied to clipboard";
 export const SCANNER_ENRICH_DIFF_COPIED = "Diff copied to clipboard";
 export const SCANNER_ENRICH_COPY_FAILED = "Could not copy to the clipboard.";
+export const SCANNER_ENRICH_LOADING = "Checking for an Enrich run already in progress…";
 export const SCANNER_ENRICH_LOAD_FAILED = "Failed to load the Enrich run.";
 export const SCANNER_ENRICH_DIALOG_TITLE = "Enrich with Trustabl LLM";
 export const SCANNER_ENRICH_DIALOG_DESCRIPTION = (repo: string) =>
@@ -2965,7 +2974,6 @@ export const SCANNER_ENRICH_ADD_KEY = "Add key in Vault";
 export const SCANNER_ENRICH_PROVIDERS_LOADING = "Checking Vault for provider keys…";
 export const SCANNER_ENRICH_PROVIDERS_FAILED = "Could not check Vault for provider keys.";
 export const SCANNER_ENRICH_SECTION_RUN = "Run";
-export const SCANNER_ENRICH_SCOPE = "Scope";
 export const SCANNER_ENRICH_SCOPE_VALUE = (alertNumber: number) => `Finding #${alertNumber} only`;
 export const SCANNER_ENRICH_SCOPE_OTHERS = (ruleId: string, alertNumbers: string) =>
 	`Other ${ruleId} findings in this scan (${alertNumbers}) are left unchanged.`;
@@ -2994,7 +3002,11 @@ export const SCANNER_ENRICH_STEP_CLONE = "Clone repository";
 export const SCANNER_ENRICH_STEP_ENRICH = (alertNumber: number) => `Enrich finding #${alertNumber}`;
 export const SCANNER_ENRICH_STEP_RECHECK = (ruleId: string) => `Re-check ${ruleId}`;
 export const SCANNER_ENRICH_STEP_DIFF = "Diff ready for review";
-export const SCANNER_ENRICH_STEP_SKIPPED = "skipped";
+export const SCANNER_ENRICH_STEP_STATUS_DONE = "Done";
+export const SCANNER_ENRICH_STEP_STATUS_RUNNING = "Running";
+export const SCANNER_ENRICH_STEP_STATUS_FAILED = "Failed";
+export const SCANNER_ENRICH_STEP_STATUS_PENDING = "Pending";
+export const SCANNER_ENRICH_STEP_STATUS_SKIPPED = "Skipped";
 export const SCANNER_ENRICH_LOG_EMPTY = "No output yet.";
 export const SCANNER_ENRICH_REVIEW_TITLE = "Enrich ready for review";
 export const SCANNER_ENRICH_REVIEW_META = (model: string, duration: string) =>
@@ -3004,7 +3016,6 @@ export const SCANNER_ENRICH_RESOLVED_BADGE = (ruleId: string, newFindings: numbe
 export const SCANNER_ENRICH_NOT_RECHECKED = "Not re-checked";
 export const SCANNER_ENRICH_EXPLANATION = "Explanation:";
 export const SCANNER_ENRICH_DISCARD = "Discard";
-export const SCANNER_ENRICH_RETRY = "Retry";
 export const SCANNER_ENRICH_COPY_DIFF = "Copy diff";
 export const SCANNER_ENRICH_VIEW_LOG = "View log";
 export const SCANNER_ENRICH_HIDE_LOG = "Hide log";

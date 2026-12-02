@@ -10,7 +10,7 @@ jest.mock("@/lib/platform/connectors/scanner/enrich-workspace", () => ({
 	createEnrichWorkspace: jest.fn(),
 }));
 
-import { createEnrichWorkspace } from "@/lib/platform/connectors/scanner/enrich-workspace";
+import { createEnrichWorkspace, ScannerWorkspaceError } from "@/lib/platform/connectors/scanner/enrich-workspace";
 import {
 	buildTrustablEnrichEnv,
 	runTrustablEnrich,
@@ -27,9 +27,12 @@ import type {
 } from "@/lib/platform/connectors/scanner/types";
 import {
 	SCANNER_ENRICH_APPLIED_BY_OPENLIT,
+	SCANNER_ENRICH_CLONE_UNAVAILABLE,
+	SCANNER_ENRICH_FAILED,
 	SCANNER_ENRICH_NOT_DETECTED,
 	SCANNER_ENRICH_PATH_OUTSIDE,
 	SCANNER_ENRICH_STILL_DETECTED,
+	SCANNER_REPO_NOT_FOUND,
 	SCANNER_ENRICH_TIMED_OUT,
 } from "@/constants/messages/en";
 
@@ -228,6 +231,22 @@ describe("runTrustablEnrich", () => {
 		expect(existsSync(root)).toBe(false);
 	});
 
+	it("logs a singular count for one finding", async () => {
+		setScannerProcessRunnerForTests({
+			run: (input) =>
+				input.argv[0] === "scan"
+					? Promise.resolve({
+							exitCode: 1,
+							stdout: JSON.stringify({ ...SCAN, findings: [SCAN.findings[1]] }),
+							stderr: "",
+						})
+					: fakeTrustabl(input),
+		});
+		const result = await run(request());
+		expect(result.log).toContain("1 finding");
+		expect(result.log).not.toContain("1 findings");
+	});
+
 	it("runs scan and enrich in the working copy with relative paths", async () => {
 		await run(request());
 		expect(calls.map((call) => call.argv.slice(0, 2))).toEqual([
@@ -237,6 +256,35 @@ describe("runTrustablEnrich", () => {
 		]);
 		expect(calls[0].argv).toEqual(expect.arrayContaining(["--format", "json", "--detectors", "claude_sdk"]));
 		expect(calls.every((call) => call.cwd === root && call.bin === "/opt/trustabl")).toBe(true);
+	});
+
+	it("re-checks with the scan's own options", async () => {
+		const flag = (name: string) => ({ flag: name, key: name, kind: "string" as const, group: "scan" as const, help: "" });
+		const schema = { flags: ["detectors", "vuln-scan", "license-scan", "max-files", "rules-ref"].map(flag) };
+		await runTrustablEnrich(
+			request({
+				scanParams: { vulnScan: true, licenseScan: true, extras: { maxFiles: "50" }, rulesRef: "v1" },
+			}),
+			{ bin: "/opt/trustabl", schema }
+		);
+		const scan = calls.find((call) => call.argv[0] === "scan")!.argv;
+		expect(scan).toEqual(
+			expect.arrayContaining(["--vuln-scan", "--license-scan", "--max-files", "50", "--rules-ref", "v1", "--detectors", "claude_sdk"])
+		);
+		expect(scan.indexOf("50")).toBe(scan.indexOf("--max-files") + 1);
+		expect(scan.indexOf("v1")).toBe(scan.indexOf("--rules-ref") + 1);
+	});
+
+	it("never passes --no-rules-update to the re-check, which runs with an empty HOME", async () => {
+		const flag = (name: string) => ({ flag: name, key: name, kind: "string" as const, group: "scan" as const, help: "" });
+		const schema = { flags: ["detectors", "no-rules-update", "vuln-scan"].map(flag) };
+		await runTrustablEnrich(
+			request({ scanParams: { vulnScan: true, noRulesUpdate: true } as ScannerEnrichRequest["scanParams"] }),
+			{ bin: "/opt/trustabl", schema }
+		);
+		const scan = calls.find((call) => call.argv[0] === "scan")!.argv;
+		expect(scan).toContain("--vuln-scan");
+		expect(scan).not.toContain("--no-rules-update");
 	});
 
 	it("passes exactly one provider key and an isolated HOME", async () => {
@@ -429,11 +477,55 @@ describe("runTrustablEnrich", () => {
 		});
 	});
 
-	it("reports a clone failure on the clone step", async () => {
-		(createEnrichWorkspace as jest.Mock).mockRejectedValueOnce(new Error("GitHub returned HTTP 502"));
+	it("keeps the workspace's own message for a clone failure on the clone step", async () => {
+		(createEnrichWorkspace as jest.Mock).mockRejectedValueOnce(new ScannerWorkspaceError(SCANNER_REPO_NOT_FOUND));
 		const result = await run(request());
-		expect(result).toMatchObject({ status: "failed", failure: "clone", error: "GitHub returned HTTP 502" });
+		expect(result).toMatchObject({ status: "failed", failure: "clone", error: SCANNER_REPO_NOT_FOUND });
 		expect(result.steps?.[0].status).toBe("failed");
+	});
+
+	it("stores a fixed message for unexpected errors and logs the detail", async () => {
+		(createEnrichWorkspace as jest.Mock).mockRejectedValueOnce(
+			new Error("tar: /var/folders/abc/openlit-enrich-x/repo: Cannot open")
+		);
+		const result = await run(request());
+		expect(result).toMatchObject({ status: "failed", failure: "clone", error: SCANNER_ENRICH_CLONE_UNAVAILABLE });
+		expect(result.error).not.toContain("/var/folders");
+		expect(result.log).toHaveLength(1);
+		expect(result.log?.[0]).toContain("Cannot open");
+	});
+
+	it("redacts the GitHub token by value from the logged detail", async () => {
+		(createEnrichWorkspace as jest.Mock).mockRejectedValueOnce(
+			new Error("fetch failed: Authorization Bearer gh-token-value-123 rejected")
+		);
+		const result = await run(request({ githubToken: "gh-token-value-123" }));
+		expect(result.log).toEqual(["fetch failed: Authorization Bearer [redacted] rejected"]);
+		expect(JSON.stringify(result)).not.toContain("gh-token-value-123");
+	});
+
+	it("does not redact by value when the token is shorter than 8 characters", async () => {
+		(createEnrichWorkspace as jest.Mock).mockRejectedValueOnce(
+			new Error("database unreachable, key sk-ant-api03-secretsecretsecret1234")
+		);
+		const result = await run(request({ githubToken: "ab", providerKey: "ab" }));
+		expect(result.log?.[0]).toContain("database unreachable");
+		expect(result.log?.[0]).not.toContain("[redacted]base");
+		expect(JSON.stringify(result)).not.toContain("sk-ant-api03-secretsecretsecret1234");
+	});
+
+	it("stores the generic failure message for unexpected errors after the clone step", async () => {
+		modes = ["fix"];
+		setScannerProcessRunnerForTests({
+			run: (input) => {
+				if (input.argv[0] === "enrich") throw new Error("spawn /opt/trustabl ENOENT sk-ant-test-key");
+				return fakeTrustabl(input);
+			},
+		});
+		const result = await run(request());
+		expect(result).toMatchObject({ status: "failed", failure: "error", error: SCANNER_ENRICH_FAILED });
+		expect(JSON.stringify(result)).not.toContain("sk-ant-test-key");
+		expect(result.log?.some((line) => line.includes("ENOENT"))).toBe(true);
 	});
 
 	it("reports progress step by step", async () => {

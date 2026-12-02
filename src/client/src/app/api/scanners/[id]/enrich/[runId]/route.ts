@@ -6,8 +6,12 @@ import {
 	discardScannerEnrich,
 	getScannerEnrichRun,
 } from "@/lib/platform/connectors/scanner/enrich-crud";
-import { isScannerEnrichRunId } from "@/lib/platform/connectors/scanner/enrich-params";
-import { SCANNER_ENRICH_FAILED, SCANNER_ENRICH_RUN_ID_INVALID } from "@/constants/messages/en";
+import { isScannerEnrichRunId, isScannerEnrichRunNotFound } from "@/lib/platform/connectors/scanner/enrich-params";
+import {
+	SCANNER_ENRICH_FAILED,
+	SCANNER_ENRICH_RUN_ID_INVALID,
+	SCANNER_ENRICH_RUN_NOT_FOUND,
+} from "@/constants/messages/en";
 
 type RouteContext = { params: { id: string; runId: string } };
 
@@ -18,6 +22,7 @@ async function GETHandler(_request: Request, { params }: RouteContext) {
 		return Response.json({ err: SCANNER_ENRICH_RUN_ID_INVALID }, { status: 400 });
 	}
 	const [err, run] = await asaw(getScannerEnrichRun(params.id, params.runId));
+	if (isScannerEnrichRunNotFound(err)) return Response.json({ err: SCANNER_ENRICH_RUN_NOT_FOUND }, { status: 404 });
 	if (err) return errorResponse(err, SCANNER_ENRICH_FAILED);
 	return Response.json({ run });
 }

@@ -1,5 +1,6 @@
 import {
 	isScannerEnrichRunId,
+	isScannerSecretFinding,
 	parseScannerEnrichInput,
 } from "@/lib/platform/connectors/scanner/enrich-params";
 import {
@@ -73,5 +74,14 @@ describe("isScannerEnrichRunId", () => {
 		expect(isScannerEnrichRunId("enrich:4f0e-a1")).toBe(true);
 		expect(isScannerEnrichRunId("job:4f0e")).toBe(false);
 		expect(isScannerEnrichRunId("enrich:../x")).toBe(false);
+	});
+});
+
+describe("isScannerSecretFinding", () => {
+	it("treats SECRET- rules as secret findings", () => {
+		expect(isScannerSecretFinding({ ruleId: "SECRET-ENV-001" })).toBe(true);
+		expect(isScannerSecretFinding({ ruleId: "secret-x" })).toBe(true);
+		expect(isScannerSecretFinding({ ruleId: "CSDK-101" })).toBe(false);
+		expect(isScannerSecretFinding({ ruleId: "" })).toBe(false);
 	});
 });

@@ -7,7 +7,7 @@ import {
 	scannerEnrichModels,
 	SCANNER_ENRICH_PROVIDERS,
 } from "@/lib/platform/connectors/scanner/enrich-providers";
-import { SCANNER_ENRICH_KEY_MISSING } from "@/constants/messages/en";
+import { SCANNER_ENRICH_KEY_MISSING, SCANNER_ENRICH_VAULT_UNAVAILABLE } from "@/constants/messages/en";
 
 const mockGetSecrets = getSecrets as jest.Mock;
 
@@ -43,8 +43,7 @@ describe("enrich providers", () => {
 	});
 
 	it("treats an unreachable Vault as no key", async () => {
-		mockGetSecrets.mockRejectedValueOnce(new Error("clickhouse down"));
-		mockGetSecrets.mockResolvedValue({ err: "query failed" });
+		mockGetSecrets.mockRejectedValue(new Error("clickhouse down"));
 		const providers = await listScannerEnrichProviders();
 		expect(providers.every((provider) => provider.hasKey === false)).toBe(true);
 	});
@@ -60,5 +59,13 @@ describe("enrich providers", () => {
 		await expect(resolveScannerEnrichProviderKey("google")).rejects.toThrow(
 			SCANNER_ENRICH_KEY_MISSING("GOOGLE_API_KEY")
 		);
+	});
+
+	it("reports a Vault failure instead of a missing key", async () => {
+		mockGetSecrets.mockResolvedValue({ err: "db down" });
+		await expect(resolveScannerEnrichProviderKey("anthropic")).rejects.toThrow(
+			SCANNER_ENRICH_VAULT_UNAVAILABLE
+		);
+		await expect(listScannerEnrichProviders()).rejects.toThrow(SCANNER_ENRICH_VAULT_UNAVAILABLE);
 	});
 });

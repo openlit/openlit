@@ -2,20 +2,27 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import ScannerFindingSheet from "@/components/(playground)/scanner/scanner-finding-sheet";
 import type { ScannerEnrichRun, ScannerFinding, ScannerJob } from "@/lib/platform/connectors/scanner/types";
 import {
+	COPIED,
+	COPY,
 	SCANNER_ENRICH,
-	SCANNER_ENRICH_COPIED,
-	SCANNER_ENRICH_COPY,
 	SCANNER_ENRICH_DIALOG_TITLE,
 	SCANNER_ENRICH_DISCARD,
 	SCANNER_ENRICH_FIX_COPIED,
 	SCANNER_ENRICH_IN_PROGRESS,
 	SCANNER_ENRICH_KEY_FROM_VAULT,
+	SCANNER_ENRICH_LOAD_FAILED,
+	SCANNER_ENRICH_COPY_FAILED,
+	SCANNER_ENRICH_LOADING,
 	SCANNER_ENRICH_NO_LOCATION,
 	SCANNER_ENRICH_REVIEW_TITLE,
 	SCANNER_ENRICH_RUN_NOT_FOUND,
 	SCANNER_ENRICH_RUNNING,
 	SCANNER_ENRICH_RUNNING_TITLE,
+	SCANNER_ENRICH_SECRET_UNSUPPORTED,
 } from "@/constants/messages/en";
+
+const mockCopy = jest.fn();
+jest.mock("copy-to-clipboard", () => ({ __esModule: true, default: (...a: unknown[]) => mockCopy(...a) }));
 
 const mockToast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({
@@ -84,6 +91,7 @@ function run(overrides: Partial<ScannerEnrichRun> = {}): ScannerEnrichRun {
 	};
 }
 
+class NotFound extends Error {}
 type Handler = (url: string, init: RequestInit) => unknown;
 let routes: Record<string, Handler>;
 const NETWORK_DOWN = Symbol("network down");
@@ -93,6 +101,7 @@ const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
 	if (!handler) return { ok: false, status: 404, json: async () => "not found" };
 	const body = handler(url, init);
 	if (body === NETWORK_DOWN) throw new TypeError("Failed to fetch");
+	if (body instanceof NotFound) return { ok: false, status: 404, json: async () => ({ err: body.message }) };
 	if (body instanceof Error) return { ok: false, status: 400, json: async () => body.message };
 	return { ok: true, status: 200, json: async () => body };
 });
@@ -128,6 +137,11 @@ function renderSheet(props: Partial<{ finding: ScannerFinding; connectorId?: str
 	);
 }
 
+/** Enrich stays disabled until the latest run for the finding has loaded. */
+async function enrichReady() {
+	await waitFor(() => expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeEnabled());
+}
+
 beforeEach(() => {
 	jest.clearAllMocks();
 	routes = {
@@ -135,7 +149,8 @@ beforeEach(() => {
 		[`GET ${BASE}/providers`]: () => ({ providers }),
 	};
 	global.fetch = fetchMock as unknown as typeof fetch;
-	Object.assign(navigator, { clipboard: { writeText: jest.fn(async () => undefined) } });
+	mockCopy.mockReturnValue(true);
+	Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
 });
 
 afterEach(() => {
@@ -145,17 +160,91 @@ afterEach(() => {
 describe("ScannerFindingSheet suggested fix actions", () => {
 	it("copies the suggested fix and confirms it", async () => {
 		renderSheet();
-		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH_COPY }));
-		expect(navigator.clipboard.writeText).toHaveBeenCalledWith(FIX);
-		expect(await screen.findByRole("button", { name: SCANNER_ENRICH_COPIED })).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: COPY }));
+		expect(mockCopy).toHaveBeenCalledWith(FIX);
+		expect(await screen.findByRole("button", { name: COPIED })).toBeInTheDocument();
 		expect(mockToast.success).toHaveBeenCalledWith(SCANNER_ENRICH_FIX_COPIED);
+	});
+
+	it("copies the fix without the async clipboard API", async () => {
+		renderSheet();
+		expect(navigator.clipboard).toBeUndefined();
+		fireEvent.click(screen.getByRole("button", { name: COPY }));
+		expect(mockCopy).toHaveBeenCalledWith(FIX);
+		expect(mockToast.success).toHaveBeenCalledWith(SCANNER_ENRICH_FIX_COPIED);
+		expect(mockToast.error).not.toHaveBeenCalled();
+		await act(async () => undefined);
+	});
+
+	it("reports a failed copy and keeps the Copy label", async () => {
+		mockCopy.mockReturnValue(false);
+		renderSheet();
+		fireEvent.click(screen.getByRole("button", { name: COPY }));
+		expect(mockToast.error).toHaveBeenCalledWith(SCANNER_ENRICH_COPY_FAILED);
+		expect(mockToast.success).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: COPY })).toBeInTheDocument();
+		await act(async () => undefined);
 	});
 
 	it("disables Enrich with a reason when the finding has no code location", async () => {
 		renderSheet({ finding: { ...finding, path: undefined, line: undefined } });
+		await act(async () => undefined);
 		const button = screen.getByRole("button", { name: SCANNER_ENRICH });
 		expect(button).toBeDisabled();
 		expect(button.closest("[title]")).toHaveAttribute("title", SCANNER_ENRICH_NO_LOCATION);
+	});
+
+	it("disables Enrich for secret findings", async () => {
+		renderSheet({ finding: { ...finding, ruleId: "SECRET-ENV-001" } });
+		await act(async () => undefined);
+		const button = screen.getByRole("button", { name: SCANNER_ENRICH });
+		expect(button).toBeDisabled();
+		expect(button.closest("[title]")).toHaveAttribute("title", SCANNER_ENRICH_SECRET_UNSUPPORTED);
+	});
+
+	it("shows the no-location reason on a secret finding without a location", async () => {
+		renderSheet({ finding: { ...finding, ruleId: "SECRET-ENV-001", path: undefined, line: undefined } });
+		await act(async () => undefined);
+		const button = screen.getByRole("button", { name: SCANNER_ENRICH });
+		expect(button).toBeDisabled();
+		expect(button.closest("[title]")).toHaveAttribute("title", SCANNER_ENRICH_NO_LOCATION);
+	});
+
+	it("keeps Enrich disabled until the latest run has loaded", async () => {
+		jest.useFakeTimers();
+		let loads = 0;
+		routes[`GET ${BASE}`] = () => {
+			loads += 1;
+			return loads === 1 ? NETWORK_DOWN : { run: run({ status: "succeeded", diff: "--- a\n+++ b\n", steps: [] }) };
+		};
+		renderSheet();
+		const button = screen.getByRole("button", { name: SCANNER_ENRICH });
+		expect(button).toBeDisabled();
+		expect(button.closest("[title]")).toHaveAttribute("title", SCANNER_ENRICH_LOADING);
+		await act(async () => undefined);
+		await act(async () => {
+			jest.advanceTimersByTime(1000);
+		});
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeDisabled();
+		await act(async () => {
+			jest.advanceTimersByTime(1000);
+		});
+		expect(await screen.findByText(SCANNER_ENRICH_REVIEW_TITLE)).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeEnabled();
+	});
+
+	it("says the run could not be loaded after repeated failures, and keeps Enrich disabled", async () => {
+		jest.useFakeTimers();
+		routes[`GET ${BASE}`] = () => NETWORK_DOWN;
+		renderSheet();
+		for (let i = 0; i < 8; i += 1) {
+			await act(async () => {
+				jest.advanceTimersByTime(1000);
+			});
+		}
+		const button = screen.getByRole("button", { name: SCANNER_ENRICH });
+		expect(button).toBeDisabled();
+		expect(button.closest("[title]")).toHaveAttribute("title", SCANNER_ENRICH_LOAD_FAILED);
 	});
 
 	it("hides Enrich without a connector", () => {
@@ -182,7 +271,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 		};
 		routes[`GET ${BASE}/enrich%3Aabc`] = () => ({ run: run() });
 		renderSheet();
-		await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+		await enrichReady();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
 		expect(await screen.findByText(SCANNER_ENRICH_DIALOG_TITLE)).toBeInTheDocument();
 		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
@@ -197,7 +286,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 	it("shows the server error when a run cannot start", async () => {
 		routes[`POST ${BASE}`] = () => new Error(SCANNER_ENRICH_RUNNING);
 		renderSheet();
-		await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+		await enrichReady();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
 		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
 		fireEvent.click(screen.getAllByRole("button", { name: SCANNER_ENRICH }).at(-1)!);
@@ -240,7 +329,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 		expect(screen.getByRole("button", { name: SCANNER_ENRICH_IN_PROGRESS })).toBeDisabled();
 		expect(mockToast.error).not.toHaveBeenCalled();
 		await act(async () => {
-			jest.advanceTimersByTime(1000);
+			jest.advanceTimersByTime(2000);
 		});
 		expect(await screen.findByText(SCANNER_ENRICH_REVIEW_TITLE)).toBeInTheDocument();
 		expect(polls).toBe(2);
@@ -249,7 +338,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 	it("clears the panel when the server no longer has the run", async () => {
 		jest.useFakeTimers();
 		routes[`GET ${BASE}`] = () => ({ run: run() });
-		routes[`GET ${BASE}/enrich%3Aabc`] = () => new Error(SCANNER_ENRICH_RUN_NOT_FOUND);
+		routes[`GET ${BASE}/enrich%3Aabc`] = () => new NotFound(SCANNER_ENRICH_RUN_NOT_FOUND);
 		renderSheet();
 		expect(await screen.findByRole("button", { name: SCANNER_ENRICH_IN_PROGRESS })).toBeDisabled();
 		await act(async () => {
@@ -276,7 +365,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 		let respond!: (body: unknown) => void;
 		routes[`POST ${BASE}`] = () => new Promise((resolve) => (respond = resolve));
 		const view = render(sheet());
-		await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+		await enrichReady();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
 		await screen.findByText(SCANNER_ENRICH_KEY_FROM_VAULT("ANTHROPIC_API_KEY"));
 		fireEvent.click(screen.getAllByRole("button", { name: SCANNER_ENRICH }).at(-1)!);
@@ -289,6 +378,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 
 	it("closes the Enrich dialog when another finding is selected", async () => {
 		const view = render(sheet());
+		await enrichReady();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
 		expect(await screen.findByText(SCANNER_ENRICH_DIALOG_TITLE)).toBeInTheDocument();
 		view.rerender(sheet({ finding: other, alertNumber: 3 }));
@@ -297,6 +387,7 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 
 	it("does not reopen the Enrich dialog with the sheet", async () => {
 		const view = render(sheet());
+		await enrichReady();
 		fireEvent.click(screen.getByRole("button", { name: SCANNER_ENRICH }));
 		expect(await screen.findByText(SCANNER_ENRICH_DIALOG_TITLE)).toBeInTheDocument();
 		view.rerender(sheet({ open: false }));

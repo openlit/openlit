@@ -19,13 +19,14 @@ import {
 	SCANNER_ENRICH_NO_LOCATION,
 	SCANNER_ENRICH_RUN_NOT_FOUND,
 	SCANNER_ENRICH_RUNNING,
+	SCANNER_ENRICH_SECRET_UNSUPPORTED,
 	SCANNER_ENRICH_TIMED_OUT,
 	SCANNER_JOB_NOT_FOUND,
 	SCANNER_RUNTIME_NOT_INSTALLED,
 } from "@/constants/messages/en";
 import { resolveSourceSecret } from "../datasource/http/secret";
 import { getScannerConnector, getScannerRuntime } from "./crud";
-import { ENRICH_RUN_TIMEOUT_MS } from "./enrich-params";
+import { ENRICH_RUN_TIMEOUT_MS, isScannerSecretFinding } from "./enrich-params";
 import { listScannerEnrichProviders, resolveScannerEnrichProviderKey } from "./enrich-providers";
 import { scannerFindingKey } from "./enrich-result";
 import {
@@ -88,6 +89,7 @@ export async function startScannerEnrich(
 	const finding = job.findings?.[input.alertNumber - 1];
 	if (!finding) throw new Error(SCANNER_ENRICH_FINDING_NOT_FOUND);
 	if (!finding.path || !finding.line) throw new Error(SCANNER_ENRICH_NO_LOCATION);
+	if (isScannerSecretFinding(finding)) throw new Error(SCANNER_ENRICH_SECRET_UNSUPPORTED);
 	if (
 		startingConnectors.has(row.id) ||
 		enrichRunsFromMetadata(row.metadata || "{}").some((run) => activeRuns.has(run.id))
@@ -119,6 +121,9 @@ async function launchScannerEnrich(
 	});
 	const githubToken = secret.credentials.githubToken || secret.credentials.token || undefined;
 
+	// The re-check runs with the scan's own options, except verbose output (it would mix into the JSON it
+	// parses) and --no-rules-update (the re-check runs with an empty HOME, so there are no cached rules).
+	const { detectors: _detectors, verbose: _verbose, noRulesUpdate: _noRulesUpdate, ...scanParams } = job.params || {};
 	// Without an explicit ref, Enrich works on the ref the scan recorded.
 	const baseRef = input.baseRef || job.ref;
 	let run: ScannerEnrichRun = {
@@ -192,12 +197,7 @@ async function launchScannerEnrich(
 				},
 				providerKey,
 				githubToken,
-				rules: {
-					rulesRepo: job.params?.rulesRepo,
-					rulesRef: job.params?.rulesRef,
-					rulesSource: job.params?.rulesSource,
-					requireSigned: job.params?.requireSigned,
-				},
+				scanParams,
 				signal: controller.signal,
 				onProgress: async (patch) => {
 					run = { ...run, ...patch, status: "running" };

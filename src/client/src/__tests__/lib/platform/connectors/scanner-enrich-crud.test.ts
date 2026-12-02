@@ -92,6 +92,7 @@ import {
 	SCANNER_ENRICH_NO_LOCATION,
 	SCANNER_ENRICH_RUN_NOT_FOUND,
 	SCANNER_ENRICH_RUNNING,
+	SCANNER_ENRICH_SECRET_UNSUPPORTED,
 	SCANNER_JOB_NOT_FOUND,
 	SCANNER_RUNTIME_NOT_INSTALLED,
 } from "@/constants/messages/en";
@@ -174,12 +175,42 @@ describe("startScannerEnrich", () => {
 			githubToken: "ghp_connector_token",
 			target: job.target,
 			alertNumber: 2,
-			rules: { rulesSource: "production", requireSigned: true },
+			scanParams: { rulesSource: "production", requireSigned: true },
 		});
 		expect(request.finding.ruleId).toBe("CSDK-101");
 		const metadata = mockRows.get(ID)!.metadata;
 		expect(metadata).not.toContain("sk-ant-vault-key");
 		expect(metadata).not.toContain("ghp_connector_token");
+	});
+
+	it("passes every scan option except detectors, verbose and noRulesUpdate to the adapter", async () => {
+		const params = { secretScan: true, detectors: "tools", verbose: true, rulesRepo: "o/r" };
+		mockRows.get(ID)!.metadata = JSON.stringify({ category: "scanner", jobs: [{ ...job, params }] });
+		await startScannerEnrich(ID, input);
+		const request = mockEnrich.mock.calls[0][0] as ScannerEnrichRequest;
+		expect(request.scanParams).toEqual({ secretScan: true, rulesRepo: "o/r" });
+	});
+
+	it("does not pass noRulesUpdate to the adapter: the re-check runs with an empty HOME", async () => {
+		const params = { secretScan: true, noRulesUpdate: true, rulesRepo: "o/r" };
+		mockRows.get(ID)!.metadata = JSON.stringify({ category: "scanner", jobs: [{ ...job, params }] });
+		await startScannerEnrich(ID, input);
+		const request = mockEnrich.mock.calls[0][0] as ScannerEnrichRequest;
+		expect(request.scanParams).toEqual({ secretScan: true, rulesRepo: "o/r" });
+		expect(request.scanParams).not.toHaveProperty("noRulesUpdate");
+	});
+
+	it("refuses to enrich a secret finding before reserving a run", async () => {
+		const secret = { id: "f3", ruleId: "SECRET-ENV-001", severity: "high", title: "Secret", path: ".env", line: 1 };
+		const metadata = JSON.stringify({ category: "scanner", jobs: [{ ...job, findings: [...findings, secret] }] });
+		mockRows.get(ID)!.metadata = metadata;
+		(resolveScannerEnrichProviderKey as jest.Mock).mockClear();
+		(probeTrustablRuntime as jest.Mock).mockClear();
+		await expect(startScannerEnrich(ID, { ...input, alertNumber: 3 })).rejects.toThrow(SCANNER_ENRICH_SECRET_UNSUPPORTED);
+		expect(mockEnrich).not.toHaveBeenCalled();
+		expect(resolveScannerEnrichProviderKey).not.toHaveBeenCalled();
+		expect(probeTrustablRuntime).not.toHaveBeenCalled();
+		expect(mockRows.get(ID)!.metadata).toBe(metadata);
 	});
 
 	it("records the final result when the adapter finishes", async () => {

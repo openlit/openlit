@@ -20,9 +20,11 @@ import {
 	removeEnrichWorkspace,
 	resolveInsideWorkspace,
 	scannerGithubApiBase,
+	ScannerWorkspaceError,
 } from "@/lib/platform/connectors/scanner/enrich-workspace";
 import {
 	SCANNER_ENRICH_CLONE_FAILED,
+	SCANNER_ENRICH_GITHUB_API_URL_INVALID,
 	SCANNER_ENRICH_PATH_OUTSIDE,
 	SCANNER_ENRICH_REPO_TOO_LARGE,
 	SCANNER_ENRICH_REPO_TOO_LARGE_UNPACKED,
@@ -137,6 +139,9 @@ describe("createEnrichWorkspace", () => {
 		await expect(
 			createEnrichWorkspace({ target: TARGET, signal: new AbortController().signal })
 		).rejects.toThrow(SCANNER_REPO_NOT_FOUND);
+		await expect(
+			createEnrichWorkspace({ target: TARGET, signal: new AbortController().signal })
+		).rejects.toBeInstanceOf(ScannerWorkspaceError);
 	});
 
 	it("reports other GitHub errors with the status", async () => {
@@ -181,11 +186,51 @@ describe("createEnrichWorkspace", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("honours OPENLIT_GITHUB_API_URL", async () => {
-		process.env.OPENLIT_GITHUB_API_URL = "http://127.0.0.1:3012/";
-		expect(scannerGithubApiBase()).toBe("http://127.0.0.1:3012");
-		process.env.OPENLIT_GITHUB_API_URL = "file:///etc";
+	it("accepts only https or loopback http overrides", () => {
+		const base = (value: string) => {
+			process.env.OPENLIT_GITHUB_API_URL = value;
+			return scannerGithubApiBase();
+		};
+		expect(base("https://ghe.example/api/v3/")).toBe("https://ghe.example/api/v3");
+		expect(base("HTTPS://ghe.example/api/v3/")).toBe("HTTPS://ghe.example/api/v3");
+		expect(base("http://localhost:4010")).toBe("http://localhost:4010");
+		expect(base("http://127.0.0.1:4010")).toBe("http://127.0.0.1:4010");
+		expect(base("http://127.0.0.1:3012/")).toBe("http://127.0.0.1:3012");
+		expect(base("http://[::1]:4010")).toBe("http://[::1]:4010");
+	});
+
+	it("uses the default API when the override is unset or blank", () => {
 		expect(scannerGithubApiBase()).toBe("https://api.github.com");
+		process.env.OPENLIT_GITHUB_API_URL = "   ";
+		expect(scannerGithubApiBase()).toBe("https://api.github.com");
+	});
+
+	it.each([
+		"http://evil.example",
+		"http://ghe.corp/api/v3",
+		"http://localhost.evil.com",
+		"http://127.0.0.1.evil.com",
+		"http://localhost@evil.com",
+		"http://[::1]evil",
+		"https://",
+		"https:///evil.com",
+		"ftp://x",
+		"file:///etc",
+		"not a url",
+	])("rejects the override %s instead of falling back", (value) => {
+		process.env.OPENLIT_GITHUB_API_URL = value;
+		expect(() => scannerGithubApiBase()).toThrow(SCANNER_ENRICH_GITHUB_API_URL_INVALID);
+		expect(() => scannerGithubApiBase()).toThrow(ScannerWorkspaceError);
+	});
+
+	it("fails a run with an invalid override and never sends the token anywhere", async () => {
+		process.env.OPENLIT_GITHUB_API_URL = "http://ghe.corp/api/v3";
+		const before = new Set(listWorkspaces());
+		await expect(
+			createEnrichWorkspace({ target: TARGET, token: "ghp_secret", signal: new AbortController().signal })
+		).rejects.toThrow(SCANNER_ENRICH_GITHUB_API_URL_INVALID);
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(listWorkspaces().filter((name) => !before.has(name))).toEqual([]);
 	});
 });
 

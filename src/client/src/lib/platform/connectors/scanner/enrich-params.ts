@@ -3,11 +3,12 @@ import {
 	SCANNER_ENRICH_FINDING_INVALID,
 	SCANNER_ENRICH_MODEL_INVALID,
 	SCANNER_ENRICH_PROVIDER_INVALID,
+	SCANNER_ENRICH_RUN_NOT_FOUND,
 	SCANNER_JOB_ID_INVALID,
 } from "@/constants/messages/en";
 import { isScannerJobId } from "./job-findings";
 import { normalizeScannerRef } from "./target";
-import type { ScannerEnrichInput, ScannerEnrichProvider } from "./types";
+import type { ScannerEnrichInput, ScannerEnrichProvider, ScannerFinding } from "./types";
 
 export const SCANNER_ENRICH_RUN_ID_PATTERN = /^enrich:[A-Za-z0-9_-]+$/;
 export const SCANNER_ENRICH_MAX_ATTEMPTS = 2;
@@ -32,8 +33,18 @@ const PROVIDERS = new Set<ScannerEnrichProvider>(SCANNER_ENRICH_PROVIDERS.map((i
 const MODEL = /^[A-Za-z0-9._:/-]{1,100}$/;
 const MAX_ALERT_NUMBER = 10_000;
 
+/** Trustabl secret findings (`SECRET-*`): Enrich would send the secret to the model provider. */
+export function isScannerSecretFinding(finding: Pick<ScannerFinding, "ruleId">): boolean {
+	return /^SECRET-/i.test(finding.ruleId);
+}
+
 export function isScannerEnrichRunId(value: string): boolean {
 	return SCANNER_ENRICH_RUN_ID_PATTERN.test(value);
+}
+
+/** True for the error the Enrich CRUD throws when a run does not exist. */
+export function isScannerEnrichRunNotFound(err: unknown): boolean {
+	return err instanceof Error && err.message === SCANNER_ENRICH_RUN_NOT_FOUND;
 }
 
 export function isScannerEnrichAlertNumber(value: unknown): value is number {
