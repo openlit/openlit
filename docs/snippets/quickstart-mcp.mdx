@@ -136,11 +136,11 @@ flowchart TB;
                 Add the following two lines to your MCP application code:
 
                 ```javascript
-                import { OpenLIT } from 'openlit';
+                import openlit from 'openlit';
 
-                await OpenLIT.init({
+                openlit.init({
                   otlpEndpoint: 'http://127.0.0.1:4318',
-                  serviceName: 'my-mcp-app',
+                  applicationName: 'my-mcp-app',
                   environment: 'production'
                 });
                 
@@ -159,9 +159,9 @@ flowchart TB;
                 Add the following two lines to your MCP application code:
 
                 ```javascript
-                import { OpenLIT } from 'openlit';
+                import openlit from 'openlit';
 
-                await OpenLIT.init();
+                openlit.init();
                 ```
                 </Tab>
               </Tabs>
