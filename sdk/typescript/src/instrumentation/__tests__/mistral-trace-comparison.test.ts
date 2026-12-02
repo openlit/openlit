@@ -285,6 +285,83 @@ describe('MistralWrapper', () => {
 
         expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 1);
       });
+
+      it('should hash the default top_p of 1 when it is absent', async () => {
+        let stamp!: jest.SpyInstance;
+        await run({}, () => {
+          stamp = jest.spyOn(MistralWrapper, '_stampAgentVersion');
+        });
+
+        expect(stamp).toHaveBeenCalledWith(span, expect.objectContaining({ top_p: 1 }));
+      });
+
+      it('should record the values sent even if the options object is mutated mid-call', async () => {
+        jest.restoreAllMocks();
+        (OpenlitConfig as any).pricingInfo = {};
+        (OpenlitConfig as any).captureMessageContent = false;
+        (OpenlitConfig as any).disableEvents = true;
+        jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+        const options: Record<string, unknown> = {
+          model: 'mistral-small-latest',
+          messages: [{ role: 'user', content: 'test' }],
+          topP: 0.2,
+          maxTokens: 50,
+        };
+        const original = jest.fn(async (opts: Record<string, unknown>) => {
+          opts.topP = 0.9;
+          opts.maxTokens = 10;
+          return {
+            id: 'mutated',
+            model: 'mistral-small-latest',
+            usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+            choices: [{ message: { content: 'ok', role: 'assistant' }, finishReason: 'stop' }],
+          };
+        });
+        const tracer = { startSpan: jest.fn().mockReturnValue(span) } as any;
+
+        await MistralWrapper._patchChatCompletionCreate(tracer)(original)(options);
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.2);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 50);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.9);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
+      });
+
+      it('should record the values sent even if the options object is mutated mid-stream', async () => {
+        jest.restoreAllMocks();
+        (OpenlitConfig as any).pricingInfo = {};
+        (OpenlitConfig as any).captureMessageContent = false;
+        (OpenlitConfig as any).disableEvents = true;
+        jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+        jest
+          .spyOn(OpenLitHelper, 'createStreamProxy')
+          .mockImplementation(async (_stream: any, generator: any) => generator);
+        const options: Record<string, unknown> = {
+          model: 'mistral-small-latest',
+          messages: [{ role: 'user', content: 'test' }],
+          stream: true,
+          topP: 0.2,
+          maxTokens: 50,
+        };
+        const original = jest.fn(async (opts: Record<string, unknown>) =>
+          (async function* () {
+            opts.topP = 0.9;
+            opts.maxTokens = 10;
+            yield { data: { id: 'stream', model: 'mistral-small-latest', choices: [{ delta: { content: 'ok' }, finishReason: 'stop' }] } };
+          })()
+        );
+        const tracer = { startSpan: jest.fn().mockReturnValue(span) } as any;
+
+        const stream = await MistralWrapper._patchChatCompletionCreate(tracer)(original)(options);
+        for await (const _chunk of stream) {
+          void _chunk;
+        }
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.2);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 50);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.9);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
+      });
     });
 
     it('should handle tool calls properly', async () => {
