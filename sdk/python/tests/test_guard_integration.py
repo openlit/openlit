@@ -14,6 +14,7 @@ from openlit.guard._integration import (
     _extract_anthropic_input,
     _extract_generic_input,
     _extract_generic_output,
+    _extract_anthropic_output,
     _apply_preflight,
     _apply_postflight,
 )
@@ -325,6 +326,75 @@ class TestPostflightIntegration:
 
         result = _apply_postflight(pipeline, FakeResponse(), _extract_openai_output)
         assert result is not None
+
+    def test_postflight_redacts_each_anthropic_content_block(self):
+        """Every Anthropic text block is redacted in place, without duplication."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="First: alice@example.com"),
+                types.SimpleNamespace(text="Second: bob@example.com"),
+            ]
+        )
+
+        _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+        texts = [block.text for block in response.content]
+        assert texts == [
+            "First: [REDACTED:email]",
+            "Second: [REDACTED:email]",
+        ]
+        assert len(response.content) == 2
+
+    def test_postflight_preserves_non_text_anthropic_blocks(self):
+        """Non-text blocks keep their identity and contents."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        tool_block = types.SimpleNamespace(
+            type="tool_use", input={"email": "alice@example.com"}
+        )
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="Reach me at alice@example.com"),
+                tool_block,
+                types.SimpleNamespace(text="No PII here"),
+            ]
+        )
+
+        _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+        assert response.content[0].text == "Reach me at [REDACTED:email]"
+        assert response.content[1] is tool_block
+        assert response.content[1].input == {"email": "alice@example.com"}
+        assert response.content[2].text == "No PII here"
+        assert len(response.content) == 3
+
+    def test_postflight_redacts_single_anthropic_block(self):
+        """Single-block Anthropic output keeps its original shape."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            content=[types.SimpleNamespace(text="Email alice@example.com")]
+        )
+
+        _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+        assert response.content[0].text == "Email [REDACTED:email]"
+
+    def test_postflight_redacts_openai_choice(self):
+        """OpenAI-shaped output still gets its choice content redacted."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Email alice@example.com")
+                )
+            ]
+        )
+
+        from openlit.guard._integration import _extract_openai_output
+
+        _apply_postflight(pipeline, response, _extract_openai_output)
+
+        assert response.choices[0].message.content == "Email [REDACTED:email]"
 
 
 class TestAsyncMethodDetection:
