@@ -27,6 +27,16 @@ The integration is compatible with:
             ```shell
             pip install openlit
             ```
+
+            Starting with version 1.14.0, the Anthropic Python SDK also emits a span with token usage. A dashboard that sums both spans will count each Messages call twice. To keep the OpenLIT usage span, set this environment variable before creating Anthropic clients.
+
+            ```bash
+            export ANTHROPIC_OPEN_TELEMETRY=false
+            ```
+
+            To configure a single client, pass `open_telemetry=False` to `anthropic.Anthropic(...)` or `anthropic.AsyncAnthropic(...)`.
+
+            Anthropic 1.x and 2.x use HTTPX2 for HTTP requests. OpenLIT can also record a child span for each HTTP request when `opentelemetry-instrumentation-httpx` 0.65b0 or later is installed.
           </Tab>
           <Tab title="Typescript">
             ```shell

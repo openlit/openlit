@@ -122,6 +122,7 @@ def is_opentelemetry_instrumentor(instrumentor_name):
         "tornado",
         "aiohttp-client",
         "httpx",
+        "httpx2",
         "requests",
         "urllib",
         "urllib3",
@@ -133,7 +134,10 @@ def instrument_if_available(
     instrumentor_name, instrumentor_instance, config, disabled_instrumentors
 ):
     """Instruments the specified instrumentor if its library is available."""
-    if instrumentor_name in disabled_instrumentors:
+    # Preserve the HTTPX opt-out when a provider switches to the HTTPX2 transport.
+    if instrumentor_name in disabled_instrumentors or (
+        instrumentor_name == "httpx2" and "httpx" in disabled_instrumentors
+    ):
         logger.info("Instrumentor %s is disabled", instrumentor_name)
         return
 
