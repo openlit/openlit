@@ -1,0 +1,12 @@
+---
+title: 'Check forge skill'
+openapi: 'GET /api/scanners/{id}/forge/{runId}/check'
+---
+
+Run `trustabl forge check` on a stored skill. A check takes up to 60 seconds.
+
+- `current`: the skill matches the current rules.
+- `stale`: the rules changed, so regenerate the skill.
+- `error`: the check could not run.
+
+A run whose skill is no longer stored has nothing to check and returns 400.
