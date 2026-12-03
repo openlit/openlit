@@ -79,6 +79,15 @@ Used once at seed/install time to create the default Database Config. After that
   ```
 </ResponseField>
 
+<ResponseField name="OPENLIT_GITHUB_API_URL">
+  Optional. Overrides the base URL of the GitHub API that the Trustabl scanner connector uses to download repositories for Enrich, for example to reach a GitHub API mirror or proxy, or in tests. Enrich supports `github.com` repositories only: scanner targets must be `https://github.com/...`, so this is not GitHub Enterprise support. Defaults to `https://api.github.com`. The connector's GitHub token is sent to this host, so point it only at a GitHub API you trust. It must be an `https` URL; plain `http` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. If the value is set but not valid, Enrich stops with an error instead of falling back to the default host. Leave it unset to use GitHub.
+
+  **Example**:
+  ```yaml
+  export OPENLIT_GITHUB_API_URL=https://github-proxy.internal.example/api
+  ```
+</ResponseField>
+
 ## OAuth authentication variables
 
 <Note>
