@@ -704,6 +704,11 @@ openlit.init(
 
 With `action="redact"`, matched text is replaced with `[REDACTED:<label>]` (e.g. `[REDACTED:email]`) both in the outgoing request and in the captured telemetry - so sensitive values never leave your stack or land in a trace.
 
+`guard_fail_open` (`guardFailOpen` in the TypeScript SDK) controls what happens when a guard raises an error while it evaluates a call. It defaults to `True`:
+
+- **`True`**: a `redact` or `warn` guard that errors lets the call through unchanged. A `deny` guard that errors fails closed: OpenLIT raises `GuardDeniedError` instead of returning a response, and records the guard result with the classification `guard_error`.
+- **`False`**: the guard's error is raised to your code for every action.
+
 #### Parameters
 
 <AccordionGroup>
