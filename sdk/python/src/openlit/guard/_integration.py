@@ -486,11 +486,21 @@ def _apply_postflight(
                 content = getattr(response, "content", None)
                 if isinstance(content, list) and content:
                     for block in content:
-                        if hasattr(block, "text"):
-                            block.text = result.transformed_text
-                            break
+                        text = getattr(block, "text", None)
+                        if text is None:
+                            continue
+                        block_result = pipeline.evaluate(text, phase="postflight")
+                        if block_result.action == GuardAction.DENY:
+                            raise GuardDeniedError(block_result)
+                        if (
+                            block_result.action == GuardAction.REDACT
+                            and block_result.transformed_text is not None
+                        ):
+                            block.text = block_result.transformed_text
                 elif hasattr(response, "text"):
                     response.text = result.transformed_text
+        except GuardDeniedError:
+            raise
         except Exception:
             pass
 
