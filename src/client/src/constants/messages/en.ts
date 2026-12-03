@@ -907,6 +907,7 @@ export const OPENGROUND_MODEL_ID = "Model ID";
 export const OPENGROUND_MODEL_DISPLAY_NAME = "Display Name";
 export const OPENGROUND_CONTEXT_WINDOW = "Context Window";
 export const OPENGROUND_INPUT_PRICE_PER_M_TOKENS = "Input Price (per 1M tokens)";
+export const OPENGROUND_MODEL_TYPE_VIDEOS = "Videos";
 export const OPENGROUND_OUTPUT_PRICE_PER_M_TOKENS = "Output Price (per 1M tokens)";
 export const OPENGROUND_CACHE_READ_PRICE_PER_M_TOKENS =
 	"Cache Read Price (per 1M tokens)";
