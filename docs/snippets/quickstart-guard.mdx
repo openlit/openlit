@@ -79,7 +79,7 @@ Start with prompt injection detection, then add sensitive topic filtering and Op
     For more guardrail options, explore our [Guardrails Guide](/latest/sdk/features/guardrails).
     </Step>
     <Step title="Track AI Guardrail metrics">
-        Initialize OpenLIT with either method below, then evaluate prompts through a `Pipeline`. The pipeline emits per-guard metrics and events when instrumentation is configured; no `collect_metrics` guard argument is needed.
+        Initialize OpenLIT with either method below, then evaluate prompts through a `Pipeline`. The pipeline emits per-guard metrics when metrics are enabled and configured. It adds `guard.evaluation` events only to an active recording span; the standalone examples below demonstrate metrics. No `collect_metrics` guard argument is needed.
         
         <Tabs>
           <Tab title="Zero-Code instrumentation">
