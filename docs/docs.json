@@ -377,6 +377,7 @@
               "latest/sdk/features/pricing",
               "latest/sdk/features/evaluations",
               "latest/sdk/features/guardrails",
+              "latest/sdk/features/custom-attributes",
               "latest/sdk/features/rule-engine"
             ]
           },
@@ -402,6 +403,7 @@
                   "latest/sdk/integrations/azure-ai-inference",
                   "latest/sdk/integrations/huggingface",
                   "latest/sdk/integrations/bedrock",
+                  "latest/sdk/integrations/oci",
                   "latest/sdk/integrations/vertexai",
                   "latest/sdk/integrations/google-ai-studio",
                   "latest/sdk/integrations/groq",
@@ -464,7 +466,10 @@
                   "latest/sdk/integrations/strands",
                   "latest/sdk/integrations/google-adk",
                   "latest/sdk/integrations/claude-agent-sdk",
-                  "latest/sdk/integrations/vercel-ai"
+                  "latest/sdk/integrations/vercel-ai",
+                  "latest/sdk/integrations/smolagents",
+                  "latest/sdk/integrations/agent-framework",
+                  "latest/sdk/integrations/mcp"
                 ]
               },
               {
@@ -549,6 +554,25 @@
               "latest/gpu-collector/gpus/nvidia",
               "latest/gpu-collector/gpus/amd",
               "latest/gpu-collector/gpus/intel"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "CLI",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "latest/cli/overview",
+              "latest/cli/installation",
+              "latest/cli/configuration"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "latest/cli/commands"
             ]
           }
         ]
