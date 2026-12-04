@@ -791,3 +791,52 @@ func TestChatCompletion_Streaming_FinishReasonsMultipleChoices(t *testing.T) {
 		t.Errorf("want total tokens 13, got %v (present=%v)", v, ok)
 	}
 }
+
+func TestChatCompletion_CacheAndReasoningTokenAttributes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := ChatCompletionResponse{
+			ID:     "chatcmpl-cache",
+			Object: "chat.completion",
+			Model:  "gpt-4o",
+			Choices: []ChatCompletionChoice{
+				{
+					Index:        0,
+					Message:      ChatMessage{Role: "assistant", Content: "hi"},
+					FinishReason: "stop",
+				},
+			},
+			Usage: &Usage{
+				PromptTokens:     100,
+				CompletionTokens: 40,
+				TotalTokens:      140,
+				PromptTokensDetails: &PromptTokensDetails{
+					CachedTokens: 1024,
+				},
+				CompletionTokensDetails: &CompletionTokensDetails{
+					ReasoningTokens: 30,
+				},
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp) //nolint:errcheck
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+	client := NewClient("sk-test", WithBaseURL(srv.URL))
+
+	if _, err := client.CreateChatCompletion(context.Background(), ChatCompletionRequest{
+		Model:    "gpt-4o",
+		Messages: []ChatMessage{{Role: "user", Content: "Hello"}},
+	}); err != nil {
+		t.Fatalf("CreateChatCompletion: %v", err)
+	}
+
+	span := waitForEndedSpan(t, sr)
+	if v, ok := spanAttrValue(span, semconv.GenAIUsageCacheReadInputTokens); !ok || v.(int64) != 1024 {
+		t.Errorf("cache_read: want 1024, got %v", v)
+	}
+	if v, ok := spanAttrValue(span, semconv.GenAIUsageCompletionTokensDetailsReasoning); !ok || v.(int64) != 30 {
+		t.Errorf("reasoning: want 30, got %v", v)
+	}
+}
