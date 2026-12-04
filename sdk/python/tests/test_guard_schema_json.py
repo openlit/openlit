@@ -7,6 +7,28 @@ from openlit.guard._pipeline import Pipeline
 from openlit.guard.schema import Schema
 
 
+def test_json_mode_skips_schema_validation():
+    """The flag only requires parseable JSON, even when a schema is given."""
+    result = Schema(json_mode=True, schema={"type": "integer"}).evaluate('"hello"')
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_json_alias_is_accepted_and_honored():
+    """The documented ``json`` parameter works like ``json_mode``."""
+    result = Schema(json=True, schema={"type": "integer"}).evaluate('"hello"')
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_json_mode_still_rejects_invalid_json():
+    """Skipping schema validation must not skip the JSON parse."""
+    result = Schema(json=True).evaluate("not json")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "invalid_json"
+
+
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
 @pytest.mark.parametrize("template", ["{}", '{{"score": {}}}', '[1, {{"score": {}}}]'])
 def test_non_json_constants_are_denied(constant, template):
