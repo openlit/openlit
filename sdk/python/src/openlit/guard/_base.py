@@ -158,7 +158,11 @@ class Guard(ABC):
             return GuardResult(guard_name=self.name)
 
         truncated_tail = ""
-        if self._max_scan_length and len(text) > self._max_scan_length:
+        # Redaction transforms the text it is given, so it must see all of it:
+        # scanning only the prefix would leave matches past the cap unredacted.
+        if self._action != GuardAction.REDACT and (
+            self._max_scan_length and len(text) > self._max_scan_length
+        ):
             capped = text[: self._max_scan_length]
             truncated_tail = text[self._max_scan_length :]
         else:
