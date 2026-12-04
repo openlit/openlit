@@ -48,6 +48,9 @@ def _validate_json_schema(
             # as a separate primitive type from numbers.
             if name in ("integer", "number") and isinstance(data, bool):
                 return False
+            # JSON Schema accepts an integral number such as 1.0 as an integer.
+            if name == "integer" and isinstance(data, float):
+                return data.is_integer()
             return isinstance(data, type_map[name])
 
         if known and not any(matches(name) for name in known):

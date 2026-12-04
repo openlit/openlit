@@ -26,6 +26,32 @@ def test_numeric_schema_accepts_numbers(schema_type, value):
     assert result.action == GuardAction.ALLOW
 
 
+def test_integer_schema_accepts_integral_float():
+    """JSON Schema treats 1.0 as an integer, matching jsonschema."""
+    result = Schema(schema={"type": "integer"}).evaluate("1.0")
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_integer_schema_rejects_fractional_float():
+    """Only a zero fractional part counts as an integer."""
+    result = Schema(schema={"type": "integer"}).evaluate("1.5")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+
+
+def test_nested_integer_field_accepts_integral_float():
+    """The nested numeric path follows the same rule."""
+    schema = {"type": "object", "properties": {"attempts": {"type": "integer"}}}
+
+    allowed = Schema(schema=schema).evaluate('{"attempts": 1.0}')
+    denied = Schema(schema=schema).evaluate('{"attempts": 1.2}')
+
+    assert allowed.action == GuardAction.ALLOW
+    assert denied.action == GuardAction.DENY
+
+
 def test_boolean_schema_accepts_boolean():
     """Boolean schemas keep accepting booleans."""
     result = Schema(schema={"type": "boolean"}).evaluate("true")
