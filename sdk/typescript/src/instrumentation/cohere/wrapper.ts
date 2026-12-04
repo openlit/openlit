@@ -346,10 +346,14 @@ export default class CohereWrapper extends BaseWrapper {
       message,
       messages,
       frequency_penalty = 0,
+      frequencyPenalty = undefined,
       max_tokens = null,
+      maxTokens = null,
       presence_penalty = 0,
+      presencePenalty = undefined,
       seed = null,
       stop_sequences = null,
+      stopSequences = null,
       temperature = 1,
       p: topP,
       k: topK,
@@ -361,23 +365,27 @@ export default class CohereWrapper extends BaseWrapper {
     if (topK != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_K, topK);
     }
-    if (max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, max_tokens);
+    const requestMaxTokens = maxTokens ?? max_tokens;
+    if (requestMaxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, requestMaxTokens);
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, temperature);
-    if (presence_penalty) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, presence_penalty);
+    const requestPresencePenalty = presencePenalty ?? presence_penalty;
+    if (requestPresencePenalty) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, requestPresencePenalty);
     }
-    if (frequency_penalty) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, frequency_penalty);
+    const requestFrequencyPenalty = frequencyPenalty ?? frequency_penalty;
+    if (requestFrequencyPenalty) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, requestFrequencyPenalty);
     }
     if (seed != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_SEED, Number(seed));
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_IS_STREAM, stream);
-    if (stop_sequences) {
+    const requestStopSequences = stopSequences ?? stop_sequences;
+    if (requestStopSequences) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-        Array.isArray(stop_sequences) ? stop_sequences : [stop_sequences]);
+        Array.isArray(requestStopSequences) ? requestStopSequences : [requestStopSequences]);
     }
 
     const inputMessages = messages || (message ? [{ role: 'user', content: message }] : []);
@@ -386,7 +394,7 @@ export default class CohereWrapper extends BaseWrapper {
       span.setAttribute(SemanticConvention.GEN_AI_INPUT_MESSAGES, OpenLitHelper.buildInputMessages(inputMessages));
     }
 
-    const responseId = result.response_id || result.id || '';
+    const responseId = result.responseId || result.response_id || result.id || '';
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_ID, responseId);
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};
