@@ -1016,27 +1016,10 @@ def common_response_logic(
         "responses",  # Responses API type
     )
 
-    # Span Attributes for Request parameters specific to responses API
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
-        handle_not_given(scope._kwargs.get("temperature"), 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P,
-        handle_not_given(scope._kwargs.get("top_p"), 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        handle_not_given(scope._kwargs.get("max_output_tokens"), -1),
-    )
-
-    # Reasoning parameters
-    reasoning = scope._kwargs.get("reasoning", {})
-    if reasoning:
-        if reasoning.get("effort"):
-            scope._span.set_attribute(
-                "gen_ai.request.reasoning_effort", reasoning.get("effort")
-            )
+    # Span Attributes for Request parameters specific to responses API.
+    # Only parameters the caller sent are recorded; provider defaults are not
+    # facts about the request.
+    set_openai_request_params(scope._span, scope._kwargs)
 
     # OpenAI: response.service_tier (from response); request.service_tier (from request when not 'auto')
     if hasattr(scope, "_service_tier") and scope._service_tier:
@@ -1528,44 +1511,10 @@ def common_chat_logic(
         "chat_completions",  # Chat API type
     )
 
-    # Span Attributes for Request parameters
-    seed_value = handle_not_given(scope._kwargs.get("seed"))
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_SEED,
-        int(seed_value) if seed_value else 0,
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
-        handle_not_given(scope._kwargs.get("frequency_penalty"), 0.0),
-    )
-    max_tokens = handle_not_given(scope._kwargs.get("max_tokens"))
-    if max_tokens is not None:
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-            max_tokens,
-        )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY,
-        handle_not_given(scope._kwargs.get("presence_penalty"), 0.0),
-    )
-    stop_sequences = handle_not_given(scope._kwargs.get("stop"))
-    if stop_sequences:
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-            stop_sequences,
-        )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
-        handle_not_given(scope._kwargs.get("temperature"), 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P,
-        handle_not_given(scope._kwargs.get("top_p"), 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_USER,
-        handle_not_given(scope._kwargs.get("user"), ""),
-    )
+    # Span Attributes for Request parameters.
+    # Only parameters the caller sent are recorded; provider defaults are not
+    # facts about the request.
+    set_openai_request_params(scope._span, scope._kwargs)
 
     # Span Attributes for Response parameters
     if scope._response_id:
