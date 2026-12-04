@@ -2,7 +2,9 @@
 Module for monitoring OpenAI API calls.
 """
 
+import inspect
 import time
+
 from opentelemetry import trace as trace_api, context as context_api
 from opentelemetry.trace import SpanKind
 from openlit.__helpers import (
@@ -281,8 +283,16 @@ def async_chat_completions(
                     raise
 
                 try:
-                    response = process_chat_response(
-                        response=response,
+                    # ``with_streaming_response`` returns the raw API response,
+                    # whose async ``parse()`` is a coroutine. Await it for
+                    # telemetry; the SDK caches the parsed object, so the
+                    # caller's own ``await response.parse()`` still works.
+                    parse = getattr(response, "parse", None)
+                    telemetry_response = (
+                        await parse() if inspect.iscoroutinefunction(parse) else response
+                    )
+                    process_chat_response(
+                        response=telemetry_response,
                         request_model=request_model,
                         pricing_info=pricing_info,
                         server_port=server_port,
