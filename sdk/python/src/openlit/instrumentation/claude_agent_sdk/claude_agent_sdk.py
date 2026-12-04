@@ -10,6 +10,7 @@ cannot be injected.
 """
 
 import time
+from dataclasses import replace
 
 from opentelemetry import context as context_api
 from opentelemetry import trace as trace_api
@@ -284,9 +285,10 @@ def _build_subagent_hooks(subagent_tracker):
 # Hook injection — merges OpenLIT hooks into user-provided options
 # ---------------------------------------------------------------------------
 def _inject_hooks(options, tracker, subagent_tracker=None):
-    """Merge tracing hooks into *options*, preserving user-defined hooks.
+    """Return a copy of *options* with tracing hooks merged in.
 
-    Modifies ``options.hooks`` in place and returns *options*.
+    The caller owns *options* and may reuse it for later ``query()`` calls, so
+    instrumentation hooks are never written back into it.
     """
     try:
         from claude_agent_sdk.types import HookMatcher
@@ -295,8 +297,9 @@ def _inject_hooks(options, tracker, subagent_tracker=None):
 
     pre, post, failure = _build_tool_hooks(tracker)
 
-    if options.hooks is None:
-        options.hooks = {}
+    hooks = {
+        event: list(matchers) for event, matchers in (options.hooks or {}).items()
+    }
 
     hook_pairs = [
         ("PreToolUse", pre),
@@ -314,13 +317,11 @@ def _inject_hooks(options, tracker, subagent_tracker=None):
         )
 
     for event, callback in hook_pairs:
-        matcher = HookMatcher(matcher=None, hooks=[callback])
-        if event in options.hooks:
-            options.hooks[event].append(matcher)
-        else:
-            options.hooks[event] = [matcher]
+        hooks.setdefault(event, []).append(
+            HookMatcher(matcher=None, hooks=[callback])
+        )
 
-    return options
+    return replace(options, hooks=hooks)
 
 
 def _get_or_create_options(kwargs):
@@ -647,7 +648,8 @@ def wrap_query(
                     }
                 ]
 
-            _inject_hooks(options, tool_tracker, subagent_tracker)
+            options = _inject_hooks(options, tool_tracker, subagent_tracker)
+            kwargs["options"] = options
 
             set_initial_span_attributes(
                 span,
@@ -862,7 +864,11 @@ def wrap_receive_response(
 
             if not getattr(instance, _HOOKS_INJECTED_ATTR, False):
                 if options is not None:
-                    _inject_hooks(options, tool_tracker, subagent_tracker)
+                    # Keep the instrumented copy on the client; never mutate
+                    # the caller's options object.
+                    instance._options = _inject_hooks(
+                        options, tool_tracker, subagent_tracker
+                    )
                     setattr(instance, _HOOKS_INJECTED_ATTR, True)
 
             set_initial_span_attributes(
