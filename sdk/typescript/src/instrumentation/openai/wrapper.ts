@@ -357,6 +357,7 @@ class OpenAIWrapper extends BaseWrapper {
       messages,
       frequency_penalty = 0,
       max_tokens = null,
+      max_completion_tokens = null,
       n = 1,
       presence_penalty = 0,
       seed = null,
@@ -370,8 +371,9 @@ class OpenAIWrapper extends BaseWrapper {
     } = args[0];
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p || 1);
-    if (max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, max_tokens);
+    const requestMaxTokens = max_completion_tokens ?? max_tokens;
+    if (requestMaxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, requestMaxTokens);
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, temperature);
     if (presence_penalty) {
