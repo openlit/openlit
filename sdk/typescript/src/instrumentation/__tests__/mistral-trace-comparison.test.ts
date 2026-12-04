@@ -426,6 +426,128 @@ describe('MistralWrapper', () => {
     });
   });
 
+  describe('_chatCompletionGenerator usage', () => {
+    const drive = async (events: any[], messages: any[]) => {
+      async function* source() {
+        for (const e of events) {
+          yield e;
+        }
+      }
+      const gen = MistralWrapper._chatCompletionGenerator({
+        args: [{ model: 'mistral-small-latest', messages, stream: true }],
+        genAIEndpoint: 'mistral.chat.completions',
+        response: source(),
+        span,
+      });
+      let step = await gen.next();
+      while (!step.done) {
+        step = await gen.next();
+      }
+    };
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = false;
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+    });
+
+    it('should use the usage reported on the final streamed event', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-1',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' } }],
+            },
+          },
+          {
+            data: {
+              id: 'cmpl-1',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: ' world' }, finishReason: 'stop' }],
+              usage: { promptTokens: 12, completionTokens: 34, totalTokens: 46 },
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 12);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 34);
+    });
+
+    it('should keep reported usage when a later chunk carries no usage', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-3',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' } }],
+              usage: { promptTokens: 7, completionTokens: 8, totalTokens: 15 },
+            },
+          },
+          {
+            data: {
+              id: 'cmpl-3',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: ' world' }, finishReason: 'stop' }],
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 7);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 8);
+    });
+
+    it('should read snake_case usage fields', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-4',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' }, finishReason: 'stop' }],
+              usage: { prompt_tokens: 3, completion_tokens: 4 },
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 3);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 4);
+    });
+
+    it('should fall back to the token estimate when no usage is streamed', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockImplementation((text: string) => text.length);
+
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-2',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' }, finishReason: 'stop' }],
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 2);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 5);
+    });
+  });
+
   describe('Cross-Language Trace Comparison', () => {
     it('should use mistral_ai as provider name (matching Python SDK)', () => {
       expect(MistralWrapper.aiSystem).toBe('mistral_ai');

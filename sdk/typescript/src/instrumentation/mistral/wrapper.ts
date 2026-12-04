@@ -192,11 +192,16 @@ class MistralWrapper extends BaseWrapper {
       };
 
       const toolCalls: any[] = [];
+      let reportedUsage: any;
 
       for await (const chunk of response) {
         timestamps.push(Date.now());
 
         const chunkData = chunk.data ?? chunk;
+
+        if (chunkData.usage) {
+          reportedUsage = chunkData.usage;
+        }
 
         result.id = chunkData.id || result.id;
         result.created = chunkData.created || result.created;
@@ -254,22 +259,35 @@ class MistralWrapper extends BaseWrapper {
         } as any;
       }
 
-      let promptTokens = 0;
-      for (const message of messages || []) {
-        promptTokens += OpenLitHelper.openaiTokens(message.content as string, result.model) ?? 0;
-      }
+      const reportedPrompt = reportedUsage?.promptTokens ?? reportedUsage?.prompt_tokens;
+      const reportedCompletion = reportedUsage?.completionTokens ?? reportedUsage?.completion_tokens;
 
-      const completionTokens = OpenLitHelper.openaiTokens(
-        result.choices[0].message.content ?? '',
-        result.model
-      );
-
-      if (completionTokens) {
+      if (reportedPrompt != null || reportedCompletion != null) {
+        const inTokens = reportedPrompt ?? 0;
+        const outTokens = reportedCompletion ?? 0;
         result.usage = {
-          prompt_tokens: promptTokens,
-          completion_tokens: completionTokens,
-          total_tokens: promptTokens + completionTokens,
+          prompt_tokens: inTokens,
+          completion_tokens: outTokens,
+          total_tokens: reportedUsage.totalTokens ?? reportedUsage.total_tokens ?? inTokens + outTokens,
         };
+      } else {
+        let promptTokens = 0;
+        for (const message of messages || []) {
+          promptTokens += OpenLitHelper.openaiTokens(message.content as string, result.model) ?? 0;
+        }
+
+        const completionTokens = OpenLitHelper.openaiTokens(
+          result.choices[0].message.content ?? '',
+          result.model
+        );
+
+        if (completionTokens) {
+          result.usage = {
+            prompt_tokens: promptTokens,
+            completion_tokens: completionTokens,
+            total_tokens: promptTokens + completionTokens,
+          };
+        }
       }
 
       args[0].tools = tools;
