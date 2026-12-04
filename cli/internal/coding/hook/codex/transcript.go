@@ -61,6 +61,7 @@ type codexLine struct {
 // handled.
 type sessionMeta struct {
 	SessionID       string
+	ForkedFromID    string
 	ThreadSource    string
 	ParentSessionID string
 	AgentRole       string
@@ -143,12 +144,13 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 
 	var (
 		activeTurnID      string
-		seenAnyTurn       bool
 		targetStarted     bool
-		targetIsFirstTurn bool
 		targetModelActive bool
+		forkedSession     bool
 		haveBaseline      bool
 		baseline          codexTokenUsage
+		haveTurnRecord    bool
+		turnRecord        codexTokenUsage
 		haveLastTotal     bool
 		lastTotal         codexTokenUsage
 		haveFinal         bool
@@ -161,15 +163,25 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 			return false, nil
 		}
 		switch l.Type {
+		case "session_meta":
+			if meta, ok := parseSessionMeta(l.Payload); ok && meta.ForkedFromID != "" {
+				forkedSession = true
+			}
+		case "token_usage_record":
+			var rec struct {
+				TurnID         string           `json:"turn_id"`
+				TurnTokenUsage codexTokenUsage `json:"turn_token_usage"`
+			}
+			if err := json.Unmarshal(l.Payload, &rec); err != nil || rec.TurnID != turnID {
+				return false, nil
+			}
+			turnRecord = rec.TurnTokenUsage
+			haveTurnRecord = true
 		case "turn_context":
 			nextTurnID := parseCodexTurnID(l.Payload)
 			if nextTurnID == "" {
 				return false, nil
 			}
-			if !seenAnyTurn {
-				targetIsFirstTurn = nextTurnID == turnID
-			}
-			seenAnyTurn = true
 			activeTurnID = nextTurnID
 			if nextTurnID == turnID && !targetStarted {
 				targetStarted = true
@@ -212,13 +224,23 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 		return codexTokenSnapshot{}, false
 	}
 	if !haveBaseline {
-		if !targetIsFirstTurn {
+		if forkedSession && !haveTurnRecord {
+			// A fork inherits the parent's cumulative counters, so the
+			// final total is not this turn's usage. Without a per-turn
+			// record the delta cannot be attributed safely.
 			return codexTokenSnapshot{}, false
 		}
 		baseline = codexTokenUsage{}
 	}
-	turnUsage, ok := subtractCodexUsage(finalInfo.TotalTokenUsage, baseline)
-	if !ok || !hasPositiveCodexUsage(turnUsage) {
+	turnUsage := turnRecord
+	if !haveTurnRecord {
+		var ok bool
+		turnUsage, ok = subtractCodexUsage(finalInfo.TotalTokenUsage, baseline)
+		if !ok {
+			return codexTokenSnapshot{}, false
+		}
+	}
+	if !hasPositiveCodexUsage(turnUsage) {
 		return codexTokenSnapshot{}, false
 	}
 	return codexTokenSnapshot{
@@ -274,6 +296,7 @@ func scanCodexLines(path string, visit func(raw []byte) (bool, error)) error {
 func parseSessionMeta(raw json.RawMessage) (sessionMeta, bool) {
 	var p struct {
 		ID              string `json:"id"`
+		ForkedFromID    string `json:"forked_from_id"`
 		ThreadSource    string `json:"thread_source"`
 		ParentSessionID string `json:"parent_session_id"`
 		AgentRole       string `json:"agent_role"`
@@ -285,6 +308,7 @@ func parseSessionMeta(raw json.RawMessage) (sessionMeta, bool) {
 	}
 	meta := sessionMeta{
 		SessionID:       p.ID,
+		ForkedFromID:    p.ForkedFromID,
 		ThreadSource:    p.ThreadSource,
 		ParentSessionID: p.ParentSessionID,
 		AgentRole:       p.AgentRole,
