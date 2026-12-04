@@ -46,6 +46,20 @@ class _AgentCreationRegistry:
             return self._contexts.get(agent_name)
 
 
+def _trace_include_sensitive_data():
+    """Return the Agents SDK's global sensitive-data setting.
+
+    The create_agent span is built at ``Agent.__init__`` time, before any
+    ``RunConfig`` exists, so only the SDK's global setting can apply.
+    """
+    try:
+        from agents.run_config import _default_trace_include_sensitive_data
+
+        return _default_trace_include_sensitive_data()
+    except ImportError:
+        return True
+
+
 def _wrap_agent_init(
     tracer, environment, application_name, capture_message_content, registry
 ):
@@ -80,7 +94,11 @@ def _wrap_agent_init(
                     )
 
                 instructions = getattr(instance, "instructions", None)
-                if instructions and capture_message_content:
+                if (
+                    instructions
+                    and capture_message_content
+                    and _trace_include_sensitive_data()
+                ):
                     formatted = format_system_instructions(instructions)
                     if formatted:
                         span.set_attribute(
