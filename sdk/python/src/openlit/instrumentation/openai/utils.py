@@ -974,10 +974,13 @@ def common_response_logic(
     request_model = scope._kwargs.get("model", "gpt-4o")
 
     # Calculate tokens and cost
-    if hasattr(scope, "_input_tokens") and scope._input_tokens:
+    usage_reported = bool(getattr(scope, "_input_tokens", None))
+    if usage_reported:
         input_tokens = scope._input_tokens
         output_tokens = scope._output_tokens
     else:
+        # No provider usage: the counts are estimated from text length, so
+        # flag them as not provider-reported (see the token attribute block).
         input_tokens = general_tokens(prompt)
         output_tokens = general_tokens(scope._llmresponse)
 
@@ -1126,6 +1129,13 @@ def common_response_logic(
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
+    )
+    # Distinguish provider-reported usage from the text-length fallback.
+    scope._span.set_attribute(
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED, usage_reported
+    )
+    scope._span.set_attribute(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED, usage_reported
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
@@ -1486,10 +1496,13 @@ def common_chat_logic(
     request_model = scope._kwargs.get("model", "gpt-4o")
 
     # Calculate tokens and cost
-    if hasattr(scope, "_input_tokens") and scope._input_tokens:
+    usage_reported = bool(getattr(scope, "_input_tokens", None))
+    if usage_reported:
         input_tokens = scope._input_tokens
         output_tokens = scope._output_tokens
     else:
+        # No provider usage: the counts are estimated from text length, so
+        # flag them as not provider-reported (see the token attribute block).
         input_tokens = general_tokens(prompt)
         output_tokens = general_tokens(scope._llmresponse)
 
@@ -1637,6 +1650,13 @@ def common_chat_logic(
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
+    )
+    # Distinguish provider-reported usage from the text-length fallback.
+    scope._span.set_attribute(
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED, usage_reported
+    )
+    scope._span.set_attribute(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED, usage_reported
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
