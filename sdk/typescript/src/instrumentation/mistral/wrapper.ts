@@ -192,11 +192,16 @@ class MistralWrapper extends BaseWrapper {
       };
 
       const toolCalls: any[] = [];
+      let chunkUsage: any = null;
 
       for await (const chunk of response) {
         timestamps.push(Date.now());
 
         const chunkData = chunk.data ?? chunk;
+
+        if (chunkData.usage) {
+          chunkUsage = chunkData.usage;
+        }
 
         result.id = chunkData.id || result.id;
         result.created = chunkData.created || result.created;
@@ -264,7 +269,21 @@ class MistralWrapper extends BaseWrapper {
         result.model
       );
 
-      if (completionTokens) {
+      const reportedUsage = chunkUsage;
+      if (reportedUsage) {
+        const reportedPrompt =
+          reportedUsage.promptTokens ?? reportedUsage.prompt_tokens ?? 0;
+        const reportedCompletion =
+          reportedUsage.completionTokens ?? reportedUsage.completion_tokens ?? 0;
+        result.usage = {
+          prompt_tokens: reportedPrompt,
+          completion_tokens: reportedCompletion,
+          total_tokens:
+            reportedUsage.totalTokens ??
+            reportedUsage.total_tokens ??
+            reportedPrompt + reportedCompletion,
+        };
+      } else if (completionTokens) {
         result.usage = {
           prompt_tokens: promptTokens,
           completion_tokens: completionTokens,
@@ -322,31 +341,41 @@ class MistralWrapper extends BaseWrapper {
     const {
       messages,
       frequency_penalty = 0,
+      frequencyPenalty = undefined,
       max_tokens = null,
+      maxTokens = null,
       n = 1,
       presence_penalty = 0,
+      presencePenalty = undefined,
+      randomSeed = null,
       seed = null,
       stop = null,
       temperature = 1,
       top_p,
+      topP = undefined,
       user,
       stream = false,
       tools: _tools,
     } = args[0];
 
-    span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p || 1);
-    if (max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, max_tokens);
+    const requestTopP = topP ?? top_p;
+    span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, requestTopP ?? 1);
+    const requestMaxTokens = maxTokens ?? max_tokens;
+    if (requestMaxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, requestMaxTokens);
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, temperature);
-    if (presence_penalty) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, presence_penalty);
+    const requestPresencePenalty = presencePenalty ?? presence_penalty;
+    if (requestPresencePenalty) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, requestPresencePenalty);
     }
-    if (frequency_penalty) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, frequency_penalty);
+    const requestFrequencyPenalty = frequencyPenalty ?? frequency_penalty;
+    if (requestFrequencyPenalty) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, requestFrequencyPenalty);
     }
-    if (seed != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_SEED, Number(seed));
+    const requestSeed = randomSeed ?? seed;
+    if (requestSeed != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_SEED, Number(requestSeed));
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_IS_STREAM, stream);
     if (stop) {
@@ -413,11 +442,23 @@ class MistralWrapper extends BaseWrapper {
       : SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON;
     span.setAttribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, outputType);
 
-    if (result.choices[0].message.tool_calls) {
-      const toolCalls = result.choices[0].message.tool_calls;
-      const toolNames = toolCalls.map((t: any) => t.function?.name || '').filter(Boolean);
-      const toolIds = toolCalls.map((t: any) => t.id || '').filter(Boolean);
-      const toolArgs = toolCalls.map((t: any) => t.function?.arguments || '').filter(Boolean);
+    const messageToolCalls =
+      result.choices[0].message.toolCalls ?? result.choices[0].message.tool_calls;
+    const normalizedToolCalls = messageToolCalls?.map((tool: any) => ({
+      ...tool,
+      function: {
+        ...tool.function,
+        arguments:
+          typeof tool.function?.arguments === 'string'
+            ? tool.function.arguments
+            : JSON.stringify(tool.function?.arguments ?? {}),
+      },
+    }));
+
+    if (normalizedToolCalls) {
+      const toolNames = normalizedToolCalls.map((t: any) => t.function?.name || '').filter(Boolean);
+      const toolIds = normalizedToolCalls.map((t: any) => t.id || '').filter(Boolean);
+      const toolArgs = normalizedToolCalls.map((t: any) => t.function?.arguments || '').filter(Boolean);
 
       if (toolNames.length > 0) {
         span.setAttribute(SemanticConvention.GEN_AI_TOOL_NAME, toolNames.join(', '));
@@ -444,15 +485,14 @@ class MistralWrapper extends BaseWrapper {
       toolDefinitionsJson,
       primaryModel: responseModel || requestModel,
       temperature,
-      top_p,
-      max_tokens,
+      top_p: requestTopP,
+      max_tokens: requestMaxTokens,
     });
     if (captureContent) {
-      const toolCalls = result.choices[0].message.tool_calls;
       outputMessagesJson = OpenLitHelper.buildOutputMessages(
         result.choices[0].message.content || '',
         finishReason || 'stop',
-        toolCalls
+        normalizedToolCalls
       );
       span.setAttribute(SemanticConvention.GEN_AI_OUTPUT_MESSAGES, outputMessagesJson);
       inputMessagesJson = OpenLitHelper.buildInputMessages(messages || []);
