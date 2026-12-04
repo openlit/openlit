@@ -461,6 +461,15 @@ class OpenAIWrapper extends BaseWrapper {
         cacheCreationTokens
       );
     }
+
+    const reasoningTokens =
+      Number(result.usage.completion_tokens_details?.reasoning_tokens) || 0;
+    if (reasoningTokens) {
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        reasoningTokens
+      );
+    }
     
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);

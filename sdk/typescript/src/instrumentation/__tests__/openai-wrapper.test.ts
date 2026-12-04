@@ -164,6 +164,10 @@ describe('OpenAIWrapper', () => {
         SemanticConvention.OPENAI_RESPONSE_SERVICE_TIER,
         'default'
       );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        5
+      );
       expect(metricParams).toEqual({
         genAIEndpoint: mockGenAIEndpoint,
         model: 'gpt-3.5-turbo',
