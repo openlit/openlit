@@ -226,6 +226,124 @@ describe('OpenAIWrapper', () => {
         '{"location":"SF"}'
       );
     });
+
+    it('should record max_completion_tokens as the max tokens request attribute', async () => {
+      const mockArgs = [
+        { model: 'o3-mini', messages: [{ role: 'user', content: 'hi' }], max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'o3-mini',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
+      );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 256]]);
+    });
+
+    it('should prefer max_tokens when both limits are present', async () => {
+      const mockArgs = [
+        { messages: [{ role: 'user', content: 'hi' }], max_tokens: 100, max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
+      );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 100]]);
+    });
+
+    it('should keep a zero max_tokens instead of falling back to max_completion_tokens', async () => {
+      const mockArgs = [
+        { messages: [{ role: 'user', content: 'hi' }], max_tokens: 0, max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
+      );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 0]]);
+    });
+
+    it('should pass max_completion_tokens to the agent version hash', async () => {
+      const mockArgs = [
+        { messages: [{ role: 'user', content: 'hi' }], max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+      const hashSpy = jest.spyOn(OpenLitHelper, 'computeAgentVersionHash');
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(hashSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runtimeConfig: expect.objectContaining({ max_tokens: 256 }),
+        })
+      );
+    });
   });
 
   describe('_responsesGenerator', () => {
