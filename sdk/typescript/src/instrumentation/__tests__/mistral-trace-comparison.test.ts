@@ -71,6 +71,59 @@ describe('MistralWrapper', () => {
         aiSystem: SemanticConvention.GEN_AI_SYSTEM_MISTRAL,
       });
     });
+
+    it('uses streamed usage when Mistral reports it', async () => {
+      const mockArgs = [
+        { model: 'mistral-small-latest', messages: [{ role: 'user', content: 'hi' }] },
+      ];
+      const stream = {
+        async *[Symbol.asyncIterator]() {
+          yield {
+            data: {
+              id: 'c1',
+              model: 'mistral-small-latest',
+              choices: [{ delta: { content: 'hello' }, finishReason: 'stop' }],
+            },
+          };
+          yield {
+            data: {
+              id: 'c1',
+              model: 'mistral-small-latest',
+              choices: [{ delta: { content: '' }, finishReason: 'stop' }],
+              usage: { promptTokens: 12, completionTokens: 34, totalTokens: 46 },
+            },
+          };
+        },
+      };
+
+      let captured: any;
+      jest.spyOn(MistralWrapper, '_chatCompletionCommonSetter').mockImplementationOnce(
+        async ({ result }) => {
+          captured = result;
+          return {
+            genAIEndpoint: 'mistral.chat.completions',
+            model: 'mistral-small-latest',
+            user: '',
+            cost: 0,
+            aiSystem: SemanticConvention.GEN_AI_SYSTEM_MISTRAL,
+          };
+        }
+      );
+
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of MistralWrapper._chatCompletionGenerator({
+        args: mockArgs,
+        genAIEndpoint: 'mistral.chat.completions',
+        response: stream,
+        span,
+      })) {
+        // drain
+      }
+
+      expect(captured.usage.prompt_tokens).toBe(12);
+      expect(captured.usage.completion_tokens).toBe(34);
+      expect(captured.usage.total_tokens).toBe(46);
+    });
   });
 
   describe('_chatCompletionCommonSetter', () => {
@@ -270,6 +323,85 @@ describe('MistralWrapper', () => {
       expect(span.setAttribute).toHaveBeenCalledWith(
         SemanticConvention.GEN_AI_TOOL_ARGS,
         '{"location":"SF"}'
+      );
+    });
+
+    it('reads camelCase request fields and camelCase toolCalls', async () => {
+      const mockArgs = [
+        {
+          model: 'mistral-small-latest',
+          messages: [{ role: 'user', content: 'test message' }],
+          maxTokens: 50,
+          topP: 0.2,
+          randomSeed: 7,
+          frequencyPenalty: 0.4,
+          presencePenalty: 0.3,
+        },
+      ];
+
+      const mockResult = {
+        id: '123',
+        model: 'mistral-small-latest',
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+        choices: [
+          {
+            message: {
+              content: '',
+              role: 'assistant',
+              toolCalls: [
+                {
+                  id: 't1',
+                  type: 'function',
+                  function: {
+                    name: 'get_weather',
+                    arguments: { location: 'Paris' },
+                  },
+                },
+              ],
+            },
+            finishReason: 'tool_calls',
+          },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await MistralWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'mistral.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        50
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_TOP_P,
+        0.2
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_SEED,
+        7
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
+        0.4
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY,
+        0.3
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_NAME,
+        'get_weather'
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"location":"Paris"}'
       );
     });
 
