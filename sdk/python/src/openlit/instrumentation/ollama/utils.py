@@ -298,7 +298,7 @@ def process_chunk(self, chunk):
         # Handle token usage including reasoning tokens and cached tokens
         self._input_tokens = chunked.get("prompt_eval_count", 0)
         self._output_tokens = chunked.get("eval_count", 0)
-        self._cache_read_input_tokens = 0  # Ollama does not expose cached tokens
+        self._cache_read_input_tokens = chunked.get("prompt_eval_cached_count", 0)
         self._cache_creation_input_tokens = 0
         self._response_model = chunked.get("model", "")
         self._finish_reason = chunked.get("done_reason", "")
@@ -328,7 +328,13 @@ def common_chat_logic(
     options = json_body.get("options", scope._kwargs.get("options", {}))
 
     cost = get_chat_model_cost(
-        request_model, pricing_info, scope._input_tokens, scope._output_tokens
+        request_model,
+        pricing_info,
+        scope._input_tokens,
+        scope._output_tokens,
+        scope._cache_read_input_tokens,
+        0,
+        True,
     )
 
     # Common Span Attributes
@@ -551,7 +557,13 @@ def common_generate_logic(
     options = json_body.get("options", scope._kwargs.get("options", {}))
 
     cost = get_chat_model_cost(
-        request_model, pricing_info, scope._input_tokens, scope._output_tokens
+        request_model,
+        pricing_info,
+        scope._input_tokens,
+        scope._output_tokens,
+        scope._cache_read_input_tokens,
+        0,
+        True,
     )
 
     # Common Span Attributes
@@ -897,7 +909,7 @@ def process_chat_response(
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = response_dict.get("prompt_eval_count", 0)
     scope._output_tokens = response_dict.get("eval_count", 0)
-    scope._cache_read_input_tokens = 0  # Ollama does not expose cached tokens
+    scope._cache_read_input_tokens = response_dict.get("prompt_eval_cached_count", 0)
     scope._cache_creation_input_tokens = 0
     scope._response_model = response_dict.get("model", "llama3.2")
     scope._finish_reason = response_dict.get("done_reason", "")
@@ -992,7 +1004,7 @@ def process_generate_response(
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = response_dict.get("prompt_eval_count", 0)
     scope._output_tokens = response_dict.get("eval_count", 0)
-    scope._cache_read_input_tokens = 0  # Ollama does not expose cached tokens
+    scope._cache_read_input_tokens = response_dict.get("prompt_eval_cached_count", 0)
     scope._cache_creation_input_tokens = 0
     scope._response_model = response_dict.get("model", "llama3.2")
     scope._finish_reason = response_dict.get("done_reason", "")
