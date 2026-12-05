@@ -163,7 +163,9 @@ export abstract class Guard {
 
     let capped = text;
     let truncatedTail = '';
-    if (this._maxScanLength && text.length > this._maxScanLength) {
+    // Redaction transforms the text it is given, so it must see all of it:
+    // scanning only the prefix would leave matches past the cap unredacted.
+    if (this._action !== GuardAction.REDACT && this._maxScanLength && text.length > this._maxScanLength) {
       capped = text.slice(0, this._maxScanLength);
       truncatedTail = text.slice(this._maxScanLength);
     }
