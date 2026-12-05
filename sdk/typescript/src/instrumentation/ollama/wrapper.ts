@@ -171,7 +171,6 @@ export default class OllamaWrapper extends BaseWrapper {
         done_reason: '',
         prompt_eval_count: 0,
         eval_count: 0,
-        prompt_eval_cached_count: 0,
       };
       let toolCalls: any[] = [];
 
@@ -189,7 +188,9 @@ export default class OllamaWrapper extends BaseWrapper {
           result.done_reason = chunk.done_reason || '';
           result.prompt_eval_count = chunk.prompt_eval_count || 0;
           result.eval_count = chunk.eval_count || 0;
-          result.prompt_eval_cached_count = chunk.prompt_eval_cached_count || 0;
+          if (chunk.prompt_eval_cached_count !== undefined && chunk.prompt_eval_cached_count !== null) {
+            result.prompt_eval_cached_count = chunk.prompt_eval_cached_count;
+          }
         }
         yield chunk;
       }
@@ -282,7 +283,10 @@ export default class OllamaWrapper extends BaseWrapper {
     const pricingInfo = OpenlitConfig.pricingInfo || {};
     const inputTokens = result.prompt_eval_count || 0;
     const outputTokens = result.eval_count || 0;
-    const cacheReadTokens = result.prompt_eval_cached_count || 0;
+    const cacheReadReported =
+      result.prompt_eval_cached_count !== undefined &&
+      result.prompt_eval_cached_count !== null;
+    const cacheReadTokens = cacheReadReported ? result.prompt_eval_cached_count : 0;
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
@@ -305,7 +309,9 @@ export default class OllamaWrapper extends BaseWrapper {
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
-    span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    if (cacheReadReported) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -395,6 +401,9 @@ export default class OllamaWrapper extends BaseWrapper {
         if (systemInstructionsJson) eventAttrs[SemanticConvention.GEN_AI_SYSTEM_INSTRUCTIONS] = systemInstructionsJson;
       }
       if (toolDefinitionsJson) eventAttrs[SemanticConvention.GEN_AI_TOOL_DEFINITIONS] = toolDefinitionsJson;
+      if (cacheReadReported) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] = cacheReadTokens;
+      }
       OpenLitHelper.emitInferenceEvent(span, eventAttrs);
     }
 
@@ -503,7 +512,6 @@ export default class OllamaWrapper extends BaseWrapper {
         done_reason: '',
         prompt_eval_count: 0,
         eval_count: 0,
-        prompt_eval_cached_count: 0,
       };
 
       for await (const chunk of response) {
@@ -516,7 +524,9 @@ export default class OllamaWrapper extends BaseWrapper {
           result.done_reason = chunk.done_reason || '';
           result.prompt_eval_count = chunk.prompt_eval_count || 0;
           result.eval_count = chunk.eval_count || 0;
-          result.prompt_eval_cached_count = chunk.prompt_eval_cached_count || 0;
+          if (chunk.prompt_eval_cached_count !== undefined && chunk.prompt_eval_cached_count !== null) {
+            result.prompt_eval_cached_count = chunk.prompt_eval_cached_count;
+          }
         }
         yield chunk;
       }
@@ -606,7 +616,10 @@ export default class OllamaWrapper extends BaseWrapper {
     const pricingInfo = OpenlitConfig.pricingInfo || {};
     const inputTokens = result.prompt_eval_count || 0;
     const outputTokens = result.eval_count || 0;
-    const cacheReadTokens = result.prompt_eval_cached_count || 0;
+    const cacheReadReported =
+      result.prompt_eval_cached_count !== undefined &&
+      result.prompt_eval_cached_count !== null;
+    const cacheReadTokens = cacheReadReported ? result.prompt_eval_cached_count : 0;
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
@@ -629,7 +642,9 @@ export default class OllamaWrapper extends BaseWrapper {
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
-    span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    if (cacheReadReported) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -680,6 +695,9 @@ export default class OllamaWrapper extends BaseWrapper {
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (outputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES] = outputMessagesJson;
+      }
+      if (cacheReadReported) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] = cacheReadTokens;
       }
       OpenLitHelper.emitInferenceEvent(span, eventAttrs);
     }

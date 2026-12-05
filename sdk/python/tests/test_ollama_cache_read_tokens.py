@@ -120,6 +120,40 @@ def test_chat_stream_sets_cache_read_tokens():
     assert span.attributes[CACHE_READ_ATTR] == 990
 
 
+def test_chat_stream_keeps_cache_read_when_eval_count_is_zero():
+    chunk = _stop_chunk()
+    chunk["eval_count"] = 0
+
+    tracer, exporter = _tracer_and_exporter()
+    traced = _wrapper(tracer, chat)(
+        lambda *_args, **_kwargs: _stream([chunk]),
+        object(),
+        [],
+        {"stream": True, "json": {"model": "llama3.2", "messages": [{"role": "user", "content": "ping"}]}},
+    )
+
+    list(traced)
+
+    span = exporter.get_finished_spans()[0]
+    assert span.attributes[CACHE_READ_ATTR] == 990
+
+
+def test_absent_cache_read_count_is_not_reported():
+    response = _chat_response()
+    response.pop("prompt_eval_cached_count")
+
+    tracer, exporter = _tracer_and_exporter()
+    _wrapper(tracer, chat)(
+        lambda *_args, **_kwargs: response,
+        object(),
+        [],
+        {"json": {"model": "llama3.2", "messages": [{"role": "user", "content": "ping"}]}},
+    )
+
+    span = exporter.get_finished_spans()[0]
+    assert CACHE_READ_ATTR not in span.attributes
+
+
 def test_generate_non_stream_sets_cache_read_tokens():
     tracer, exporter = _tracer_and_exporter()
     traced = _wrapper(tracer, generate)(
