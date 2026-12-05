@@ -14,6 +14,7 @@ import (
 	openlit "github.com/openlit/openlit/sdk/go"
 	"github.com/openlit/openlit/sdk/go/semconv"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -655,5 +656,40 @@ func TestCreateMessage_Streaming_CacheOnlySpan(t *testing.T) {
 	}
 	if got := attrInt(span, semconv.GenAIUsageTotalTokens); got != 0 {
 		t.Errorf("total_tokens: want 0, got %d", got)
+	}
+}
+
+func TestMessageStream_APIErrorRecordsException(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+	client := NewClient("sk-ant-test", WithBaseURL(srv.URL))
+
+	_, err := client.CreateMessageStream(context.Background(), MessageRequest{
+		Model:     "claude-3-5-haiku-20241022",
+		MaxTokens: 40,
+		Messages:  []Message{{Role: "user", Content: "Hi"}},
+	})
+	if err == nil {
+		t.Fatal("expected an error for a 500 response")
+	}
+
+	span := waitForEndedSpan(t, sr)
+	if span.Status().Code != codes.Error {
+		t.Errorf("want status Error, got %v", span.Status().Code)
+	}
+	if len(span.Events()) == 0 || span.Events()[0].Name != "exception" {
+		t.Errorf("want an exception event, got %v", span.Events())
+	}
+	if strings.Contains(span.Status().Description, "boom") {
+		t.Errorf("span status leaked the response body: %q", span.Status().Description)
+	}
+	for _, attr := range span.Events()[0].Attributes {
+		if strings.Contains(attr.Value.Emit(), "boom") {
+			t.Errorf("span exception leaked the response body: %s", attr.Value.Emit())
+		}
 	}
 }
