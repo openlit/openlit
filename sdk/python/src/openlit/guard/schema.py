@@ -112,6 +112,8 @@ class Schema(Guard):
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
+        if json is False and json_mode:
+            raise ValueError("json=False contradicts json_mode=True")
         self._json_mode = json_mode if json is None else json
         self._schema = schema
 

@@ -21,6 +21,12 @@ def test_json_alias_is_accepted_and_honored():
     assert result.action == GuardAction.ALLOW
 
 
+def test_json_false_cannot_silently_disable_json_mode():
+    """Contradictory aliases are rejected instead of changing behavior."""
+    with pytest.raises(ValueError):
+        Schema(json_mode=True, json=False)
+
+
 def test_json_mode_still_rejects_invalid_json():
     """Skipping schema validation must not skip the JSON parse."""
     result = Schema(json=True).evaluate("not json")
