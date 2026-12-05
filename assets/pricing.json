@@ -406,6 +406,60 @@
             "cacheReadPrice": 0.0005,
             "cacheCreationPrice": 0.00625
         },
+        "claude-fable-5-2": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.04,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.01
+        },
+        "claude-mythos-5-2": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.04,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.01
+        },
+        "claude-fable-5-1": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.00025,
+            "cacheCreationPrice": 0.0125
+        },
+        "claude-mythos-5-1": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.00025,
+            "cacheCreationPrice": 0.0125
+        },
+        "claude-fable-5": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.001,
+            "cacheCreationPrice": 0.0125
+        },
+        "claude-mythos-5": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.001,
+            "cacheCreationPrice": 0.0125
+        },
+        "claude-opus-5": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625
+        },
+        "claude-opus-4-8": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625
+        },
+        "claude-sonnet-5": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.0025
+        },
         "claude-opus-5-5": {
             "promptPrice": 0.004,
             "completionPrice": 0.02,
@@ -415,7 +469,7 @@
         "claude-sonnet-5-5": {
             "promptPrice": 0.002,
             "completionPrice": 0.01,
-            "cacheReadPrice": 0.0002,
+            "cacheReadPrice": 0.0001,
             "cacheCreationPrice": 0.0025
         },
         "claude-haiku-5-5": {
