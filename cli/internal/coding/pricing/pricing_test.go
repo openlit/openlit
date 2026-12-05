@@ -39,6 +39,8 @@ func TestLookupAnthropic(t *testing.T) {
 		// opus-5-5 must not fall into the Sonnet 5 / Opus 5 buckets.
 		{"claude-opus-5-5", Rate{InputPer1M: 4.00, OutputPer1M: 20.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 5.00}},
 		{"claude-sonnet-5-5", Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.10, CacheCreationPer1M: 2.50}},
+		{"claude-5-5-sonnet", Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.10, CacheCreationPer1M: 2.50}},
+		{"claude-5.5-sonnet", Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.10, CacheCreationPer1M: 2.50}},
 		{"claude-opus-5", Rate{InputPer1M: 5.00, OutputPer1M: 25.00, CachedReadPer1M: 0.50, CacheCreationPer1M: 6.25}},
 		// Sonnet 5's $2/$10 launch price became its standard price; the
 		// planned rise to $3/$15 did not happen.
@@ -160,6 +162,20 @@ func TestCostBasic(t *testing.T) {
 	want := 0.06 // 10k*3/1M + 2k*15/1M = 0.03 + 0.03
 	if math.Abs(got-want) > 1e-9 {
 		t.Errorf("Cost(10k,2k,0,0) = %v, want %v", got, want)
+	}
+}
+
+func TestCostFable52CacheHeavyTurn(t *testing.T) {
+	// A typical coding-agent turn is mostly cache reads, so the read rate
+	// dominates. 200,000 cache reads + 2,000 fresh = 202,000 input tokens;
+	// 1,000 output tokens.
+	got := Lookup("claude-fable-5-2").Cost(202_000, 1_000, 200_000, 0)
+	// Cache read: 200000 * 0.20/1M = 0.040
+	// Fresh:        2000 * 8/1M    = 0.016
+	// Output:       1000 * 40/1M   = 0.040
+	want := 0.096
+	if math.Abs(got-want) > 1e-9 {
+		t.Errorf("Fable 5.2 turn cost = %v, want %v", got, want)
 	}
 }
 
