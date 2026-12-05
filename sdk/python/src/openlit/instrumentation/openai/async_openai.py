@@ -20,6 +20,7 @@ from openlit.instrumentation.openai.utils import (
     process_streaming_response_response,
     process_response_response,
     process_embedding_response,
+    image_provider,
     process_image_response,
     process_audio_response,
     process_transcription_response,
@@ -926,7 +927,7 @@ def async_image_generate(
                     record_completion_metrics(
                         metrics,
                         SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        image_provider(server_address),
                         server_address,
                         server_port,
                         request_model,
@@ -1021,7 +1022,7 @@ def async_image_variations(
                     record_completion_metrics(
                         metrics,
                         SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        image_provider(server_address),
                         server_address,
                         server_port,
                         request_model,
