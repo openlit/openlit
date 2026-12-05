@@ -26,12 +26,23 @@ func TestLookupAnthropic(t *testing.T) {
 		// Cursor docs ($10/$50).
 		{"claude-opus-4-8-fast", Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 1.00, CacheCreationPer1M: 12.50}},
 		{"claude-opus-4-7-fast", Rate{InputPer1M: 30.00, OutputPer1M: 150.00, CachedReadPer1M: 3.00, CacheCreationPer1M: 37.50}},
-		// Claude Fable 5 / Sonnet 5 / Sonnet 1M from Cursor pricing table.
+		// Claude 5 family, per https://platform.claude.com/docs/en/about-claude/pricing.
+		// Fable 5.2 and 5.1 must not fall into the Fable 5 bucket: their
+		// cache reads are 0.025x input ($0.20 / $0.25), not Fable 5's $1.
+		{"claude-fable-5-2", Rate{InputPer1M: 8.00, OutputPer1M: 40.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 10.00}},
+		{"claude-mythos-5-2", Rate{InputPer1M: 8.00, OutputPer1M: 40.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 10.00}},
+		{"claude-fable-5-1", Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 0.25, CacheCreationPer1M: 12.50}},
+		{"claude-mythos-5-1", Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 0.25, CacheCreationPer1M: 12.50}},
 		{"claude-fable-5", Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 1.00, CacheCreationPer1M: 12.50}},
-		{"claude-sonnet-5", Rate{InputPer1M: 3.00, OutputPer1M: 15.00, CachedReadPer1M: 0.30, CacheCreationPer1M: 3.75}},
-		// Opus 5.5 / Sonnet 5.5; sonnet-5-5 must not fall into the Sonnet 5 bucket.
+		{"claude-mythos-5", Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 1.00, CacheCreationPer1M: 12.50}},
+		// Opus 5.5 / Sonnet 5.5 cache reads are 0.05x input. sonnet-5-5 and
+		// opus-5-5 must not fall into the Sonnet 5 / Opus 5 buckets.
 		{"claude-opus-5-5", Rate{InputPer1M: 4.00, OutputPer1M: 20.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 5.00}},
-		{"claude-sonnet-5-5", Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 2.50}},
+		{"claude-sonnet-5-5", Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.10, CacheCreationPer1M: 2.50}},
+		{"claude-opus-5", Rate{InputPer1M: 5.00, OutputPer1M: 25.00, CachedReadPer1M: 0.50, CacheCreationPer1M: 6.25}},
+		// Sonnet 5's $2/$10 launch price became its standard price; the
+		// planned rise to $3/$15 did not happen.
+		{"claude-sonnet-5", Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 2.50}},
 		{"claude-4-sonnet-1m", Rate{InputPer1M: 6.00, OutputPer1M: 22.50, CachedReadPer1M: 0.60, CacheCreationPer1M: 7.50}},
 		// Legacy Opus 4.0 / 4.1 are still on the original $15/$75 list.
 		{"claude-opus-4-0", Rate{InputPer1M: 15.00, OutputPer1M: 75.00, CachedReadPer1M: 1.50, CacheCreationPer1M: 18.75}},
