@@ -5,6 +5,7 @@ top_k 1.0) are not facts about the request and differ per provider/model.
 """
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import anthropic
 from openai.types.chat import ChatCompletion
@@ -39,7 +40,7 @@ def _tracer_and_exporter():
     return tracer_provider.get_tracer("test-request-params"), exporter
 
 
-def _wrapper(factory, tracer):
+def _wrapper(factory, tracer, event_provider=None):
     return factory(
         version="test-version",
         environment="test-env",
@@ -49,6 +50,7 @@ def _wrapper(factory, tracer):
         capture_message_content=False,
         metrics=None,
         disable_metrics=True,
+        event_provider=event_provider,
     )
 
 
@@ -218,3 +220,75 @@ def test_anthropic_records_params_the_caller_sent():
     assert attrs[SemanticConvention.GEN_AI_REQUEST_TOP_P] == 0.8
     assert attrs[SemanticConvention.GEN_AI_REQUEST_TOP_K] == 5
     assert attrs[SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES] == ("END",)
+
+
+def _event_attrs(event_provider):
+    return event_provider.emit.call_args[0][0].attributes
+
+
+def test_openai_chat_event_records_no_default_request_params():
+    tracer, exporter = _tracer_and_exporter()
+    events = MagicMock()
+    wrapper = _wrapper(chat_completions, tracer, events)
+
+    wrapper(
+        _returning(_chat_completion()),
+        _openai_instance(),
+        [],
+        {"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "ping"}]},
+    )
+
+    attrs = _event_attrs(events)
+    for key in _UNSET:
+        assert key not in attrs, f"{key} recorded although the caller did not send it"
+
+
+def test_openai_chat_event_records_params_the_caller_sent():
+    tracer, exporter = _tracer_and_exporter()
+    events = MagicMock()
+    wrapper = _wrapper(chat_completions, tracer, events)
+
+    wrapper(
+        _returning(_chat_completion()),
+        _openai_instance(),
+        [],
+        {
+            "model": "gpt-4o-mini",
+            "messages": [{"role": "user", "content": "ping"}],
+            "temperature": 0.3,
+            "max_tokens": 64,
+            "top_p": 0.8,
+        },
+    )
+
+    attrs = _event_attrs(events)
+    assert attrs[SemanticConvention.GEN_AI_REQUEST_TEMPERATURE] == 0.3
+    assert attrs[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS] == 64
+    assert attrs[SemanticConvention.GEN_AI_REQUEST_TOP_P] == 0.8
+
+
+def test_openai_responses_event_maps_max_completion_tokens():
+    tracer, exporter = _tracer_and_exporter()
+    events = MagicMock()
+    wrapper = _wrapper(responses, tracer, events)
+    response = Response.construct(
+        id="resp_1",
+        model="gpt-4o-mini",
+        status="completed",
+        output=[],
+        usage={"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
+    )
+
+    wrapper(
+        _returning(response),
+        _openai_instance(),
+        [],
+        {
+            "model": "gpt-4o-mini",
+            "input": "ping",
+            "max_completion_tokens": 32,
+        },
+    )
+
+    attrs = _event_attrs(events)
+    assert attrs[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS] == 32

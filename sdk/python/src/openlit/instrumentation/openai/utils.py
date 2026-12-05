@@ -98,6 +98,15 @@ def handle_not_given(value, default=None):
     return value
 
 
+def request_max_tokens(kwargs):
+    """Return the caller-supplied output-token limit, whichever alias they used."""
+    for key in ("max_tokens", "max_output_tokens", "max_completion_tokens"):
+        value = handle_not_given(kwargs.get(key))
+        if value is not None:
+            return value
+    return None
+
+
 def set_openai_request_params(span, kwargs):
     """
     Set the request parameters the caller sent, so a failed call keeps them.
@@ -105,11 +114,7 @@ def set_openai_request_params(span, kwargs):
     Provider defaults are not written: they are not facts about the request.
     """
 
-    max_tokens = handle_not_given(kwargs.get("max_tokens"))
-    if max_tokens is None:
-        max_tokens = handle_not_given(kwargs.get("max_output_tokens"))
-    if max_tokens is None:
-        max_tokens = handle_not_given(kwargs.get("max_completion_tokens"))
+    max_tokens = request_max_tokens(kwargs)
 
     seed = handle_not_given(kwargs.get("seed"))
     if seed is not None:
@@ -1189,11 +1194,9 @@ def common_response_logic(
                 "response_id": scope._response_id,
                 "finish_reasons": [scope._finish_reason],
                 "output_type": "text",
-                "temperature": handle_not_given(scope._kwargs.get("temperature"), 1.0),
-                "max_tokens": handle_not_given(
-                    scope._kwargs.get("max_output_tokens"), -1
-                ),
-                "top_p": handle_not_given(scope._kwargs.get("top_p"), 1.0),
+                "temperature": handle_not_given(scope._kwargs.get("temperature")),
+                "max_tokens": request_max_tokens(scope._kwargs),
+                "top_p": handle_not_given(scope._kwargs.get("top_p")),
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
@@ -1677,20 +1680,20 @@ def common_chat_logic(
                 "output_type": "text"
                 if isinstance(scope._llmresponse, str)
                 else "json",
-                "temperature": handle_not_given(scope._kwargs.get("temperature"), 1.0),
-                "max_tokens": handle_not_given(scope._kwargs.get("max_tokens")),
-                "top_p": handle_not_given(scope._kwargs.get("top_p"), 1.0),
+                "temperature": handle_not_given(scope._kwargs.get("temperature")),
+                "max_tokens": request_max_tokens(scope._kwargs),
+                "top_p": handle_not_given(scope._kwargs.get("top_p")),
                 "frequency_penalty": handle_not_given(
-                    scope._kwargs.get("frequency_penalty"), 0.0
+                    scope._kwargs.get("frequency_penalty")
                 ),
                 "presence_penalty": handle_not_given(
-                    scope._kwargs.get("presence_penalty"), 0.0
+                    scope._kwargs.get("presence_penalty")
                 ),
                 "stop_sequences": handle_not_given(scope._kwargs.get("stop")),
                 "seed": int(handle_not_given(scope._kwargs.get("seed"), 0))
                 if handle_not_given(scope._kwargs.get("seed"))
                 else None,
-                "choice_count": scope._kwargs.get("n", 1),
+                "choice_count": scope._kwargs.get("n"),
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
