@@ -870,6 +870,20 @@ func TestChatCompletion_Streaming_FinishReasonBeforeUsageChunk(t *testing.T) {
 	}
 }
 
+func TestChatCompletion_Streaming_CacheAndReasoningDetails(t *testing.T) {
+	span := runStreamingSpan(t, []string{
+		`{"id":"cmpl-d1","object":"chat.completion.chunk","model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant","content":"Hi"},"finish_reason":null}]}`,
+		`{"id":"cmpl-d1","object":"chat.completion.chunk","model":"gpt-4o","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":8,"total_tokens":13,"prompt_tokens_details":{"cached_tokens":1024},"completion_tokens_details":{"reasoning_tokens":30}}}`,
+	})
+
+	if v, ok := spanAttrValue(span, "gen_ai.usage.cache_read.input_tokens"); !ok || v != int64(1024) {
+		t.Errorf("cache_read: want 1024, got %v (present=%v)", v, ok)
+	}
+	if v, ok := spanAttrValue(span, "gen_ai.usage.completion_tokens_details.reasoning_tokens"); !ok || v != int64(30) {
+		t.Errorf("reasoning: want 30, got %v (present=%v)", v, ok)
+	}
+}
+
 func TestChatCompletion_Streaming_FinishReasonsMultipleChoices(t *testing.T) {
 	span := runStreamingSpan(t, []string{
 		`{"id":"cmpl-f2","object":"chat.completion.chunk","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"role":"assistant","content":"A"},"finish_reason":null},{"index":1,"delta":{"role":"assistant","content":"B"},"finish_reason":null},{"index":2,"delta":{"role":"assistant","content":"C"},"finish_reason":null},{"index":3,"delta":{"role":"assistant","content":"D"},"finish_reason":null}]}`,
