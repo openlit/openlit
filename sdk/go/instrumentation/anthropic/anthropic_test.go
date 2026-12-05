@@ -615,10 +615,10 @@ func TestCreateMessage_Streaming_CacheTokenAttributes(t *testing.T) {
 	if got := attrInt(span, semconv.GenAIUsageTotalTokens); got != 12 {
 		t.Errorf("total_tokens: want 12, got %d", got)
 	}
-	if got := attrInt(span, semconv.GenAIUsagePromptTokensDetailsCacheWrite); got != 1234 {
+	if got := attrInt(span, "gen_ai.usage.cache_creation.input_tokens"); got != 1234 {
 		t.Errorf("cache_write: want 1234, got %d", got)
 	}
-	if got := attrInt(span, semconv.GenAIUsagePromptTokensDetailsCacheRead); got != 5678 {
+	if got := attrInt(span, "gen_ai.usage.cache_read.input_tokens"); got != 5678 {
 		t.Errorf("cache_read: want 5678, got %d", got)
 	}
 }
@@ -647,10 +647,10 @@ func TestCreateMessage_Streaming_CacheOnlySpan(t *testing.T) {
 	drainStream(t, stream)
 
 	span := waitForEndedSpan(t, sr)
-	if got := attrInt(span, semconv.GenAIUsagePromptTokensDetailsCacheRead); got != 500 {
+	if got := attrInt(span, "gen_ai.usage.cache_read.input_tokens"); got != 500 {
 		t.Errorf("cache_read: want 500, got %d", got)
 	}
-	if hasAttr(span, semconv.GenAIUsagePromptTokensDetailsCacheWrite) {
+	if hasAttr(span, "gen_ai.usage.cache_creation.input_tokens") {
 		t.Error("cache_write should be omitted when cache_creation_input_tokens is 0")
 	}
 	if got := attrInt(span, semconv.GenAIUsageTotalTokens); got != 0 {

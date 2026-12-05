@@ -437,7 +437,7 @@ func setResponseAttributes(span trace.Span, resp *ChatCompletionResponse, reques
 
 		if resp.Usage.PromptTokensDetails != nil {
 			if resp.Usage.PromptTokensDetails.CachedTokens > 0 {
-				semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, resp.Usage.PromptTokensDetails.CachedTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, resp.Usage.PromptTokensDetails.CachedTokens)
 			}
 		}
 	}

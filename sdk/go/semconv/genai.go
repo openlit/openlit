@@ -108,8 +108,7 @@ const (
 	// GenAIUsageCompletionTokensDetailsAudio tracks audio output tokens
 	GenAIUsageCompletionTokensDetailsAudio = "gen_ai.usage.completion_tokens_details.audio"
 	// GenAIUsageCompletionTokensDetailsReasoning tracks reasoning tokens
-	// (legacy; prefer GenAIUsageReasoningTokens)
-	GenAIUsageCompletionTokensDetailsReasoning = "gen_ai.usage.completion_tokens_details.reasoning"
+	GenAIUsageCompletionTokensDetailsReasoning = "gen_ai.usage.completion_tokens_details.reasoning_tokens"
 	// GenAIUsagePromptTokensDetailsCacheRead tracks cached tokens read
 	// (legacy; prefer GenAIUsageCacheReadInputTokens)
 	GenAIUsagePromptTokensDetailsCacheRead = "gen_ai.usage.prompt_tokens_details.cache_read"
@@ -122,10 +121,10 @@ const (
 const (
 	// GenAIUsageCacheReadInputTokens is the cumulative count of input
 	// tokens that hit the provider's prompt cache for the request.
-	GenAIUsageCacheReadInputTokens = "gen_ai.usage.cache.read_input_tokens"
+	GenAIUsageCacheReadInputTokens = "gen_ai.usage.cache_read.input_tokens"
 	// GenAIUsageCacheCreationInputTokens is the count of input tokens
 	// the provider stored into a fresh cache entry on this request.
-	GenAIUsageCacheCreationInputTokens = "gen_ai.usage.cache.creation_input_tokens"
+	GenAIUsageCacheCreationInputTokens = "gen_ai.usage.cache_creation.input_tokens"
 	// GenAIUsageReasoningTokens is the count of reasoning / thinking
 	// tokens the model spent on the response (Anthropic's "thinking"
 	// budget, OpenAI's o*-series reasoning).
