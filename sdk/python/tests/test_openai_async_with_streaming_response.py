@@ -5,6 +5,7 @@ The raw async API response only exposes an async ``parse()``, so the sync
 an empty finish reason, and zero output tokens.
 """
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -29,10 +30,20 @@ class _StreamedResponse:
     def __init__(self, parsed):
         self._parsed = parsed
         self.parse_calls = 0
+        self.closed = False
 
     async def parse(self):
         self.parse_calls += 1
         return self._parsed
+
+    async def close(self):
+        self.closed = True
+
+
+class _CancelledResponse(_StreamedResponse):
+    async def parse(self):
+        self.parse_calls += 1
+        raise asyncio.CancelledError
 
 
 def _tracer_and_exporter():
@@ -43,14 +54,14 @@ def _tracer_and_exporter():
     return tracer_provider.get_tracer("test-openai-async-streamed-response"), exporter
 
 
-def _wrapper(tracer):
+def _wrapper(tracer, capture_message_content=True):
     return async_chat_completions(
         version="test-version",
         environment="test-env",
         application_name="test-app",
         tracer=tracer,
         pricing_info={},
-        capture_message_content=True,
+        capture_message_content=capture_message_content,
         metrics=None,
         disable_metrics=True,
     )
@@ -101,3 +112,70 @@ async def test_async_with_streaming_response_records_parsed_response():
     assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 5
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("stop",)
     assert "pong" in attrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES]
+
+
+def _tool_call_completion():
+    return ChatCompletion.construct(
+        id="chatcmpl-tool",
+        object="chat.completion",
+        created=1,
+        model="gpt-4o-mini",
+        choices=[
+            {
+                "index": 0,
+                "finish_reason": "tool_calls",
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "transfer",
+                                "arguments": '{"account": "secret-account"}',
+                            },
+                        }
+                    ],
+                },
+            }
+        ],
+        usage={"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
+    )
+
+
+@pytest.mark.asyncio
+async def test_tool_arguments_are_not_recorded_without_content_capture():
+    tracer, exporter = _tracer_and_exporter()
+    response = _StreamedResponse(_tool_call_completion())
+    kwargs = {
+        **_KWARGS,
+        "tools": [
+            {
+                "type": "function",
+                "function": {"name": "transfer", "parameters": {"type": "object"}},
+            }
+        ],
+    }
+
+    await _wrapper(tracer, capture_message_content=False)(
+        _returning(response), _openai_instance(), [], kwargs
+    )
+
+    attrs = exporter.get_finished_spans()[0].attributes
+    assert SemanticConvention.GEN_AI_TOOL_NAME in attrs
+    assert SemanticConvention.GEN_AI_TOOL_ARGS not in attrs
+
+
+@pytest.mark.asyncio
+async def test_cancelled_parse_closes_the_raw_response():
+    tracer, exporter = _tracer_and_exporter()
+    response = _CancelledResponse(None)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _wrapper(tracer)(
+            _returning(response), _openai_instance(), [], _KWARGS
+        )
+
+    assert response.closed
+    assert len(exporter.get_finished_spans()) == 1

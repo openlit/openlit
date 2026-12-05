@@ -288,9 +288,21 @@ def async_chat_completions(
                     # telemetry; the SDK caches the parsed object, so the
                     # caller's own ``await response.parse()`` still works.
                     parse = getattr(response, "parse", None)
-                    telemetry_response = (
-                        await parse() if inspect.iscoroutinefunction(parse) else response
-                    )
+                    if inspect.iscoroutinefunction(parse):
+                        try:
+                            telemetry_response = await parse()
+                        except BaseException:
+                            # Cancellation skips ``except Exception``; close the
+                            # consumed stream so its connection can be reused.
+                            close = getattr(response, "close", None)
+                            if close is not None:
+                                try:
+                                    await close()
+                                except Exception:
+                                    pass
+                            raise
+                    else:
+                        telemetry_response = response
                     process_chat_response(
                         response=telemetry_response,
                         request_model=request_model,
