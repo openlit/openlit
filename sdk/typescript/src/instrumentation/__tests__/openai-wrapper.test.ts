@@ -262,5 +262,42 @@ describe('OpenAIWrapper', () => {
         256
       );
     });
+
+    it('prefers max_tokens when both completion limits are given', async () => {
+      const mockArgs = [
+        {
+          model: 'o3-mini',
+          messages: [{ role: 'user', content: 'test message' }],
+          max_tokens: 128,
+          max_completion_tokens: 256,
+        },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'o3-mini',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          {
+            message: { content: 'response text', role: 'assistant' },
+            finish_reason: 'stop',
+          },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        128
+      );
+    });
   });
 });

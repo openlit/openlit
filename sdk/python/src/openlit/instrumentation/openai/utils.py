@@ -1539,6 +1539,10 @@ def common_chat_logic(
         handle_not_given(scope._kwargs.get("frequency_penalty"), 0.0),
     )
     max_tokens = handle_not_given(scope._kwargs.get("max_tokens"))
+    if max_tokens is None:
+        max_tokens = handle_not_given(scope._kwargs.get("max_output_tokens"))
+    if max_tokens is None:
+        max_tokens = handle_not_given(scope._kwargs.get("max_completion_tokens"))
     if max_tokens is not None:
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,

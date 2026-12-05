@@ -371,7 +371,7 @@ class OpenAIWrapper extends BaseWrapper {
     } = args[0];
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p || 1);
-    const requestMaxTokens = max_completion_tokens ?? max_tokens;
+    const requestMaxTokens = max_tokens ?? max_completion_tokens;
     if (requestMaxTokens != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, requestMaxTokens);
     }
@@ -515,7 +515,7 @@ class OpenAIWrapper extends BaseWrapper {
       primaryModel: responseModel || requestModel,
       temperature,
       top_p,
-      max_tokens,
+      max_tokens: requestMaxTokens,
     });
 
     if (captureContent) {
