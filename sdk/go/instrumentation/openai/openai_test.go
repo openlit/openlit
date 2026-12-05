@@ -791,3 +791,47 @@ func TestChatCompletion_Streaming_FinishReasonsMultipleChoices(t *testing.T) {
 		t.Errorf("want total tokens 13, got %v (present=%v)", v, ok)
 	}
 }
+
+func TestChatCompletion_ErrorTypeOnSpan(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "rate limited", http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+	client := NewClient("sk-test", WithBaseURL(srv.URL))
+
+	if _, err := client.CreateChatCompletion(context.Background(), ChatCompletionRequest{
+		Model:    "gpt-4o",
+		Messages: []ChatMessage{{Role: "user", Content: "Hello"}},
+	}); err == nil {
+		t.Fatal("expected an error for a 429 response")
+	}
+
+	span := waitForEndedSpan(t, sr)
+	if v, ok := spanAttrValue(span, semconv.ErrorType); !ok || v.(string) != "429" {
+		t.Errorf("error.type: want 429, got %v", v)
+	}
+}
+
+func TestChatCompletion_Streaming_ErrorTypeOnSpan(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "rate limited", http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+	client := NewClient("sk-test", WithBaseURL(srv.URL))
+
+	if _, err := client.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+		Model:    "gpt-4o",
+		Messages: []ChatMessage{{Role: "user", Content: "Hello"}},
+	}); err == nil {
+		t.Fatal("expected an error for a 429 response")
+	}
+
+	span := waitForEndedSpan(t, sr)
+	if v, ok := spanAttrValue(span, semconv.ErrorType); !ok || v.(string) != "429" {
+		t.Errorf("error.type: want 429, got %v", v)
+	}
+}

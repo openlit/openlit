@@ -531,6 +531,32 @@ func hasEvent(span sdktrace.ReadOnlySpan, name string) bool {
 	return false
 }
 
+func TestChatCompletion_Streaming_ErrorTypeOnSpan(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprint(w, `{"error":{"message":"vLLM server unavailable"}}`)
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+	client := NewClient(srv.URL)
+
+	if _, err := client.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+		Model:    "facebook/opt-125m",
+		Messages: []ChatMessage{{Role: "user", Content: "Hi"}},
+	}); err == nil {
+		t.Fatal("expected error for unavailable server, got nil")
+	}
+
+	spans := sr.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("want 1 span, got %d", len(spans))
+	}
+	if got := attrString(spans[0], semconv.ErrorType); got != "503" {
+		t.Errorf("error.type: want 503, got %q", got)
+	}
+}
+
 func TestChatCompletion_TelemetryAttributes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := ChatCompletionResponse{
