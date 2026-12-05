@@ -260,14 +260,21 @@ class MistralWrapper extends BaseWrapper {
       }
 
       let promptTokens = 0;
-      for (const message of messages || []) {
-        promptTokens += OpenLitHelper.openaiTokens(message.content as string, result.model) ?? 0;
+      let completionTokens = 0;
+      // Only estimate when the provider did not report usage: tokenizing a
+      // non-string (multimodal) message would otherwise throw.
+      if (!chunkUsage) {
+        for (const message of messages || []) {
+          const content = typeof message.content === 'string' ? message.content : '';
+          promptTokens += OpenLitHelper.openaiTokens(content, result.model) ?? 0;
+        }
+        const completionText =
+          typeof result.choices[0].message.content === 'string'
+            ? result.choices[0].message.content
+            : '';
+        completionTokens =
+          OpenLitHelper.openaiTokens(completionText, result.model) ?? 0;
       }
-
-      const completionTokens = OpenLitHelper.openaiTokens(
-        result.choices[0].message.content ?? '',
-        result.model
-      );
 
       const reportedUsage = chunkUsage;
       if (reportedUsage) {
@@ -283,7 +290,7 @@ class MistralWrapper extends BaseWrapper {
             reportedUsage.total_tokens ??
             reportedPrompt + reportedCompletion,
         };
-      } else if (completionTokens) {
+      } else if (promptTokens || completionTokens) {
         result.usage = {
           prompt_tokens: promptTokens,
           completion_tokens: completionTokens,
