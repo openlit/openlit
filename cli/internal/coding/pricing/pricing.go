@@ -186,20 +186,43 @@ var table = []entry{
 		match: []string{"claude-opus-4-7-fast", "claude-opus-4-6-fast", "claude-opus-4-5-fast"},
 		rate:  Rate{InputPer1M: 30.00, OutputPer1M: 150.00, CachedReadPer1M: 3.00, CacheCreationPer1M: 37.50},
 	},
+	// Claude 5 family rates below follow
+	// https://platform.claude.com/docs/en/about-claude/pricing. Cache
+	// reads are not always 0.1x input here: 0.025x on Fable / Mythos
+	// 5.1 and 5.2, 0.05x on Opus 5.5 and Sonnet 5.5.
 	{
-		// Claude Opus 5.5: $4/$20, cache read $0.20.
+		// Claude Opus 5.5: $4/$20, cache read $0.20 (0.05x). Must
+		// precede the "claude-opus-5" entry, which would otherwise match.
 		match: []string{"claude-opus-5-5", "claude-opus-5.5"},
 		rate:  Rate{InputPer1M: 4.00, OutputPer1M: 20.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 5.00},
 	},
 	{
-		// Claude Sonnet 5.5: $2/$10, cache read $0.20. Must precede the
-		// "claude-sonnet-5" substring entry, which would otherwise match.
+		// Claude Sonnet 5.5: $2/$10, cache read $0.10 (0.05x). Must
+		// precede the "claude-sonnet-5" substring entry, which would
+		// otherwise match.
 		match: []string{"claude-sonnet-5-5", "claude-sonnet-5.5"},
-		rate:  Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 2.50},
+		rate:  Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.10, CacheCreationPer1M: 2.50},
 	},
 	{
-		// Claude Fable 5 (~2x Opus 4.8).
-		match: []string{"claude-fable-5", "claude-fable", "fable-5"},
+		// Claude Opus 5: $5/$25, cache read $0.50.
+		match: []string{"claude-opus-5"},
+		rate:  Rate{InputPer1M: 5.00, OutputPer1M: 25.00, CachedReadPer1M: 0.50, CacheCreationPer1M: 6.25},
+	},
+	{
+		// Claude Fable 5.2 (and Mythos 5.2, same price): $8/$40, cache
+		// read $0.20 (0.025x). Must precede the Fable 5 entry.
+		match: []string{"claude-fable-5-2", "claude-fable-5.2", "fable-5-2", "fable-5.2", "claude-mythos-5-2", "claude-mythos-5.2"},
+		rate:  Rate{InputPer1M: 8.00, OutputPer1M: 40.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 10.00},
+	},
+	{
+		// Claude Fable 5.1 (and Mythos 5.1): $10/$50, cache read $0.25
+		// (0.025x). Must precede the Fable 5 entry.
+		match: []string{"claude-fable-5-1", "claude-fable-5.1", "fable-5-1", "fable-5.1", "claude-mythos-5-1", "claude-mythos-5.1"},
+		rate:  Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 0.25, CacheCreationPer1M: 12.50},
+	},
+	{
+		// Claude Fable 5 (and Mythos 5): $10/$50, cache read $1.
+		match: []string{"claude-fable-5", "claude-fable", "fable-5", "claude-mythos-5"},
 		rate:  Rate{InputPer1M: 10.00, OutputPer1M: 50.00, CachedReadPer1M: 1.00, CacheCreationPer1M: 12.50},
 	},
 	{
@@ -223,11 +246,11 @@ var table = []entry{
 		rate:  Rate{InputPer1M: 6.00, OutputPer1M: 22.50, CachedReadPer1M: 0.60, CacheCreationPer1M: 7.50},
 	},
 	{
-		// Claude Sonnet 5 (list $3/$15; Cursor notes a launch promo of
-		// $2/$10 through 2026-08-31 — we keep list price so the table
-		// stays correct after the promo ends).
+		// Claude Sonnet 5: $2/$10, cache read $0.20. The $2/$10 launch
+		// price became the standard price; the rise to $3/$15 planned
+		// for 2026-09-01 did not happen.
 		match: []string{"claude-sonnet-5", "claude-5-sonnet"},
-		rate:  Rate{InputPer1M: 3.00, OutputPer1M: 15.00, CachedReadPer1M: 0.30, CacheCreationPer1M: 3.75},
+		rate:  Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.20, CacheCreationPer1M: 2.50},
 	},
 	{
 		match: []string{"claude-sonnet-4", "claude-4-sonnet", "claude-4.5-sonnet", "claude-4.6-sonnet", "claude-4.7-sonnet"},
