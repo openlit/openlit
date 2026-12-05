@@ -319,6 +319,31 @@ class TestBundledPricingFile:
         ],
     )
     def test_claude_opus_5_5_priced_for_bedrock_profiles(self, model, rates):
+        self._assert_rates(model, rates)
+
+    @pytest.mark.parametrize(
+        "model, rates",
+        [
+            # Anthropic API, per 1M tokens: input, output, cache read, 5-minute
+            # cache write (https://platform.claude.com/docs/en/about-claude/pricing).
+            # Cache reads are 0.025x input on Fable / Mythos 5.1 and 5.2 and
+            # 0.05x on Sonnet 5.5, not the usual 0.1x.
+            ("claude-fable-5-2", (8, 40, 0.2, 10)),
+            ("claude-mythos-5-2", (8, 40, 0.2, 10)),
+            ("claude-fable-5-1", (10, 50, 0.25, 12.5)),
+            ("claude-mythos-5-1", (10, 50, 0.25, 12.5)),
+            ("claude-fable-5", (10, 50, 1, 12.5)),
+            ("claude-mythos-5", (10, 50, 1, 12.5)),
+            ("claude-opus-5", (5, 25, 0.5, 6.25)),
+            ("claude-opus-4-8", (5, 25, 0.5, 6.25)),
+            ("claude-sonnet-5-5", (2, 10, 0.1, 2.5)),
+            ("claude-sonnet-5", (2, 10, 0.2, 2.5)),
+        ],
+    )
+    def test_claude_5_family_rates(self, model, rates):
+        self._assert_rates(model, rates)
+
+    def _assert_rates(self, model, rates):
         pricing = self._load()
         entry = pricing["chat"][model]
         prompt, completion, cache_read, cache_write = rates
@@ -328,16 +353,18 @@ class TestBundledPricingFile:
         assert entry["completionPrice"] * 1000 == _approx(completion)
         assert entry["cacheReadPrice"] * 1000 == _approx(cache_read)
         assert entry["cacheCreationPrice"] * 1000 == _approx(cache_write)
-        # 1M tokens each of uncached input, output, cache read and cache write.
+        # 1M uncached input, 2M output, 3M cache read and 4M cache write
+        # tokens. Different counts per category, so a rate applied to the
+        # wrong kind of token changes the total.
         cost = get_chat_model_cost(
             model,
             pricing,
             1_000_000,
-            1_000_000,
-            cache_read_tokens=1_000_000,
-            cache_creation_tokens=1_000_000,
+            2_000_000,
+            cache_read_tokens=3_000_000,
+            cache_creation_tokens=4_000_000,
         )
-        assert cost == _approx(sum(rates))
+        assert cost == _approx(prompt + 2 * completion + 3 * cache_read + 4 * cache_write)
 
 
 # 200 uncached input + 5000 cache-read + 1000 cache-creation + 300 output.
