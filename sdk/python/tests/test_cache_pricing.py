@@ -353,16 +353,18 @@ class TestBundledPricingFile:
         assert entry["completionPrice"] * 1000 == _approx(completion)
         assert entry["cacheReadPrice"] * 1000 == _approx(cache_read)
         assert entry["cacheCreationPrice"] * 1000 == _approx(cache_write)
-        # 1M tokens each of uncached input, output, cache read and cache write.
+        # 1M uncached input, 2M output, 3M cache read and 4M cache write
+        # tokens. Different counts per category, so a rate applied to the
+        # wrong kind of token changes the total.
         cost = get_chat_model_cost(
             model,
             pricing,
             1_000_000,
-            1_000_000,
-            cache_read_tokens=1_000_000,
-            cache_creation_tokens=1_000_000,
+            2_000_000,
+            cache_read_tokens=3_000_000,
+            cache_creation_tokens=4_000_000,
         )
-        assert cost == _approx(sum(rates))
+        assert cost == _approx(prompt + 2 * completion + 3 * cache_read + 4 * cache_write)
 
 
 # 200 uncached input + 5000 cache-read + 1000 cache-creation + 300 output.
