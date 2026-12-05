@@ -89,6 +89,7 @@ def _stream(chunks):
 
 
 def test_chat_non_stream_sets_cache_read_tokens():
+    """Non-streaming chat reports the cached prompt-token subset."""
     tracer, exporter = _tracer_and_exporter()
     traced = _wrapper(tracer, chat)(
         lambda *_args, **_kwargs: _chat_response(),
@@ -104,6 +105,7 @@ def test_chat_non_stream_sets_cache_read_tokens():
 
 
 def test_chat_stream_sets_cache_read_tokens():
+    """Streamed chat reports the cache-read count from the final chunk."""
     tracer, exporter = _tracer_and_exporter()
     traced = _wrapper(tracer, chat)(
         lambda *_args, **_kwargs: _stream(
@@ -120,7 +122,44 @@ def test_chat_stream_sets_cache_read_tokens():
     assert span.attributes[CACHE_READ_ATTR] == 990
 
 
+def test_chat_stream_keeps_cache_read_when_eval_count_is_zero():
+    """A zero output count does not drop the reported cache-read subset."""
+    chunk = _stop_chunk()
+    chunk["eval_count"] = 0
+
+    tracer, exporter = _tracer_and_exporter()
+    traced = _wrapper(tracer, chat)(
+        lambda *_args, **_kwargs: _stream([chunk]),
+        object(),
+        [],
+        {"stream": True, "json": {"model": "llama3.2", "messages": [{"role": "user", "content": "ping"}]}},
+    )
+
+    list(traced)
+
+    span = exporter.get_finished_spans()[0]
+    assert span.attributes[CACHE_READ_ATTR] == 990
+
+
+def test_absent_cache_read_count_is_not_reported():
+    """An absent cached count leaves the cache-read span attribute unset."""
+    response = _chat_response()
+    response.pop("prompt_eval_cached_count")
+
+    tracer, exporter = _tracer_and_exporter()
+    _wrapper(tracer, chat)(
+        lambda *_args, **_kwargs: response,
+        object(),
+        [],
+        {"json": {"model": "llama3.2", "messages": [{"role": "user", "content": "ping"}]}},
+    )
+
+    span = exporter.get_finished_spans()[0]
+    assert CACHE_READ_ATTR not in span.attributes
+
+
 def test_generate_non_stream_sets_cache_read_tokens():
+    """Non-streaming generate reports the cached prompt-token subset."""
     tracer, exporter = _tracer_and_exporter()
     traced = _wrapper(tracer, generate)(
         lambda *_args, **_kwargs: _generate_response(),
@@ -136,6 +175,7 @@ def test_generate_non_stream_sets_cache_read_tokens():
 
 
 def test_generate_stream_sets_cache_read_tokens():
+    """Streamed generate reports the cache-read count from the final chunk."""
     tracer, exporter = _tracer_and_exporter()
     traced = _wrapper(tracer, generate)(
         lambda *_args, **_kwargs: _stream(

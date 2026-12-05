@@ -61,7 +61,7 @@ def chat(
             self._tools = []
             self._input_tokens = 0
             self._output_tokens = 0
-            self._cache_read_input_tokens = 0
+            self._cache_read_input_tokens = None
             self._cache_creation_input_tokens = 0
             self._response_role = ""
             self._span_name = span_name
@@ -314,7 +314,7 @@ def generate(
             self._tools = []
             self._input_tokens = 0
             self._output_tokens = 0
-            self._cache_read_input_tokens = 0
+            self._cache_read_input_tokens = None
             self._cache_creation_input_tokens = 0
             self._response_role = ""
             self._span_name = span_name
