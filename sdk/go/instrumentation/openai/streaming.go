@@ -63,6 +63,7 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
+		semconv.SetStringAttribute(span, semconv.ErrorType, fmt.Sprintf("%d", httpResp.StatusCode))
 		span.End()
 		err := fmt.Errorf("API error: %s - %s", httpResp.Status, string(body))
 		helpers.RecordError(span, err)
@@ -139,6 +140,7 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			stream.err = fmt.Errorf("failed to parse chunk: %w", err)
 			helpers.RecordError(span, err)
+			semconv.SetStringAttribute(span, semconv.ErrorType, fmt.Sprintf("%T", err))
 			return
 		}
 
@@ -164,6 +166,7 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 		case <-ctx.Done():
 			stream.err = ctx.Err()
 			helpers.RecordError(span, ctx.Err())
+			semconv.SetStringAttribute(span, semconv.ErrorType, fmt.Sprintf("%T", ctx.Err()))
 			return
 		}
 	}
@@ -171,6 +174,7 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 	if err := scanner.Err(); err != nil {
 		stream.err = fmt.Errorf("scanner error: %w", err)
 		helpers.RecordError(span, err)
+		semconv.SetStringAttribute(span, semconv.ErrorType, fmt.Sprintf("%T", err))
 		return
 	}
 
