@@ -396,6 +396,20 @@ class TestPostflightIntegration:
 
         assert response.choices[0].message.content == "Email [REDACTED:email]"
 
+    def test_postflight_redacts_later_block_past_scan_limit(self):
+        """A long earlier block must not hide PII in a later block."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="a" * 102_500),
+                types.SimpleNamespace(text="Email alice@example.com"),
+            ]
+        )
+
+        _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+        assert response.content[1].text == "Email [REDACTED:email]"
+
 
 class TestAsyncMethodDetection:
     """``setup_auto_guards`` picks the wrapper from the method, not its name."""

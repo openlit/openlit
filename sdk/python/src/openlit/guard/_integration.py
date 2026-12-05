@@ -465,6 +465,26 @@ def _apply_postflight(
     extract_output: Extractor,
 ) -> Any:
     """Run postflight guards on the response. Applies REDACT to response content."""
+    # Evaluate every Anthropic text block on its own: the joined text is
+    # truncated by the scan limit, so a long first block could hide a later one.
+    content = getattr(response, "content", None)
+    blocks = (
+        [block for block in content if getattr(block, "text", None) is not None]
+        if isinstance(content, list)
+        else []
+    )
+    if blocks:
+        for block in blocks:
+            block_result = pipeline.evaluate(block.text, phase="postflight")
+            if block_result.action == GuardAction.DENY:
+                raise GuardDeniedError(block_result)
+            if (
+                block_result.action == GuardAction.REDACT
+                and block_result.transformed_text is not None
+            ):
+                block.text = block_result.transformed_text
+        return response
+
     output_text = extract_output(response)
     if not output_text:
         return response
@@ -482,25 +502,8 @@ def _apply_postflight(
                     msg = getattr(choice, "message", None)
                     if msg and hasattr(msg, "content"):
                         msg.content = result.transformed_text
-            else:
-                content = getattr(response, "content", None)
-                if isinstance(content, list) and content:
-                    for block in content:
-                        text = getattr(block, "text", None)
-                        if text is None:
-                            continue
-                        block_result = pipeline.evaluate(text, phase="postflight")
-                        if block_result.action == GuardAction.DENY:
-                            raise GuardDeniedError(block_result)
-                        if (
-                            block_result.action == GuardAction.REDACT
-                            and block_result.transformed_text is not None
-                        ):
-                            block.text = block_result.transformed_text
-                elif hasattr(response, "text"):
-                    response.text = result.transformed_text
-        except GuardDeniedError:
-            raise
+            elif hasattr(response, "text"):
+                response.text = result.transformed_text
         except Exception:
             pass
 
