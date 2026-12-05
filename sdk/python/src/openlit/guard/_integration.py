@@ -465,8 +465,17 @@ def _apply_postflight(
     extract_output: Extractor,
 ) -> Any:
     """Run postflight guards on the response. Applies REDACT to response content."""
-    # Evaluate every Anthropic text block on its own: the joined text is
-    # truncated by the scan limit, so a long first block could hide a later one.
+    # Keep aggregate DENY (a guard may match across blocks), then evaluate every
+    # Anthropic text block on its own: the joined text is truncated by the scan
+    # limit, so a long first block could otherwise hide a later one.
+    output_text = extract_output(response)
+    if not output_text:
+        return response
+
+    result = pipeline.evaluate(output_text, phase="postflight")
+    if result.action == GuardAction.DENY:
+        raise GuardDeniedError(result)
+
     content = getattr(response, "content", None)
     blocks = (
         [block for block in content if getattr(block, "text", None) is not None]
@@ -484,15 +493,6 @@ def _apply_postflight(
             ):
                 block.text = block_result.transformed_text
         return response
-
-    output_text = extract_output(response)
-    if not output_text:
-        return response
-
-    result = pipeline.evaluate(output_text, phase="postflight")
-
-    if result.action == GuardAction.DENY:
-        raise GuardDeniedError(result)
 
     if result.action == GuardAction.REDACT and result.transformed_text is not None:
         try:
