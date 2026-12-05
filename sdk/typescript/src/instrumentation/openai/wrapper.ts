@@ -463,6 +463,36 @@ class OpenAIWrapper extends BaseWrapper {
         cacheCreationTokens
       );
     }
+
+    const reasoningReported =
+      result.usage.completion_tokens_details?.reasoning_tokens;
+    if (reasoningReported !== undefined && reasoningReported !== null) {
+      const reasoningTokens = Number(reasoningReported);
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        true
+      );
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        reasoningTokens
+      );
+      // Legacy alias: only nonzero values, so existing consumers are unchanged.
+      if (reasoningTokens > 0) {
+        span.setAttribute(
+          SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+          reasoningTokens
+        );
+      }
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        Math.max(outputTokens - reasoningTokens, 0)
+      );
+    } else {
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        false
+      );
+    }
     
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
