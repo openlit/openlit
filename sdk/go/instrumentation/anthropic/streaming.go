@@ -61,7 +61,9 @@ func (c *InstrumentedClient) createMessageStream(ctx context.Context, req Messag
 		body, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
 		err := fmt.Errorf("API error: %s - %s", httpResp.Status, string(body))
-		helpers.RecordError(span, err)
+		// Record only the status on the span: the provider body can echo prompts
+		// or credentials, and span status/events go to the trace exporter.
+		helpers.RecordError(span, fmt.Errorf("API error: %s", httpResp.Status))
 		span.End()
 		return nil, err
 	}

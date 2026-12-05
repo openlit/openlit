@@ -684,4 +684,12 @@ func TestMessageStream_APIErrorRecordsException(t *testing.T) {
 	if len(span.Events()) == 0 || span.Events()[0].Name != "exception" {
 		t.Errorf("want an exception event, got %v", span.Events())
 	}
+	if strings.Contains(span.Status().Description, "boom") {
+		t.Errorf("span status leaked the response body: %q", span.Status().Description)
+	}
+	for _, attr := range span.Events()[0].Attributes {
+		if strings.Contains(attr.Value.Emit(), "boom") {
+			t.Errorf("span exception leaked the response body: %s", attr.Value.Emit())
+		}
+	}
 }
