@@ -73,6 +73,98 @@ describe('OpenAIWrapper', () => {
     });
   });
 
+  describe('_responsesGenerator', () => {
+    it('copies id, status, and usage from an incomplete terminal event', async () => {
+      const fakeStream = {
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: 'response.incomplete',
+            response: {
+              id: 'resp_123',
+              model: 'gpt-4o',
+              status: 'incomplete',
+              usage: { input_tokens: 3, output_tokens: 4 },
+            },
+          };
+        },
+      };
+
+      let captured: any;
+      jest.spyOn(OpenAIWrapper, '_responsesCommonSetter').mockImplementationOnce(
+        async ({ result }) => {
+          captured = result;
+          return {
+            genAIEndpoint: 'openai.responses',
+            model: 'gpt-4o',
+            user: '',
+            cost: 0,
+            aiSystem: 'openai',
+          };
+        }
+      );
+
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of OpenAIWrapper._responsesGenerator({
+        args: [{}],
+        genAIEndpoint: 'openai.responses',
+        response: fakeStream,
+        span,
+      })) {
+        // drain
+      }
+
+      expect(captured.id).toBe('resp_123');
+      expect(captured.model).toBe('gpt-4o');
+      expect(captured.status).toBe('incomplete');
+      expect(captured.usage.input_tokens).toBe(3);
+      expect(captured.usage.output_tokens).toBe(4);
+    });
+
+    it('marks the span as errored on a failed terminal event', async () => {
+      const fakeStream = {
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: 'response.failed',
+            response: {
+              id: 'resp_fail',
+              model: 'gpt-4o',
+              status: 'failed',
+              error: { code: 'server_error', message: 'upstream failed' },
+              usage: { input_tokens: 3, output_tokens: 0 },
+            },
+          };
+        },
+      };
+
+      jest.spyOn(OpenAIWrapper, '_responsesCommonSetter').mockResolvedValueOnce({
+        genAIEndpoint: 'openai.responses',
+        model: 'gpt-4o',
+        user: '',
+        cost: 0,
+        aiSystem: 'openai',
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of OpenAIWrapper._responsesGenerator({
+        args: [{}],
+        genAIEndpoint: 'openai.responses',
+        response: fakeStream,
+        span,
+      })) {
+        // drain
+      }
+
+      expect(OpenLitHelper.handleException).toHaveBeenCalledWith(
+        span,
+        expect.objectContaining({ message: 'upstream failed' })
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.ERROR_TYPE,
+        'server_error'
+      );
+    });
+  });
+
   describe('_chatCompletionCommonSetter', () => {
     it('should set span attributes and return metric parameters', async () => {
       const mockArgs = [
