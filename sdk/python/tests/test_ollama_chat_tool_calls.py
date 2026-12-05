@@ -102,4 +102,16 @@ def test_no_tools_requested_records_no_tool_attributes(exporter, is_async):
         "stream": False,
     }
     attributes = _chat(exporter, kwargs, is_async=is_async)
-    assert "gen_ai.tool.name" not in attributes
+    assert not [key for key in attributes if key.startswith("gen_ai.tool.")]
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+def test_empty_json_tools_take_precedence_over_top_level_tools(exporter, is_async):
+    """An explicit empty tools list in the JSON body wins, as it does for the request attributes."""
+    kwargs = {
+        "json": {"model": "llama3.2", "messages": [{"role": "user", "content": "hi"}], "tools": []},
+        "tools": [TOOL],
+        "stream": False,
+    }
+    attributes = _chat(exporter, kwargs, is_async=is_async)
+    assert not [key for key in attributes if key.startswith("gen_ai.tool.")]
