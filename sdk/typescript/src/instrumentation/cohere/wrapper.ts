@@ -481,7 +481,7 @@ export default class CohereWrapper extends BaseWrapper {
       primaryModel: requestModel,
       temperature,
       top_p: topP,
-      max_tokens,
+      max_tokens: requestMaxTokens,
     });
     if (captureContent) {
       outputMessagesJson = OpenLitHelper.buildOutputMessages(
