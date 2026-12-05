@@ -909,7 +909,9 @@ def process_chat_response(
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs
 
-    if scope._kwargs.get("tools"):
+    # Client._request carries the request body (including tools) under "json"
+    json_body = scope._kwargs.get("json", {}) or {}
+    if json_body.get("tools") or scope._kwargs.get("tools"):
         scope._tools = response_dict.get("message", {}).get("tool_calls")
     else:
         scope._tools = None
