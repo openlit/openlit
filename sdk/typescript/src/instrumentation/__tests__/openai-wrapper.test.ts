@@ -226,5 +226,205 @@ describe('OpenAIWrapper', () => {
         '{"location":"SF"}'
       );
     });
+
+    it('should record max_completion_tokens as the max tokens request attribute', async () => {
+      const mockArgs = [
+        { model: 'o3-mini', messages: [{ role: 'user', content: 'hi' }], max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'o3-mini',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
+      );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 256]]);
+    });
+
+    it('should prefer max_tokens when both limits are present', async () => {
+      const mockArgs = [
+        { messages: [{ role: 'user', content: 'hi' }], max_tokens: 100, max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
+      );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 100]]);
+    });
+
+    it('should keep a zero max_tokens instead of falling back to max_completion_tokens', async () => {
+      const mockArgs = [
+        { messages: [{ role: 'user', content: 'hi' }], max_tokens: 0, max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      const maxTokensCalls = (span.setAttribute as jest.Mock).mock.calls.filter(
+        (c: any[]) => c[0] === SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS
+      );
+      expect(maxTokensCalls).toEqual([[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 0]]);
+    });
+
+    it('should pass max_completion_tokens to the agent version hash', async () => {
+      const mockArgs = [
+        { messages: [{ role: 'user', content: 'hi' }], max_completion_tokens: 256 },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'gpt-4o',
+        usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 },
+        choices: [
+          { message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+      const hashSpy = jest.spyOn(OpenLitHelper, 'computeAgentVersionHash');
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(hashSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runtimeConfig: expect.objectContaining({ max_tokens: 256 }),
+        })
+      );
+    });
+  });
+
+  describe('_responsesGenerator', () => {
+    it('should keep usage and status when the stream ends on response.incomplete', async () => {
+      const mockArgs = [{ model: 'gpt-4o', input: 'hi', stream: true }];
+      const stream = (async function* () {
+        yield { type: 'response.output_text.delta', delta: 'partial' };
+        yield {
+          type: 'response.incomplete',
+          response: {
+            id: 'r1',
+            model: 'gpt-4o',
+            status: 'incomplete',
+            usage: { input_tokens: 9, output_tokens: 16 },
+          },
+        };
+      })();
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      const generator = OpenAIWrapper._responsesGenerator({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.responses',
+        response: stream,
+        span,
+      });
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of generator) {
+        // drain
+      }
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_RESPONSE_ID, 'r1');
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        16
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON,
+        ['incomplete']
+      );
+    });
+
+    it('should keep usage and status when the stream ends on response.failed', async () => {
+      const mockArgs = [{ model: 'gpt-4o', input: 'hi', stream: true }];
+      const stream = (async function* () {
+        yield { type: 'response.output_text.delta', delta: 'partial' };
+        yield {
+          type: 'response.failed',
+          response: {
+            id: 'r1',
+            model: 'gpt-4o',
+            status: 'failed',
+            usage: { input_tokens: 9, output_tokens: 16 },
+          },
+        };
+      })();
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      const generator = OpenAIWrapper._responsesGenerator({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.responses',
+        response: stream,
+        span,
+      });
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of generator) {
+        // drain
+      }
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_RESPONSE_ID, 'r1');
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        16
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON,
+        ['failed']
+      );
+    });
   });
 });

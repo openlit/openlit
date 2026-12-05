@@ -1083,9 +1083,10 @@ def common_response_logic(
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_TOOL_CALL_ID, ", ".join(filter(None, ids))
         )
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
-        )
+        if capture_message_content:
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
+            )
 
     # Built-in tool attributes (Responses API)
     if hasattr(scope, "_built_in_tools") and scope._built_in_tools:
@@ -1579,9 +1580,10 @@ def common_chat_logic(
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_TOOL_CALL_ID, ", ".join(filter(None, ids))
         )
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
-        )
+        if capture_message_content:
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
+            )
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(

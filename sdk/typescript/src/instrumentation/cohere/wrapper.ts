@@ -154,6 +154,7 @@ export default class CohereWrapper extends BaseWrapper {
       return async function (this: any, ...args: any[]) {
         if (isFrameworkLlmActive()) return originalMethod.apply(this, args);
         const requestModel = args[0]?.model || 'command-r-plus-08-2024';
+        const requestSnapshot = { ...args[0] };
         const spanName = `${SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT} ${requestModel}`;
         const effectiveCtx = getFrameworkParentContext() ?? context.active();
         const span = tracer.startSpan(spanName, {
@@ -165,7 +166,7 @@ export default class CohereWrapper extends BaseWrapper {
             return originalMethod.apply(this, args);
           })
           .then((response: any) => {
-            return CohereWrapper._chat({ args, genAIEndpoint, response, span });
+            return CohereWrapper._chat({ args: [requestSnapshot], genAIEndpoint, response, span });
           })
           .catch((e: any) => {
             OpenLitHelper.handleException(span, e);
@@ -190,6 +191,7 @@ export default class CohereWrapper extends BaseWrapper {
       return async function (this: any, ...args: any[]) {
         if (isFrameworkLlmActive()) return originalMethod.apply(this, args);
         const requestModel = args[0]?.model || 'command-r-plus-08-2024';
+        const requestSnapshot = { ...args[0] };
         const spanName = `${SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT} ${requestModel}`;
         const effectiveCtx = getFrameworkParentContext() ?? context.active();
         const span = tracer.startSpan(spanName, {
@@ -204,7 +206,7 @@ export default class CohereWrapper extends BaseWrapper {
             return OpenLitHelper.createStreamProxy(
               response,
               CohereWrapper._chatGenerator({
-                args,
+                args: [requestSnapshot],
                 genAIEndpoint,
                 response,
                 span,
@@ -345,17 +347,25 @@ export default class CohereWrapper extends BaseWrapper {
     const {
       message,
       messages,
-      frequency_penalty = 0,
-      max_tokens = null,
-      presence_penalty = 0,
+      frequency_penalty: frequencyPenaltySnake,
+      frequencyPenalty: frequencyPenaltyCamel,
+      max_tokens: maxTokensSnake,
+      maxTokens: maxTokensCamel,
+      presence_penalty: presencePenaltySnake,
+      presencePenalty: presencePenaltyCamel,
       seed = null,
-      stop_sequences = null,
+      stop_sequences: stopSequencesSnake,
+      stopSequences: stopSequencesCamel,
       temperature = 1,
       p: topP,
       k: topK,
       user,
       tools: _tools,
     } = args[0];
+    const frequency_penalty = frequencyPenaltyCamel ?? frequencyPenaltySnake ?? 0;
+    const max_tokens = maxTokensCamel ?? maxTokensSnake ?? null;
+    const presence_penalty = presencePenaltyCamel ?? presencePenaltySnake ?? 0;
+    const stop_sequences = stopSequencesCamel ?? stopSequencesSnake ?? null;
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, topP ?? 1);
     if (topK != null) {

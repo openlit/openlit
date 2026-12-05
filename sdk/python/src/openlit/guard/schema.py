@@ -8,6 +8,7 @@ Phases: postflight only.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from typing import Any, Dict, NoReturn, Optional
 
 from openlit.guard._base import Guard, GuardPhase, GuardResult
@@ -33,7 +34,7 @@ def _validate_json_schema(
             "object": dict,
             "array": list,
             "string": str,
-            "number": (int, float),
+            "number": (int, float, Decimal),
             "integer": int,
             "boolean": bool,
             "null": type(None),
@@ -48,6 +49,10 @@ def _validate_json_schema(
             # as a separate primitive type from numbers.
             if name in ("integer", "number") and isinstance(data, bool):
                 return False
+            if name == "integer" and isinstance(data, (float, Decimal)):
+                if isinstance(data, Decimal):
+                    return data.is_finite() and data == data.to_integral_value()
+                return data.is_integer()
             return isinstance(data, type_map[name])
 
         if known and not any(matches(name) for name in known):
@@ -95,6 +100,7 @@ class Schema(Guard):
         If ``True``, just verify the output is parseable JSON.
     schema : dict, optional
         A JSON-schema-like dict to validate against.
+        Integer schemas accept numbers with no fractional part, including ``1.0``.
     """
 
     name = "schema"
@@ -115,7 +121,9 @@ class Schema(Guard):
         stripped = text.strip()
 
         try:
-            parsed = json.loads(stripped, parse_constant=_reject_json_constant)
+            parsed = json.loads(
+                stripped, parse_float=Decimal, parse_constant=_reject_json_constant
+            )
         except (json.JSONDecodeError, ValueError) as exc:
             return GuardResult(
                 action=self._action,

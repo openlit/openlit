@@ -233,6 +233,194 @@ describe('CohereWrapper', () => {
       });
     });
 
+    it('should record camelCase request parameters from the Cohere SDK', async () => {
+      const mockArgs = [
+        {
+          model: 'command-r-plus',
+          message: 'test message',
+          maxTokens: 64,
+          frequencyPenalty: 0.4,
+          presencePenalty: 0.2,
+          stopSequences: ['END'],
+        },
+      ];
+      const mockResult = {
+        response_id: '123',
+        meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+        text: 'response text',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        64
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
+        ['END']
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
+        0.4
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY,
+        0.2
+      );
+    });
+
+    it('should prefer camelCase over snake_case request parameters', async () => {
+      const mockArgs = [
+        {
+          model: 'command-r-plus',
+          message: 'test message',
+          maxTokens: 64,
+          max_tokens: 10,
+          frequencyPenalty: 0,
+          frequency_penalty: 0.9,
+        },
+      ];
+      const mockResult = {
+        response_id: '123',
+        meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+        text: 'response text',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        64
+      );
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
+        10
+      );
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
+        expect.anything()
+      );
+    });
+
+    it('should record and hash a p of 0 as 0', async () => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+      const stamp = jest.spyOn(CohereWrapper, '_stampAgentVersion');
+
+      await CohereWrapper._chatCommonSetter({
+        args: [{ model: 'command-r-plus', message: 'test message', p: 0 }],
+        genAIEndpoint: 'cohere.chat',
+        result: {
+          response_id: '123',
+          meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+          text: 'response text',
+          finishReason: 'stop',
+        },
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0);
+      expect(stamp).toHaveBeenCalledWith(span, expect.objectContaining({ top_p: 0 }));
+    });
+
+    it('should record the values sent even if the options object is mutated mid-call', async () => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+      const options: Record<string, unknown> = {
+        model: 'command-r-plus',
+        message: 'test message',
+        maxTokens: 64,
+        frequencyPenalty: 0.4,
+      };
+      const original = jest.fn(async (opts: Record<string, unknown>) => {
+        opts.maxTokens = 10;
+        opts.frequencyPenalty = 0.9;
+        return {
+          response_id: '123',
+          meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+          text: 'response text',
+          finishReason: 'stop',
+        };
+      });
+      const tracer = { startSpan: jest.fn().mockReturnValue(span) } as any;
+
+      await CohereWrapper._patchChat(tracer)(original)(options);
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 64);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.4);
+      expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
+      expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.9);
+    });
+
+    it('should record the values sent even if the options object is mutated mid-stream', async () => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+      jest
+        .spyOn(OpenLitHelper, 'createStreamProxy')
+        .mockImplementation(async (_stream: any, generator: any) => generator);
+      const options: Record<string, unknown> = {
+        model: 'command-r-plus',
+        message: 'test message',
+        maxTokens: 64,
+        frequencyPenalty: 0.4,
+      };
+      const original = jest.fn(async (opts: Record<string, unknown>) =>
+        (async function* () {
+          opts.maxTokens = 10;
+          opts.frequencyPenalty = 0.9;
+          yield {
+            eventType: 'stream-end',
+            response: {
+              response_id: '123',
+              meta: { billedUnits: { inputTokens: 10, outputTokens: 20 } },
+              text: 'response text',
+              finishReason: 'COMPLETE',
+            },
+          };
+        })()
+      );
+      const tracer = { startSpan: jest.fn().mockReturnValue(span) } as any;
+
+      const stream = await CohereWrapper._patchChatStream(tracer)(original)(options);
+      for await (const _chunk of stream) {
+        void _chunk;
+      }
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 64);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.4);
+      expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
+      expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.9);
+    });
+
     it('should handle tool calls properly', async () => {
       const mockArgs = [
         {
