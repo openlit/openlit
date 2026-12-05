@@ -168,6 +168,18 @@ describe('OpenAIWrapper', () => {
         SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
         5
       );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        true
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        5
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        15
+      );
       expect(metricParams).toEqual({
         genAIEndpoint: mockGenAIEndpoint,
         model: 'gpt-3.5-turbo',
@@ -175,6 +187,54 @@ describe('OpenAIWrapper', () => {
         cost: 0.5,
         aiSystem: 'openai',
       });
+    });
+
+    it('records a reported zero reasoning count', async () => {
+      const mockArgs = [
+        {
+          model: 'o3-mini',
+          messages: [{ role: 'user', content: 'test message' }],
+        },
+      ];
+      const mockResult = {
+        id: '123',
+        model: 'o3-mini',
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 20,
+          total_tokens: 30,
+          completion_tokens_details: { reasoning_tokens: 0 },
+        },
+        choices: [
+          {
+            message: { content: 'response text', role: 'assistant' },
+            finish_reason: 'stop',
+          },
+        ],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await OpenAIWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        true
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        0
+      );
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+        0
+      );
     });
 
     it('should handle tool calls properly', async () => {
