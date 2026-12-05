@@ -15,8 +15,10 @@ import "strings"
 
 // Rate captures input + output rates for a model family.
 //
-// Anthropic prompt caching has *two* rates that differ by ~12x:
-//   - cache reads (re-using a previously cached prefix) cost ~0.10x input
+// Anthropic prompt caching has *two* rates that differ by ~12x or more:
+//   - cache reads (re-using a previously cached prefix) cost 0.10x input
+//     on most models, but 0.05x on Opus 5.5 / Sonnet 5.5 and 0.025x on
+//     Fable / Mythos 5.1 and 5.2, so set the read rate per model
 //   - cache writes (creating / refreshing a cache entry) cost ~1.25x input
 //
 // We model them as separate fields. OpenAI's caching is implicit and
@@ -121,7 +123,8 @@ type entry struct {
 //
 // CacheCreationPer1M (Anthropic + GPT-5.6) is set when the provider
 // bills cache writes separately. CachedReadPer1M is ~10% of input for
-// Anthropic / most OpenAI; Cursor first-party models publish flat
+// most Anthropic / OpenAI models (less on some Claude 5 models, see the
+// Claude 5 entries); Cursor first-party models publish flat
 // cache-read rates. Vendors without a separate cache-write signal
 // leave CacheCreationPer1M at 0.
 var table = []entry{
@@ -200,7 +203,7 @@ var table = []entry{
 		// Claude Sonnet 5.5: $2/$10, cache read $0.10 (0.05x). Must
 		// precede the "claude-sonnet-5" substring entry, which would
 		// otherwise match.
-		match: []string{"claude-sonnet-5-5", "claude-sonnet-5.5"},
+		match: []string{"claude-sonnet-5-5", "claude-sonnet-5.5", "claude-5-5-sonnet", "claude-5.5-sonnet"},
 		rate:  Rate{InputPer1M: 2.00, OutputPer1M: 10.00, CachedReadPer1M: 0.10, CacheCreationPer1M: 2.50},
 	},
 	{
