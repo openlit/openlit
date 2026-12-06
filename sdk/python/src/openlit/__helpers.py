@@ -840,6 +840,15 @@ def create_db_metrics_attributes(
     return attributes
 
 
+def _scheme_default_port(scheme: Any, fallback: int) -> int:
+    """
+    Port a URL without an explicit port connects to: 80 for http, 443 for https.
+    Keeps the caller's default when the scheme is missing or unknown.
+    """
+    scheme = scheme.decode() if isinstance(scheme, bytes) else scheme
+    return {"http": 80, "https": 443}.get(str(scheme).lower(), fallback) if scheme else fallback
+
+
 def set_server_address_and_port(
     client_instance: Any, default_server_address: str, default_server_port: int
 ) -> Tuple[str, int]:
@@ -873,7 +882,17 @@ def set_server_address_and_port(
             if base_url.startswith(("http://", "https://")):
                 url = urlparse(base_url)
                 server_address = url.hostname or default_server_address
-                server_port = url.port if url.port is not None else default_server_port
+                try:
+                    url_port = url.port
+                except ValueError:  # e.g. "http://host:99999"
+                    # An invalid explicit port is not a portless URL, so do not
+                    # infer a scheme port for it.
+                    url_port = default_server_port
+                server_port = (
+                    url_port
+                    if url_port is not None
+                    else _scheme_default_port(url.scheme, default_server_port)
+                )
             else:
                 # If it's just a hostname (like Pinecone's case), use it directly
                 server_address = base_url
@@ -881,7 +900,13 @@ def set_server_address_and_port(
         else:  # base_url might not be a str; handle as an object.
             server_address = getattr(base_url, "host", None) or default_server_address
             port_attr = getattr(base_url, "port", None)
-            server_port = port_attr if port_attr is not None else default_server_port
+            server_port = (
+                port_attr
+                if port_attr is not None
+                else _scheme_default_port(
+                    getattr(base_url, "scheme", None), default_server_port
+                )
+            )
     else:  # no base_url or endpoint provided; use defaults.
         server_address = default_server_address
         server_port = default_server_port
