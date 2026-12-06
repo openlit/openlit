@@ -37,7 +37,7 @@ def test_string_base_url_uses_scheme_default_port(base_url, default_port, expect
 )
 def test_httpx_url_base_url_uses_scheme_default_port(base_url, expected):
     """httpx reports port None for a scheme's default port, as the OpenAI client's base_url does."""
-    assert set_server_address_and_port(_client(httpx.URL(base_url)), "api.openai.com", 443) == expected
+    assert set_server_address_and_port(_client(httpx.URL(base_url)), "api.openai.com", 11434) == expected
 
 
 def test_object_without_scheme_keeps_provider_default_port():
@@ -57,8 +57,8 @@ def test_bare_hostname_keeps_provider_default_port():
 
 def test_out_of_range_port_falls_back_instead_of_raising():
     """urlparse raises ValueError for an invalid port; instrumentation must not break the call."""
-    assert set_server_address_and_port(_client("http://h:99999"), "api.example.com", 443) == ("h", 80)
-    assert set_server_address_and_port(_client("https://h:99999"), "api.example.com", 80) == ("h", 443)
+    assert set_server_address_and_port(_client("http://h:99999"), "api.example.com", 443) == ("h", 443)
+    assert set_server_address_and_port(_client("https://h:99999"), "api.example.com", 80) == ("h", 80)
 
 
 def test_no_base_url_uses_defaults():

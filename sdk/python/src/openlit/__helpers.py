@@ -885,7 +885,9 @@ def set_server_address_and_port(
                 try:
                     url_port = url.port
                 except ValueError:  # e.g. "http://host:99999"
-                    url_port = None
+                    # An invalid explicit port is not a portless URL, so do not
+                    # infer a scheme port for it.
+                    url_port = default_server_port
                 server_port = (
                     url_port
                     if url_port is not None
