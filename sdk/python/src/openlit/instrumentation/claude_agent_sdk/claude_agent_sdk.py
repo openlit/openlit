@@ -343,18 +343,29 @@ def _inject_hooks(options, tracker, subagent_tracker=None):
     return replace(options, hooks=hooks)
 
 
-def _get_or_create_options(kwargs):
-    """Return the ClaudeAgentOptions from *kwargs*, creating one if absent."""
+def _get_or_create_options(args, kwargs):
+    """Return ``(options, args, kwargs)`` with an options object in place.
+
+    Older SDKs accept ``query(prompt, options, transport)`` positionally while
+    newer ones make the parameters keyword-only, so a created options object
+    must go back into the slot the caller used.
+    """
     try:
         from claude_agent_sdk.types import ClaudeAgentOptions
     except ImportError:
-        return kwargs.get("options"), kwargs
+        return kwargs.get("options"), args, kwargs
+
+    if len(args) > 1:
+        if args[1] is None:
+            options = ClaudeAgentOptions()
+            return options, (args[0], options, *args[2:]), kwargs
+        return args[1], args, kwargs
 
     options = kwargs.get("options")
     if options is None:
         options = ClaudeAgentOptions()
         kwargs["options"] = options
-    return options, kwargs
+    return options, args, kwargs
 
 
 # ---------------------------------------------------------------------------
@@ -630,7 +641,7 @@ def wrap_query(
                 yield msg
             return
 
-        options, kwargs = _get_or_create_options(kwargs)
+        options, args, kwargs = _get_or_create_options(args, kwargs)
         agent_entity = resolve_agent_display_name(options)
         span_name = generate_span_name("query", agent_entity)
         span = tracer.start_span(span_name, kind=SpanKind.INTERNAL)
@@ -657,7 +668,7 @@ def wrap_query(
         aggregate_usage = {"input_tokens": 0, "output_tokens": 0}
 
         try:
-            prompt = kwargs.get("prompt")
+            prompt = args[0] if args else kwargs.get("prompt")
 
             if prompt and capture_message_content:
                 chat_state["pending_input"] = [
@@ -668,7 +679,10 @@ def wrap_query(
                 ]
 
             options = _inject_hooks(options, tool_tracker, subagent_tracker)
-            kwargs["options"] = options
+            if len(args) > 1:
+                args = (args[0], options, *args[2:])
+            else:
+                kwargs["options"] = options
 
             set_initial_span_attributes(
                 span,

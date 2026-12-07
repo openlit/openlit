@@ -49,6 +49,7 @@ def fake_sdk(monkeypatch):
     package = types.ModuleType("claude_agent_sdk")
     types_module = types.ModuleType("claude_agent_sdk.types")
     types_module.HookMatcher = _FakeHookMatcher
+    types_module.ClaudeAgentOptions = _FakeOptions
     package.types = types_module
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", package)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk.types", types_module)
@@ -144,6 +145,29 @@ async def test_reusing_options_does_not_accumulate_instrumentation_hooks(
             assert event in injected.hooks
             expected = 2 if event == "PreToolUse" else 1
             assert len(injected.hooks[event]) == expected
+
+
+@pytest.mark.asyncio
+async def test_positional_options_are_replaced_in_place(fake_sdk):
+    """``query(prompt, options)`` must not also receive an ``options`` keyword."""
+    tracer, _ = _tracer_and_exporter()
+    wrapper = _wrapper(tracer)
+    options = _FakeOptions()
+    seen = []
+
+    async def wrapped(*args, **kwargs):
+        seen.append((args, kwargs))
+        if False:  # pragma: no cover - makes this an async generator
+            yield
+
+    async for _message in wrapper(wrapped, None, ("hi", options), {}):
+        pass
+
+    args, kwargs = seen[0]
+    assert kwargs == {}
+    assert len(args) == 2
+    assert args[1] is not options
+    assert options.hooks is None
 
 
 @pytest.mark.asyncio
