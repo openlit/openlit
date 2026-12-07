@@ -746,7 +746,10 @@ def common_embedding_logic(
 
     json_body = scope._kwargs.get("json", {}) or {}
     request_model = json_body.get("model") or scope._kwargs.get("model", "llama3.2")
-    prompt_val = json_body.get("prompt", scope._kwargs.get("prompt", ""))
+    # /api/embeddings sends "prompt"; /api/embed sends "input" (a string or a list)
+    prompt_val = json_body.get("prompt", scope._kwargs.get("prompt"))
+    if prompt_val is None:
+        prompt_val = json_body.get("input", scope._kwargs.get("input", ""))
     input_tokens = general_tokens(str(prompt_val))
     is_stream = False  # Ollama embeddings are not streaming
 
