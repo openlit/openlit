@@ -156,3 +156,18 @@ def test_slim_distribution_emits_agent_span(monkeypatch, request):
     agent = Agent(TestModel(custom_output_text="Paris"), name="helper")
     assert agent.run_sync("Capital of France?").output == "Paris"
     assert len(_agent_spans(exporter.get_finished_spans(), "helper")) == 1
+
+
+def test_full_distribution_is_used_when_slim_is_absent(monkeypatch):
+    distribution = importlib.metadata.distribution
+
+    def without_slim(name):
+        if name == "pydantic-ai-slim":
+            raise importlib.metadata.PackageNotFoundError(name)
+        return distribution(name)
+
+    monkeypatch.setattr(importlib.metadata, "distribution", without_slim)
+
+    assert PydanticAIInstrumentor().instrumentation_dependencies() == (
+        "pydantic-ai >= 0.2.17",
+    )
