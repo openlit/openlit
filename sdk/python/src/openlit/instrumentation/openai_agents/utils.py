@@ -11,7 +11,9 @@ available at ``on_span_end`` -- all attribute setting therefore happens
 in ``process_span_end``.
 """
 
+import dataclasses
 import json
+import os
 import time
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
@@ -26,6 +28,35 @@ from openlit.__helpers import (
 from openlit.semcov import SemanticConvention
 
 _OPENAI_SERVER_ADDRESS, _OPENAI_SERVER_PORT = get_server_address_for_provider("openai")
+
+
+def trace_include_sensitive_data():
+    """Return the Agents SDK's global sensitive-data setting.
+
+    Mirrors the SDK's ``RunConfig.trace_include_sensitive_data`` default and
+    falls back to the same environment variable when the SDK cannot be read,
+    so an opt-out is never silently ignored.
+    """
+    try:
+        from agents.run_config import _default_trace_include_sensitive_data
+
+        return bool(_default_trace_include_sensitive_data())
+    except Exception:
+        pass
+    try:
+        from agents import RunConfig
+
+        for field in dataclasses.fields(RunConfig):
+            if field.name == "trace_include_sensitive_data":
+                if field.default_factory is not dataclasses.MISSING:
+                    return bool(field.default_factory())
+                if field.default is not dataclasses.MISSING:
+                    return bool(field.default)
+                break
+    except Exception:
+        pass
+    value = os.getenv("OPENAI_AGENTS_TRACE_INCLUDE_SENSITIVE_DATA", "true")
+    return value.strip().lower() in ("1", "true", "yes", "on")
 
 # ---------------------------------------------------------------------------
 # OTel GenAI operation mapping   (SDK span_data.type  ->  gen_ai.operation.name)

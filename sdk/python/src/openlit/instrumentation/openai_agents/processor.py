@@ -26,6 +26,7 @@ from openlit.instrumentation.openai_agents.utils import (
     get_span_kind,
     generate_span_name,
     process_span_end,
+    trace_include_sensitive_data,
 )
 
 _OPENAI_SERVER_ADDRESS, _OPENAI_SERVER_PORT = get_server_address_for_provider("openai")
@@ -306,7 +307,9 @@ class OpenLITTracingProcessor(TracingProcessor):
                 version=self.version,
                 environment=self.environment,
                 application_name=self.application_name,
-                capture_message_content=self.capture_message_content,
+                capture_message_content=(
+                    self.capture_message_content and trace_include_sensitive_data()
+                ),
                 metrics=self.metrics,
                 disable_metrics=self.disable_metrics,
                 conversation_id=conversation_id,
