@@ -84,8 +84,9 @@ def test_embed_endpoint_records_span_with_input(exporter, is_async):
     attributes = spans[0].attributes
     assert attributes["gen_ai.operation.name"] == "embeddings"
     assert attributes["gen_ai.request.model"] == "nomic-embed-text"
-    assert attributes["gen_ai.usage.input_tokens"] > 0
-    assert "alpha" in str(attributes["gen_ai.input.messages"])
+    # tokens are counted per batch item ("alpha" -> 3, "beta" -> 2), not from the list's repr
+    assert attributes["gen_ai.usage.input_tokens"] == 5
+    assert list(attributes["gen_ai.input.messages"]) == ["alpha", "beta"]
 
 
 @pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
@@ -95,7 +96,8 @@ def test_embed_endpoint_accepts_string_input(exporter, is_async):
         exporter, "/api/embed", {"model": "nomic-embed-text", "input": "alpha"}, is_async=is_async
     )
     assert len(spans) == 1
-    assert "alpha" in str(spans[0].attributes["gen_ai.input.messages"])
+    assert spans[0].attributes["gen_ai.input.messages"] == "alpha"
+    assert spans[0].attributes["gen_ai.usage.input_tokens"] == 3
 
 
 @pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
