@@ -690,7 +690,10 @@ export default class OllamaWrapper extends BaseWrapper {
 
             const promptVal = args[0]?.input || args[0]?.prompt || '';
             const promptText = typeof promptVal === 'string' ? promptVal : JSON.stringify(promptVal);
-            const inputTokens = OpenLitHelper.generalTokens(promptText);
+            const inputTokens =
+              typeof response?.prompt_eval_count === 'number'
+                ? response.prompt_eval_count
+                : OpenLitHelper.generalTokens(promptText);
 
             const pricingInfo = OpenlitConfig.pricingInfo || {};
             const cost = OpenLitHelper.getEmbedModelCost(requestModel, pricingInfo, inputTokens);
