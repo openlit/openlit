@@ -77,7 +77,8 @@ function mergeCustomEventAttributes(eventAttributes: Attributes): void {
 const HEX_RE = /^[0-9a-fA-F]+$/;
 
 function validHexId(value: string, expectedLen: number): boolean {
-  return value.length === expectedLen && HEX_RE.test(value);
+  // An all-zero id is OTel's invalid id and cannot be correlated with a span.
+  return value.length === expectedLen && HEX_RE.test(value) && /[1-9a-fA-F]/.test(value);
 }
 
 function spanFromIds(traceId: string, spanId: string): Span | undefined {
@@ -101,10 +102,21 @@ function resolveTargetSpan(options: LogScoreOptions): Span | undefined {
   // whatever span happens to be active (for example the request span of a
   // feedback handler). Invalid ids return undefined rather than falling back
   // to the active span, which would attach the score to the wrong trace.
+  const activeSpan = trace.getActiveSpan();
   if (options.traceId && options.spanId) {
+    // The ids may name the active span itself; keep it so the score is still
+    // recorded on the span when log events are off.
+    const active = activeSpan?.spanContext();
+    if (
+      activeSpan?.isRecording() &&
+      active?.traceId.toLowerCase() === options.traceId.toLowerCase() &&
+      active?.spanId.toLowerCase() === options.spanId.toLowerCase()
+    ) {
+      return activeSpan;
+    }
     return spanFromIds(options.traceId, options.spanId);
   }
-  return trace.getActiveSpan() ?? undefined;
+  return activeSpan ?? undefined;
 }
 
 function emitScoreLogEvent(eventAttributes: Attributes, targetSpan: Span): boolean {
