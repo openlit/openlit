@@ -60,6 +60,26 @@ describe('Schema guard with a list of types', () => {
     expect(badItem.explanation).toContain('at .tags[1]');
   });
 
+  it.each([{ type: 'object' }, { type: ['object', 'null'] }])(
+    'only counts the object\'s own keys as fields: %j',
+    (base) => {
+      const guard = new Schema({
+        schema: {
+          ...base,
+          required: ['constructor'],
+          properties: { toString: { type: 'string' } },
+        },
+      });
+
+      const missing = guard.evaluate('{}');
+      expect(missing.action).toBe(GuardAction.DENY);
+      expect(missing.explanation).toContain("Missing required field 'constructor'");
+
+      expect(guard.evaluate('{"constructor": 1}').action).toBe(GuardAction.ALLOW);
+      expect(guard.evaluate('{"constructor": 1, "toString": 2}').action).toBe(GuardAction.DENY);
+    },
+  );
+
   it.each([
     [['strng', 'null'], '42', GuardAction.DENY],
     [['strng', 'null'], 'null', GuardAction.ALLOW],

@@ -46,16 +46,19 @@ function validateJsonSchema(
 
   if (types.includes('object') && TYPE_CHECKERS.object(data)) {
     const dataObj = data as Record<string, unknown>;
+    // Only the object's own keys are fields. `in` would also see inherited
+    // names such as `constructor` or `toString`.
+    const hasField = (name: string) => Object.prototype.hasOwnProperty.call(dataObj, name);
     const required = (schema.required as string[]) || [];
     for (const fieldName of required) {
-      if (!(fieldName in dataObj)) {
+      if (!hasField(fieldName)) {
         return `Missing required field '${fieldName}' at ${path || 'root'}`;
       }
     }
 
     const properties = (schema.properties as Record<string, Record<string, unknown>>) || {};
     for (const [propName, propSchema] of Object.entries(properties)) {
-      if (propName in dataObj) {
+      if (hasField(propName)) {
         const err = validateJsonSchema(dataObj[propName], propSchema, `${path}.${propName}`);
         if (err) return err;
       }
