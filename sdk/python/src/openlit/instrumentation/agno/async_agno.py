@@ -50,10 +50,14 @@ def async_general_wrap(
         if gen_ai_endpoint == "workflow_arun" and _agno_workflow_active.get():
             return wrapped(*args, **kwargs)
 
-        # Streaming agent/team runs: return async generator wrapper
-        if gen_ai_endpoint in ("agent_arun", "agent_acontinue_run") and kwargs.get(
-            "stream", False
-        ):
+        stream = kwargs.get("stream")
+        # The public arun inherits the instance's default. Older private
+        # handlers run after Agno has already selected the mode.
+        if stream is None and getattr(wrapped, "__name__", None) == "arun":
+            stream = getattr(instance, "stream", None)
+
+        # Streaming agent/team runs return an async generator.
+        if gen_ai_endpoint in ("agent_arun", "agent_acontinue_run") and stream:
             return _arun_stream_wrapper(
                 wrapped,
                 instance,
@@ -70,7 +74,7 @@ def async_general_wrap(
                 disable_metrics,
             )
 
-        if gen_ai_endpoint == "team_arun" and kwargs.get("stream", False):
+        if gen_ai_endpoint == "team_arun" and stream:
             return _team_arun_stream_wrapper(
                 wrapped,
                 instance,
