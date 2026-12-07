@@ -1,3 +1,4 @@
+import { StringDecoder } from 'string_decoder';
 import { Span, SpanKind, Tracer, context, trace, Attributes } from '@opentelemetry/api';
 import OpenlitConfig from '../../config';
 import OpenLitHelper, {
@@ -298,6 +299,8 @@ class AzureAIInferenceWrapper extends BaseWrapper {
     }
 
     let pending = '';
+    // One decoder per stream, so a character split across chunks stays whole.
+    const decoder = new StringDecoder('utf8');
 
     const readable = body;
     const _originalPipe = readable.pipe?.bind(readable);
@@ -358,7 +361,7 @@ class AzureAIInferenceWrapper extends BaseWrapper {
     if (typeof readable.on === 'function') {
       readable.on('data', (chunk: Buffer | string) => {
         timestamps.push(Date.now());
-        const text = typeof chunk === 'string' ? chunk : chunk.toString();
+        const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
         pending += text;
         const lines = pending.split('\n');
         pending = lines.pop() || '';
@@ -367,10 +370,12 @@ class AzureAIInferenceWrapper extends BaseWrapper {
         }
       });
       readable.on('end', () => {
+        pending += decoder.end();
         if (pending.trim()) processSseLine(pending.trim());
         finalize();
       });
       readable.on('close', () => {
+        pending += decoder.end();
         if (pending.trim()) processSseLine(pending.trim());
         finalize();
       });
