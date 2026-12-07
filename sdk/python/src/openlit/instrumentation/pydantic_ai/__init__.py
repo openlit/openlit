@@ -4,6 +4,7 @@ from typing import Collection
 import importlib.metadata
 from opentelemetry import trace
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
+from opentelemetry.instrumentation.utils import unwrap
 from wrapt import wrap_function_wrapper
 
 from openlit._config import OpenlitConfig
@@ -27,6 +28,8 @@ class PydanticAIInstrumentor(BaseInstrumentor):
     An instrumentor for Pydantic AI's client library.
     """
 
+    _wrapped_methods: list[tuple[str, str]]
+
     def instrumentation_dependencies(self) -> Collection[str]:
         return _instruments
 
@@ -40,7 +43,14 @@ class PydanticAIInstrumentor(BaseInstrumentor):
         disable_metrics = kwargs.get("disable_metrics")
         version = importlib.metadata.version("pydantic-ai")
 
-        wrap_function_wrapper(
+        self._wrapped_methods = []
+
+        def wrap(module, method, wrapper):
+            wrap_function_wrapper(module, method, wrapper)
+            owner, attribute = method.rsplit(".", 1)
+            self._wrapped_methods.append((f"{module}.{owner}", attribute))
+
+        wrap(
             "pydantic_ai.agent",
             "Agent.__init__",
             agent_create(
@@ -55,7 +65,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
             ),
         )
 
-        wrap_function_wrapper(
+        wrap(
             "pydantic_ai.agent",
             "Agent.run_sync",
             agent_run(
@@ -70,7 +80,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
             ),
         )
 
-        wrap_function_wrapper(
+        wrap(
             "pydantic_ai.agent",
             "Agent.run",
             async_agent_run(
@@ -89,7 +99,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
         # These wrap internal Pydantic AI graph execution components
         try:
             # Agent.iter() - Graph execution iterator
-            wrap_function_wrapper(
+            wrap(
                 "pydantic_ai.agent",
                 "Agent.iter",
                 graph_execution(
@@ -109,7 +119,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
 
         try:
             # UserPromptNode.run() - User prompt processing
-            wrap_function_wrapper(
+            wrap(
                 "pydantic_ai._agent_graph",
                 "UserPromptNode.run",
                 user_prompt_processing(
@@ -129,7 +139,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
 
         try:
             # ModelRequestNode.run() - Model request processing
-            wrap_function_wrapper(
+            wrap(
                 "pydantic_ai._agent_graph",
                 "ModelRequestNode.run",
                 model_request_processing(
@@ -149,7 +159,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
 
         try:
             # CallToolsNode.run() - Tool calls processing
-            wrap_function_wrapper(
+            wrap(
                 "pydantic_ai._agent_graph",
                 "CallToolsNode.run",
                 tool_calls_processing(
@@ -168,5 +178,6 @@ class PydanticAIInstrumentor(BaseInstrumentor):
             pass
 
     def _uninstrument(self, **kwargs):
-        # Proper uninstrumentation logic to revert patched methods
-        pass
+        for owner, attribute in reversed(self._wrapped_methods):
+            unwrap(owner, attribute)
+        self._wrapped_methods.clear()

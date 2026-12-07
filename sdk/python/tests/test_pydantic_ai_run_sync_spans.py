@@ -57,7 +57,8 @@ def exporter(monkeypatch):
     try:
         yield exp
     finally:
-        instrumentor.uninstrument()
+        if instrumentor.is_instrumented_by_opentelemetry:
+            instrumentor.uninstrument()
 
 
 def _agent_spans(spans, agent_name):
@@ -128,3 +129,21 @@ def test_agent_called_from_run_sync_tool_keeps_its_span(exporter):
     delegate_spans = _agent_spans(spans, "delegate")
     assert len(parent_spans) == 1, [span.name for span in parent_spans]
     assert len(delegate_spans) == 1, [span.name for span in delegate_spans]
+
+
+def test_uninstrument_stops_emitting_agent_spans(exporter):
+    from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
+    from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
+        TestModel,
+    )
+
+    agent = Agent(TestModel(custom_output_text="Paris"), name="helper")
+    assert agent.run_sync("Capital of France?").output == "Paris"
+    assert len(_agent_spans(exporter.get_finished_spans(), "helper")) == 1
+
+    PydanticAIInstrumentor().uninstrument()
+    exporter.clear()
+
+    agent = Agent(TestModel(custom_output_text="Rome"), name="helper")
+    assert agent.run_sync("Capital of Italy?").output == "Rome"
+    assert not exporter.get_finished_spans()
