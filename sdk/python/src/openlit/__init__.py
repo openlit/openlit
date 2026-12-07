@@ -529,7 +529,7 @@ def get_prompt(
     # Prepare the payload
     payload = {
         "name": name,
-        "promptId": prompt_id,
+        "id": prompt_id,
         "version": version,
         "shouldCompile": should_compile,
         "variables": variables,
