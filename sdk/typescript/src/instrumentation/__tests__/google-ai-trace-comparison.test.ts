@@ -314,4 +314,80 @@ describe('Google AI Studio Cross-Language Trace Comparison', () => {
       );
     });
   });
+
+  describe('Request parameters as @google/generative-ai passes them', () => {
+    const response = {
+      response: {
+        modelVersion: 'gemini-2.0-flash',
+        candidates: [{ content: { parts: [{ text: 'Hi' }], role: 'model' }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1, totalTokenCount: 3 },
+      },
+    };
+
+    // Calls the patched generateContent as the SDK does: `this` is the GenerativeModel
+    // from getGenerativeModel(), which keeps generationConfig, systemInstruction and tools.
+    const generateContent = async (model: any, ...args: any[]) => {
+      const tracer: any = { startSpan: jest.fn().mockReturnValue(mockSpan) };
+      const original = jest.fn().mockResolvedValue(response);
+      const patched = GoogleAIWrapper._patchGenerateContent(tracer)(original);
+      return patched.apply(model, args);
+    };
+
+    it('records the generationConfig passed with the request', async () => {
+      await generateContent(
+        { model: 'models/gemini-2.0-flash', generationConfig: {} },
+        {
+          contents: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+          generationConfig: { temperature: 0.3, maxOutputTokens: 64, topP: 0.8 },
+        }
+      );
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, 0.3);
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 64);
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.8);
+    });
+
+    it('records the generationConfig given to getGenerativeModel', async () => {
+      await generateContent(
+        {
+          model: 'models/gemini-2.0-flash',
+          generationConfig: { temperature: 0.2, maxOutputTokens: 128, topK: 40 },
+        },
+        'Hi'
+      );
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, 0.2);
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 128);
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_K, 40);
+    });
+
+    it('lets the request generationConfig replace the model one, as the SDK does', async () => {
+      await generateContent(
+        {
+          model: 'models/gemini-2.0-flash',
+          generationConfig: { temperature: 0.9, maxOutputTokens: 512 },
+        },
+        { contents: [{ role: 'user', parts: [{ text: 'Hi' }] }], generationConfig: { temperature: 0.1 } }
+      );
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, 0.1);
+      expect(mockSpan.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 512);
+    });
+
+    it('records the systemInstruction given to getGenerativeModel', async () => {
+      await generateContent(
+        {
+          model: 'models/gemini-2.0-flash',
+          generationConfig: {},
+          systemInstruction: { role: 'system', parts: [{ text: 'Answer briefly.' }] },
+        },
+        'Hi'
+      );
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_SYSTEM_INSTRUCTIONS,
+        JSON.stringify([{ type: 'text', content: 'Answer briefly.' }])
+      );
+    });
+  });
 });
