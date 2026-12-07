@@ -105,13 +105,21 @@ async def test_async_with_streaming_response_records_parsed_response():
     )
 
     assert returned is response, "the caller must still receive the raw response"
-    assert response.parse_calls == 1
+    assert response.parse_calls == 0, "the wrapper must not consume the body"
+    assert exporter.get_finished_spans() == (), "no span before the caller parses"
 
+    parsed = await returned.parse()
+
+    assert parsed is response._parsed
+    assert response.parse_calls == 1
     attrs = exporter.get_finished_spans()[0].attributes
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_ID] == "chatcmpl-1"
     assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 5
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("stop",)
     assert "pong" in attrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES]
+
+    await returned.parse()
+    assert len(exporter.get_finished_spans()) == 1, "parsing twice must not re-record"
 
 
 def _tool_call_completion():
@@ -158,9 +166,10 @@ async def test_tool_arguments_are_not_recorded_without_content_capture():
         ],
     }
 
-    await _wrapper(tracer, capture_message_content=False)(
+    returned = await _wrapper(tracer, capture_message_content=False)(
         _returning(response), _openai_instance(), [], kwargs
     )
+    await returned.parse()
 
     attrs = exporter.get_finished_spans()[0].attributes
     assert SemanticConvention.GEN_AI_TOOL_NAME in attrs
@@ -172,10 +181,12 @@ async def test_cancelled_parse_closes_the_raw_response():
     tracer, exporter = _tracer_and_exporter()
     response = _CancelledResponse(None)
 
+    returned = await _wrapper(tracer)(
+        _returning(response), _openai_instance(), [], _KWARGS
+    )
+
     with pytest.raises(asyncio.CancelledError):
-        await _wrapper(tracer)(
-            _returning(response), _openai_instance(), [], _KWARGS
-        )
+        await returned.parse()
 
     assert response.closed
     assert len(exporter.get_finished_spans()) == 1

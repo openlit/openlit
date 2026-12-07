@@ -240,111 +240,124 @@ def async_chat_completions(
             )
 
         else:
-            with tracer.start_as_current_span(
+            span = tracer.start_span(
                 span_name, kind=SpanKind.CLIENT, record_exception=False
-            ) as span:
-                start_time = time.time()
-                set_openai_request_span_attributes(
-                    span,
-                    SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                    server_address,
-                    server_port,
-                    request_model,
-                    environment,
-                    application_name,
-                    False,
-                    version,
-                )
-                try:
-                    response = await wrapped(*args, **kwargs)
-                except Exception as e:
-                    err_type = set_span_error_type(span, e)
-                    set_openai_request_params(span, kwargs)
-                    if not disable_metrics and metrics:
-                        record_completion_metrics(
-                            metrics,
-                            SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                            SemanticConvention.GEN_AI_SYSTEM_OPENAI,
-                            server_address,
-                            server_port,
-                            request_model,
-                            kwargs.get("model", "unknown"),
-                            environment,
-                            application_name,
-                            start_time,
-                            time.time(),
-                            0,
-                            0,
-                            0,
-                            None,
-                            None,
-                            error_type=err_type,
-                        )
-                    raise
-
-                try:
-                    # ``with_streaming_response`` returns the raw API response,
-                    # whose async ``parse()`` is a coroutine. Await it for
-                    # telemetry; the SDK caches the parsed object, so the
-                    # caller's own ``await response.parse()`` still works.
-                    parse = getattr(response, "parse", None)
-                    if inspect.iscoroutinefunction(parse):
-                        try:
-                            telemetry_response = await parse()
-                        except BaseException:
-                            # Cancellation skips ``except Exception``; close the
-                            # consumed stream so its connection can be reused.
-                            close = getattr(response, "close", None)
-                            if close is not None:
-                                try:
-                                    await close()
-                                except Exception:
-                                    pass
-                            raise
-                    else:
-                        telemetry_response = response
-                    process_chat_response(
-                        response=telemetry_response,
-                        request_model=request_model,
-                        pricing_info=pricing_info,
-                        server_port=server_port,
-                        server_address=server_address,
-                        environment=environment,
-                        application_name=application_name,
-                        metrics=metrics,
-                        start_time=start_time,
-                        span=span,
-                        capture_message_content=capture_message_content,
-                        disable_metrics=disable_metrics,
-                        version=version,
-                        event_provider=event_provider,
-                        **kwargs,
+            )
+            ctx = trace_api.set_span_in_context(span)
+            token = context_api.attach(ctx)
+            start_time = time.time()
+            set_openai_request_span_attributes(
+                span,
+                SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                server_address,
+                server_port,
+                request_model,
+                environment,
+                application_name,
+                False,
+                version,
+            )
+            def record_failure_metrics(error_type):
+                if not disable_metrics and metrics:
+                    record_completion_metrics(
+                        metrics,
+                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        server_address,
+                        server_port,
+                        request_model,
+                        kwargs.get("model", "unknown"),
+                        environment,
+                        application_name,
+                        start_time,
+                        time.time(),
+                        0,
+                        0,
+                        0,
+                        None,
+                        None,
+                        error_type=error_type,
                     )
 
-                except Exception as e:
-                    handle_exception(span, e)
-                    if not disable_metrics and metrics:
-                        record_completion_metrics(
-                            metrics,
-                            SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                            SemanticConvention.GEN_AI_SYSTEM_OPENAI,
-                            server_address,
-                            server_port,
-                            request_model,
-                            kwargs.get("model", "unknown"),
-                            environment,
-                            application_name,
-                            start_time,
-                            time.time(),
-                            0,
-                            0,
-                            0,
-                            None,
-                            None,
-                            error_type=type(e).__name__ or "_OTHER",
-                        )
+            try:
+                response = await wrapped(*args, **kwargs)
+            except Exception as e:
+                err_type = set_span_error_type(span, e)
+                set_openai_request_params(span, kwargs)
+                record_failure_metrics(err_type)
+                context_api.detach(token)
+                span.end()
+                raise
 
+            context_api.detach(token)
+
+            def record_telemetry(telemetry_response):
+                process_chat_response(
+                    response=telemetry_response,
+                    request_model=request_model,
+                    pricing_info=pricing_info,
+                    server_port=server_port,
+                    server_address=server_address,
+                    environment=environment,
+                    application_name=application_name,
+                    metrics=metrics,
+                    start_time=start_time,
+                    span=span,
+                    capture_message_content=capture_message_content,
+                    disable_metrics=disable_metrics,
+                    version=version,
+                    event_provider=event_provider,
+                    **kwargs,
+                )
+
+            parse = getattr(response, "parse", None)
+            if inspect.iscoroutinefunction(parse):
+                # ``with_streaming_response`` returns the raw body: parsing it
+                # here would drain the stream before the caller can iterate it.
+                # Record telemetry when the caller parses instead.
+                # shortcut: a raw response the caller never parses exports no
+                # span; usage cannot be read without consuming the body.
+                state = {"done": False}
+
+                async def traced_parse(*parse_args, **parse_kwargs):
+                    if state["done"]:
+                        return await parse(*parse_args, **parse_kwargs)
+                    try:
+                        parsed = await parse(*parse_args, **parse_kwargs)
+                        try:
+                            record_telemetry(parsed)
+                        except Exception as e:  # telemetry must not break the caller
+                            handle_exception(span, e)
+                            record_failure_metrics(type(e).__name__ or "_OTHER")
+                        return parsed
+                    except BaseException as e:
+                        # Cancellation skips ``except Exception``; close the
+                        # consumed stream so its connection can be reused.
+                        close = getattr(response, "close", None)
+                        if close is not None:
+                            try:
+                                await close()
+                            except Exception:
+                                pass
+                        if isinstance(e, Exception):
+                            handle_exception(span, e)
+                            record_failure_metrics(type(e).__name__ or "_OTHER")
+                        raise
+                    finally:
+                        state["done"] = True
+                        span.end()
+
+                response.parse = traced_parse
                 return response
+
+            try:
+                record_telemetry(response)
+            except Exception as e:
+                handle_exception(span, e)
+                record_failure_metrics(type(e).__name__ or "_OTHER")
+            finally:
+                span.end()
+            return response
 
     return wrapper
 
