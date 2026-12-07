@@ -8,6 +8,12 @@ import OpenLitHelper, {
 import SemanticConvention from '../../semantic-convention';
 import BaseWrapper, { BaseSpanAttributes } from '../base-wrapper';
 
+// Ollama's generation limit is options.num_predict; -1 (the default) and -2 mean no fixed limit.
+function requestMaxTokens(options: any): number | undefined {
+  const value = options?.num_predict;
+  return typeof value === 'number' && value >= 0 ? value : undefined;
+}
+
 function spanCreationAttrs(
   operationName: string,
   requestModel: string
@@ -252,8 +258,9 @@ export default class OllamaWrapper extends BaseWrapper {
     if (options.top_k != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_K, options.top_k);
     }
-    if (options.max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, options.max_tokens);
+    const maxTokens = requestMaxTokens(options);
+    if (maxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, maxTokens);
     }
     if (options.repeat_penalty) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, options.repeat_penalty);
@@ -345,7 +352,7 @@ export default class OllamaWrapper extends BaseWrapper {
       primaryModel: responseModel || requestModel,
       temperature: options.temperature ?? null,
       top_p: options.top_p ?? null,
-      max_tokens: options.max_tokens ?? null,
+      max_tokens: maxTokens ?? null,
     });
     if (captureContent) {
       const toolCalls = result.message?.tool_calls;
@@ -563,8 +570,9 @@ export default class OllamaWrapper extends BaseWrapper {
     if (options.top_k != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_K, options.top_k);
     }
-    if (options.max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, options.max_tokens);
+    const maxTokens = requestMaxTokens(options);
+    if (maxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, maxTokens);
     }
     if (options.repeat_penalty) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, options.repeat_penalty);
@@ -637,7 +645,7 @@ export default class OllamaWrapper extends BaseWrapper {
       primaryModel: responseModel || requestModel,
       temperature: options.temperature ?? null,
       top_p: options.top_p ?? null,
-      max_tokens: options.max_tokens ?? null,
+      max_tokens: maxTokens ?? null,
     });
 
     if (!OpenlitConfig.disableEvents) {
