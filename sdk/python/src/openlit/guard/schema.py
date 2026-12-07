@@ -98,8 +98,11 @@ class Schema(Guard):
         ``"deny"`` (default) or ``"warn"``.
     json : bool
         If ``True``, just verify the output is parseable JSON.
+    json_mode : bool
+        Alias for ``json``.
     schema : dict, optional
-        A JSON-schema-like dict to validate against.
+        A JSON-schema-like dict to validate against. Ignored when ``json`` is
+        true.
         Integer schemas accept numbers with no fractional part, including ``1.0``.
     """
 
@@ -111,10 +114,13 @@ class Schema(Guard):
         action: str = "deny",
         json_mode: bool = False,
         schema: Optional[Dict[str, Any]] = None,
+        json: Optional[bool] = None,
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
-        self._json_mode = json_mode
+        if json is False and json_mode:
+            raise ValueError("json=False contradicts json_mode=True")
+        self._json_mode = json_mode if json is None else json
         self._schema = schema
 
     def evaluate(self, text: str) -> GuardResult:
@@ -132,6 +138,9 @@ class Schema(Guard):
                 classification="invalid_json",
                 explanation=f"Output is not valid JSON: {exc}",
             )
+
+        if self._json_mode:
+            return GuardResult(guard_name=self.name)
 
         if self._schema:
             err = _validate_json_schema(parsed, self._schema)

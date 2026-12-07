@@ -97,6 +97,10 @@ export class Schema extends Guard {
       });
     }
 
+    if (this._jsonMode) {
+      return makeGuardResult({ guardName: this.name });
+    }
+
     if (this._schema) {
       const err = validateJsonSchema(parsed, this._schema);
       if (err) {
