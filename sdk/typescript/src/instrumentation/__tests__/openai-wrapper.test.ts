@@ -656,4 +656,38 @@ describe('OpenAIWrapper', () => {
       );
     });
   });
+
+  describe('_responsesGenerator', () => {
+    it('leaves reasoning usage unknown when the stream reports no details', async () => {
+      const setter = jest
+        .spyOn(OpenAIWrapper as any, '_responsesCommonSetter')
+        .mockResolvedValue({});
+      const response = (async function* () {
+        yield {
+          type: 'response.completed',
+          response: {
+            id: 'resp-1',
+            model: 'o3-mini',
+            status: 'completed',
+            usage: { input_tokens: 1, output_tokens: 2 },
+          },
+        };
+      })();
+
+      const generator = (OpenAIWrapper as any)._responsesGenerator({
+        args: [{ model: 'o3-mini', input: 'ping' }],
+        genAIEndpoint: 'openai.responses',
+        response,
+        span,
+      });
+      for await (const _chunk of generator) {
+        // drain the stream
+      }
+
+      const result = (setter.mock.calls[0][0] as any).result;
+      expect(result.usage.output_tokens_details.reasoning_tokens).toBeUndefined();
+
+      setter.mockRestore();
+    });
+  });
 });
