@@ -491,12 +491,10 @@ def add_business_intelligence_attributes(
                 )
 
         # Enhanced content capture
-        if capture_message_content:
-            output = getattr(response, "output", None)
-            if output is not None:
-                span.set_attribute(
-                    SemanticConvention.GEN_AI_OUTPUT_MESSAGES, str(output)
-                )
+        if capture_message_content and hasattr(response, "output"):
+            span.set_attribute(
+                SemanticConvention.GEN_AI_OUTPUT_MESSAGES, str(response.output)
+            )
 
     except Exception as e:
         logger.debug("Failed to add business intelligence attributes: %s", e)

@@ -108,15 +108,19 @@ def test_run_emits_a_single_invoke_agent_span(exporter):
 
 
 @pytest.mark.parametrize("run_async", [False, True], ids=["sync", "async"])
-@pytest.mark.parametrize("output", [False, 0])
+@pytest.mark.parametrize("output", [False, 0, None])
 def test_falsy_output_is_recorded(exporter, run_async, output):
     from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
     from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
         TestModel,
     )
 
-    model = TestModel(custom_output_args=output)
-    agent = Agent(model, output_type=type(output), name="helper")
+    if output is None:
+        model = TestModel(custom_output_text="")
+        agent = Agent(model, output_type=str | None, name="helper")
+    else:
+        model = TestModel(custom_output_args=output)
+        agent = Agent(model, output_type=type(output), name="helper")
 
     if run_async:
         result = asyncio.run(agent.run("Return a value"))
