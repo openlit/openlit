@@ -1676,6 +1676,7 @@ def common_chat_logic(
     # which has always emitted events when an event provider is configured.
     if event_provider:
         try:
+            seed = handle_not_given(scope._kwargs.get("seed"))
             extra = {
                 "response_id": scope._response_id,
                 "finish_reasons": [scope._finish_reason],
@@ -1692,9 +1693,7 @@ def common_chat_logic(
                     scope._kwargs.get("presence_penalty")
                 ),
                 "stop_sequences": handle_not_given(scope._kwargs.get("stop")),
-                "seed": int(handle_not_given(scope._kwargs.get("seed"), 0))
-                if handle_not_given(scope._kwargs.get("seed"))
-                else None,
+                "seed": int(seed) if seed is not None else None,
                 "choice_count": scope._kwargs.get("n"),
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,

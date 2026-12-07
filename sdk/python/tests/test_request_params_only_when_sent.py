@@ -267,6 +267,26 @@ def test_openai_chat_event_records_params_the_caller_sent():
     assert attrs[SemanticConvention.GEN_AI_REQUEST_TOP_P] == 0.8
 
 
+def test_openai_chat_event_preserves_reported_zero_seed():
+    tracer, exporter = _tracer_and_exporter()
+    events = MagicMock()
+    wrapper = _wrapper(chat_completions, tracer, events)
+
+    wrapper(
+        _returning(_chat_completion()),
+        _openai_instance(),
+        [],
+        {
+            "model": "gpt-4o-mini",
+            "messages": [{"role": "user", "content": "ping"}],
+            "seed": 0,
+        },
+    )
+
+    attrs = _event_attrs(events)
+    assert attrs[SemanticConvention.GEN_AI_REQUEST_SEED] == 0
+
+
 def test_openai_responses_event_maps_max_completion_tokens():
     tracer, exporter = _tracer_and_exporter()
     events = MagicMock()
