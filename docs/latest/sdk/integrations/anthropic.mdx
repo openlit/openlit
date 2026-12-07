@@ -19,6 +19,10 @@ The integration is compatible with:
   <Tab title="Python / TypeScript">
     Auto-instrumentation means you don't have to set up monitoring manually for different LLMs, frameworks, or databases. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
 
+    <Note>
+      With Python `anthropic >= 1.14.0`, OpenLIT sets `ANTHROPIC_OPEN_TELEMETRY=false` when it instruments Anthropic so the SDK's native span does not duplicate OpenLIT's chat span. If you set that variable yourself, OpenLIT leaves your value unchanged. Clients created before OpenLIT starts keep the tracing setting they resolved at construction. OpenLIT instruments `messages.create`/`stream` and their async variants, so other Anthropic SDK operations are not traced while native tracing is disabled.
+    </Note>
+
     <Steps>
       <Step title="Install OpenLIT">
         Open your command line or terminal and run:

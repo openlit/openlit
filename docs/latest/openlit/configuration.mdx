@@ -410,6 +410,15 @@ See [Anonymous Telemetry](/latest/openlit/developer-resources/anonymous-telemetr
   ```
 </ResponseField>
 
+<ResponseField name="ANTHROPIC_OPEN_TELEMETRY">
+  Python SDK only. When OpenLIT auto-instruments `anthropic >= 1.14.0`, it sets this to `false` so the SDK's native span does not duplicate OpenLIT's chat span and double-count usage. If you set it yourself, OpenLIT leaves your value unchanged. Clients created before `openlit.init()` keep the tracing setting they resolved at construction.
+
+  **Example**:
+  ```yaml
+  export ANTHROPIC_OPEN_TELEMETRY=false
+  ```
+</ResponseField>
+
 ## Security variables
 
 OpenLIT enables stricter API protections by default, including security response headers, CSRF checks for browser session API requests, vault secret encryption, and restricted CORS for the vault secrets API.
