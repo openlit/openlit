@@ -16,7 +16,11 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from openlit._config import OpenlitConfig
-from openlit.instrumentation.claude_agent_sdk.claude_agent_sdk import wrap_query
+from openlit.instrumentation.claude_agent_sdk.claude_agent_sdk import (
+    wrap_connect,
+    wrap_query,
+    wrap_receive_response,
+)
 
 HOOK_EVENTS = (
     "PreToolUse",
@@ -71,6 +75,32 @@ def _wrapper(tracer):
     )
 
 
+def _connect_wrapper(tracer):
+    return wrap_connect(
+        "test-version",
+        "test-env",
+        "test-app",
+        tracer,
+        {},
+        False,
+        None,
+        True,
+    )
+
+
+def _receive_wrapper(tracer):
+    return wrap_receive_response(
+        "test-version",
+        "test-env",
+        "test-app",
+        tracer,
+        {},
+        False,
+        None,
+        True,
+    )
+
+
 def _user_hook(*_args, **_kwargs):
     return {}
 
@@ -107,7 +137,42 @@ async def test_reusing_options_does_not_accumulate_instrumentation_hooks(
     # Each query got its own copy with the instrumentation hooks added once.
     assert captured[0] is not options
     assert captured[1] is not options
+    assert captured[0] is not captured[1]
     for injected in captured:
         assert len(injected.hooks["PreToolUse"]) == 2
         for event in HOOK_EVENTS:
             assert event in injected.hooks
+            expected = 2 if event == "PreToolUse" else 1
+            assert len(injected.hooks[event]) == expected
+
+
+@pytest.mark.asyncio
+async def test_connect_injects_hooks_before_client_connects(fake_sdk):
+    """Hooks must reach the options the client uses when it connects."""
+
+    tracer, _ = _tracer_and_exporter()
+    connect = _connect_wrapper(tracer)
+    receive = _receive_wrapper(tracer)
+    options = _FakeOptions()
+    instance = types.SimpleNamespace(options=options)
+    seen = {}
+
+    async def connect_wrapped(*_args, **_kwargs):
+        seen["options"] = instance.options
+
+    await connect(connect_wrapped, instance, (), {})
+
+    assert seen["options"] is not options
+    assert options.hooks is None
+    assert len(seen["options"].hooks["PreToolUse"]) == 1
+    tracker = instance._openlit_tool_tracker
+    parent_before = tracker._parent_span
+
+    async def receive_wrapped(*_args, **_kwargs):
+        if False:  # pragma: no cover - makes this an async generator
+            yield
+
+    messages = [msg async for msg in receive(receive_wrapped, instance, (), {})]
+
+    assert messages == []
+    assert tracker._parent_span is not parent_before
