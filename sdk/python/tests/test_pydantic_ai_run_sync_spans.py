@@ -17,6 +17,7 @@ The test drives a real ``pydantic_ai.Agent`` with the offline ``TestModel``,
 so no network access or API key is needed.
 """
 
+import asyncio
 import os
 
 import pytest
@@ -93,7 +94,6 @@ def test_run_sync_emits_a_single_agent_span(exporter):
 
 
 def test_run_emits_a_single_invoke_agent_span(exporter):
-    import asyncio  # pylint: disable=import-outside-toplevel
     from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
     from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
         TestModel,
@@ -105,6 +105,28 @@ def test_run_emits_a_single_invoke_agent_span(exporter):
     agent_spans = _agent_spans(exporter.get_finished_spans(), "helper")
     assert [span.name for span in agent_spans] == ["invoke_agent helper"]
     assert agent_spans[0].attributes.get("gen_ai.operation.name") == "invoke_agent"
+
+
+@pytest.mark.parametrize("run_async", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("output", [False, 0])
+def test_falsy_output_is_recorded(exporter, run_async, output):
+    from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
+    from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
+        TestModel,
+    )
+
+    model = TestModel(custom_output_args=output)
+    agent = Agent(model, output_type=type(output), name="helper")
+
+    if run_async:
+        result = asyncio.run(agent.run("Return a value"))
+    else:
+        result = agent.run_sync("Return a value")
+    assert type(result.output) is type(output)
+    assert result.output == output
+
+    (span,) = _agent_spans(exporter.get_finished_spans(), "helper")
+    assert span.attributes.get("gen_ai.output.messages") == str(output)
 
 
 def test_agent_called_from_run_sync_tool_keeps_its_span(exporter):
