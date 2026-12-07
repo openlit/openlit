@@ -302,6 +302,71 @@ describe('VllmWrapper', () => {
       expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0);
     });
 
+    it('records max_completion_tokens as the request max tokens', async () => {
+      const mockArgs = [
+        {
+          model: 'facebook/opt-125m',
+          messages: [{ role: 'user', content: 'test' }],
+          max_completion_tokens: 256,
+          stream: false,
+        },
+      ];
+
+      const mockResult = {
+        id: 'chatcmpl-max',
+        model: 'facebook/opt-125m',
+        usage: { prompt_tokens: 1, completion_tokens: 1 },
+        choices: [{ message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' }],
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+      await VllmWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'vllm.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 256);
+    });
+
+    it('prefers max_completion_tokens when both max token params are set', async () => {
+      const mockArgs = [
+        {
+          model: 'facebook/opt-125m',
+          messages: [{ role: 'user', content: 'test' }],
+          max_tokens: 100,
+          max_completion_tokens: 256,
+          stream: false,
+        },
+      ];
+
+      const mockResult = {
+        id: 'chatcmpl-max',
+        model: 'facebook/opt-125m',
+        usage: { prompt_tokens: 1, completion_tokens: 1 },
+        choices: [{ message: { content: 'ok', role: 'assistant' }, finish_reason: 'stop' }],
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+      await VllmWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'vllm.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 256);
+    });
+
     it('should NOT set sentinel values for optional request params', async () => {
       const mockArgs = [
         {
