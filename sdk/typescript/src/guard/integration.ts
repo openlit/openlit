@@ -258,7 +258,9 @@ function textPaths(kwargs: Record<string, any>, keys: string[]): TextPath[] {
             paths.push([key, index, 'content']);
           } else if (Array.isArray(content)) {
             content.forEach((block, blockIndex) => {
-              if (typeof block === 'object' && block !== null && typeof block.text === 'string') {
+              if (typeof block === 'string') {
+                paths.push([key, index, 'content', blockIndex]);
+              } else if (typeof block === 'object' && block !== null && typeof block.text === 'string') {
                 paths.push([key, index, 'content', blockIndex, 'text']);
               }
             });
@@ -323,30 +325,33 @@ export function applyPreflight(
 
   // Prompt injection can be split across turns, so it sees the conversation
   // as a whole. Every other guard runs on each field on its own, and a
-  // redaction is written back to the field it came from.
+  // redaction is written back to the field it came from. The per-field guards
+  // run first so that a prompt-injection classifier only sees redacted text,
+  // as it did when every guard ran on the joined text in configured order.
   const contextGuards = pipeline.guards.filter((g) => g instanceof PromptInjection);
   const slotGuards = pipeline.guards.filter((g) => !(g instanceof PromptInjection));
 
-  if (contextGuards.length > 0) {
-    const combinedText = slots.map(({ text }) => text).join('\n');
-    const result = new Pipeline({ guards: contextGuards, failOpen: pipeline.failOpen })
-      .evaluate(combinedText, 'preflight');
-    if (result.action === GuardAction.DENY) {
-      throw new GuardDeniedError(result);
-    }
-  }
-
   let updated = kwargs;
+  const slotTexts = slots.map(({ text }) => text);
   if (slotGuards.length > 0) {
     const slotPipeline = new Pipeline({ guards: slotGuards, failOpen: pipeline.failOpen });
-    for (const { path, text } of slots) {
+    slots.forEach(({ path, text }, index) => {
       const result = slotPipeline.evaluate(text, 'preflight');
       if (result.action === GuardAction.DENY) {
         throw new GuardDeniedError(result);
       }
       if (result.action === GuardAction.REDACT && result.transformedText !== null) {
         updated = writeTextAtPath(updated, path, result.transformedText);
+        slotTexts[index] = result.transformedText;
       }
+    });
+  }
+
+  if (contextGuards.length > 0) {
+    const result = new Pipeline({ guards: contextGuards, failOpen: pipeline.failOpen })
+      .evaluate(slotTexts.join('\n'), 'preflight');
+    if (result.action === GuardAction.DENY) {
+      throw new GuardDeniedError(result);
     }
   }
 

@@ -340,6 +340,40 @@ describe('applyPreflight', () => {
     expect(classifier).toHaveBeenCalledTimes(1);
   });
 
+  it('redacts string entries in a content array', () => {
+    const pipeline = new Pipeline({ guards: [new PII({ action: 'redact' })] });
+
+    const updated = applyPreflight(
+      pipeline,
+      { messages: [{ role: 'user', content: ['Mail dave@example.com', 'Thanks'] }] },
+      extractGenericInput,
+    );
+
+    expect(updated.messages[0].content).toEqual(['Mail [REDACTED:email]', 'Thanks']);
+  });
+
+  it('gives the prompt injection classifier redacted text', () => {
+    const classifier = jest.fn().mockReturnValue(0.1);
+    const pipeline = new Pipeline({
+      guards: [new PII({ action: 'redact' }), new PromptInjection({ action: 'deny', classifier })],
+    });
+
+    applyPreflight(
+      pipeline,
+      {
+        messages: [
+          { role: 'user', content: 'My email is erin@example.com' },
+          { role: 'user', content: 'Please reply.' },
+        ],
+      },
+      extractOpenAIInput,
+    );
+
+    expect(classifier).toHaveBeenCalledTimes(1);
+    expect(classifier.mock.calls[0][0]).not.toContain('erin@example.com');
+    expect(classifier.mock.calls[0][0]).toContain('[REDACTED:email]');
+  });
+
   it('returns kwargs unchanged when nothing is flagged', () => {
     const pipeline = new Pipeline({ guards: [new PII({ action: 'redact' })] });
     const kwargs = { messages: [{ role: 'user', content: 'Hello world' }] };
