@@ -108,6 +108,46 @@ describe('logScore', () => {
     expect((Events as any).logger.emit).toHaveBeenCalledTimes(1);
   });
 
+  test('prefers trace and span ids over a recording active span', () => {
+    OpenlitConfig.disableEvents = false;
+    const emit = jest.fn();
+    (Events as any).logger = { emit };
+    const activeSpan = createMockSpan(true);
+    jest.spyOn(trace, 'getActiveSpan').mockReturnValue(activeSpan as any);
+
+    const emitted = logScore({
+      name: 'user_feedback',
+      value: true,
+      traceId: 'fedcba9876543210fedcba9876543210',
+      spanId: 'fedcba9876543210',
+    });
+
+    expect(emitted).toBe(true);
+    expect(activeSpan.addEvent).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledTimes(1);
+    const target = trace.getSpan(emit.mock.calls[0][0].context);
+    expect(target?.spanContext()).toMatchObject({
+      traceId: 'fedcba9876543210fedcba9876543210',
+      spanId: 'fedcba9876543210',
+    });
+  });
+
+  test('ignores a recording active span when trace and span ids are invalid', () => {
+    OpenlitConfig.disableEvents = true;
+    const activeSpan = createMockSpan(true);
+    jest.spyOn(trace, 'getActiveSpan').mockReturnValue(activeSpan as any);
+
+    const emitted = logScore({
+      name: 'quality',
+      value: 0.5,
+      traceId: 'not-a-valid-trace-id',
+      spanId: 'bad',
+    });
+
+    expect(emitted).toBe(false);
+    expect(activeSpan.addEvent).not.toHaveBeenCalled();
+  });
+
   test('returns false for invalid trace and span ids', () => {
     OpenlitConfig.disableEvents = true;
     jest.spyOn(trace, 'getActiveSpan').mockReturnValue(createMockSpan(false) as any);

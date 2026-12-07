@@ -97,14 +97,14 @@ function resolveTargetSpan(options: LogScoreOptions): Span | undefined {
   if (options.span) {
     return options.span;
   }
-  const activeSpan = trace.getActiveSpan();
-  if (activeSpan?.isRecording()) {
-    return activeSpan;
-  }
+  // Explicit ids name the span the caller wants to score, so they win over
+  // whatever span happens to be active (for example the request span of a
+  // feedback handler). Invalid ids return undefined rather than falling back
+  // to the active span, which would attach the score to the wrong trace.
   if (options.traceId && options.spanId) {
     return spanFromIds(options.traceId, options.spanId);
   }
-  return activeSpan ?? undefined;
+  return trace.getActiveSpan() ?? undefined;
 }
 
 function emitScoreLogEvent(eventAttributes: Attributes, targetSpan: Span): boolean {
