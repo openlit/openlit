@@ -594,6 +594,11 @@ def process_result_message(span, message, capture_message_content):
 
         if capture_message_content:
             result = getattr(message, "result", None)
+            if not result:
+                structured_output = getattr(message, "structured_output", None)
+                if structured_output is not None:
+                    result = json.dumps(structured_output, ensure_ascii=False)
+
             if result:
                 span.set_attribute(
                     SemanticConvention.GEN_AI_OUTPUT_MESSAGES,
