@@ -14,7 +14,9 @@ These tests drive the real sync and async wrapper factories with SDK response
 objects built the way the SDK builds them, with no network and no API key.
 """
 
+import time
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from openai.types import CreateEmbeddingResponse
@@ -36,6 +38,7 @@ from openlit.instrumentation.openai.openai import (
     embedding,
     responses,
 )
+from openlit.instrumentation.openai.utils import process_chat_response
 from openlit.semcov import SemanticConvention
 
 _CHAT_KWARGS = {
@@ -125,7 +128,7 @@ def _openai_instance(base_url="http://localhost:11434/v1"):
     return SimpleNamespace(_client=SimpleNamespace(base_url=base_url))
 
 
-def _wrapper(factory, tracer):
+def _wrapper(factory, tracer, event_provider=None):
     return factory(
         version="test-version",
         environment="test-env",
@@ -135,6 +138,7 @@ def _wrapper(factory, tracer):
         capture_message_content=True,
         metrics=None,
         disable_metrics=True,
+        event_provider=event_provider,
     )
 
 
@@ -222,6 +226,9 @@ def _assert_chat_span(exporter):
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_MODEL] == "ministral-3:3b"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("stop",)
     _assert_tokens(attrs, input_tokens=5, output_tokens=2)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
 
 
 def _assert_background_span(exporter):
@@ -230,6 +237,9 @@ def _assert_background_span(exporter):
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_MODEL] == "gpt-4o-mini"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("queued",)
     _assert_tokens(attrs, input_tokens=2, output_tokens=0)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
 
 
 def _assert_stream_span(exporter):
@@ -238,12 +248,100 @@ def _assert_stream_span(exporter):
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_MODEL] == "gpt-4o-mini"
     assert attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON] == ("completed",)
     _assert_tokens(attrs, input_tokens=2, output_tokens=2)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
 
 
 def _assert_embedding_span(exporter):
     attrs = _ok_span_attributes(exporter)
     assert attrs[SemanticConvention.GEN_AI_REQUEST_MODEL] == "nomic-embed-text"
     assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
+
+
+def test_sync_chat_completion_with_partial_usage_estimates_missing_side():
+    """A reported zero input count must not suppress estimated output tokens."""
+
+    tracer, exporter = _tracer_and_exporter()
+    events = []
+    event_provider = SimpleNamespace(emit=events.append)
+    wrapper = _wrapper(chat_completions, tracer, event_provider=event_provider)
+    response = ChatCompletion.construct(
+        id="chatcmpl-partial",
+        object="chat.completion",
+        created=1,
+        model="ministral-3:3b",
+        choices=[
+            {
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": "pong"},
+            }
+        ],
+        usage={"prompt_tokens": 0},
+    )
+
+    wrapper(_returning(response), _openai_instance(), [], _CHAT_KWARGS)
+
+    attrs = _ok_span_attributes(exporter)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 2
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is True
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
+    inference = events[0]
+    assert inference.event_name == SemanticConvention.GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS
+    assert inference.attributes[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
+    assert inference.attributes[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 2
+    assert inference.attributes[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is True
+    assert inference.attributes[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert inference.attributes[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
+
+
+def test_sync_chat_completion_with_output_only_usage_estimates_input():
+    """A reported output count does not imply the input count is reported."""
+
+    tracer, exporter = _tracer_and_exporter()
+    wrapper = _wrapper(chat_completions, tracer)
+    response = ChatCompletion.construct(
+        id="chatcmpl-output-only",
+        object="chat.completion",
+        created=1,
+        model="ministral-3:3b",
+        choices=[
+            {
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": "pong"},
+            }
+        ],
+        usage={"completion_tokens": 7},
+    )
+
+    wrapper(_returning(response), _openai_instance(), [], _CHAT_KWARGS)
+
+    attrs = _ok_span_attributes(exporter)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 5
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 7
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is True
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
+
+
+def test_sync_chat_completion_with_missing_usage_marks_both_counts_estimated():
+    """Absent usage marks both counts as estimated."""
+
+    tracer, exporter = _tracer_and_exporter()
+    wrapper = _wrapper(chat_completions, tracer)
+
+    wrapper(_returning(_chat_completion()), _openai_instance(), [], _CHAT_KWARGS)
+
+    attrs = _ok_span_attributes(exporter)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 5
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 2
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
 
 
 def test_sync_chat_completion_with_null_usage_keeps_response_attributes():
@@ -273,6 +371,184 @@ async def test_async_chat_completion_with_null_usage_keeps_response_attributes()
 
     assert result is response
     _assert_chat_span(exporter)
+
+
+def test_nonstreaming_responses_parser_preserves_reported_zero():
+    """Non-streaming Responses parsing keeps an explicit zero as reported."""
+
+    from openlit.instrumentation.openai.utils import process_response_response
+    from opentelemetry.trace import SpanKind
+
+    tracer, exporter = _tracer_and_exporter()
+    response = Response.construct(
+        id="resp_partial",
+        object="response",
+        created_at=1,
+        model="gpt-4o-mini",
+        status="completed",
+        background=False,
+        output=[
+            {
+                "type": "message",
+                "role": "assistant",
+                "content": [
+                    {"type": "output_text", "text": "pong", "annotations": []}
+                ],
+            }
+        ],
+        usage={"input_tokens": 0},
+    )
+    with tracer.start_as_current_span("responses", kind=SpanKind.CLIENT) as span:
+        process_response_response(
+            response=response,
+            request_model="gpt-4o-mini",
+            pricing_info={},
+            server_port=443,
+            server_address="api.openai.com",
+            environment="test-env",
+            application_name="test-app",
+            metrics=None,
+            start_time=0,
+            span=span,
+            capture_message_content=False,
+            disable_metrics=True,
+            version="test-version",
+            input="ping",
+        )
+
+    attrs = _ok_span_attributes(exporter)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 2
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is True
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
+
+
+def test_streaming_chat_usage_marks_each_side_independently():
+    """A streamed usage chunk with only input tokens still estimates output."""
+
+    from openlit.instrumentation.openai.utils import (
+        process_chat_chunk,
+        process_streaming_chat_response,
+    )
+
+    tracer, exporter = _tracer_and_exporter()
+    span = tracer.start_span("chat")
+    scope = SimpleNamespace(
+        _span=span,
+        _llmresponse="",
+        _response_id="",
+        _response_model="",
+        _finish_reason="",
+        _system_fingerprint="",
+        _service_tier="auto",
+        _tools=None,
+        _kwargs=dict(_CHAT_KWARGS),
+        _start_time=time.time(),
+        _end_time=None,
+        _timestamps=[],
+        _ttft=0,
+        _tbt=0,
+        _server_address="api.openai.com",
+        _server_port=443,
+        _input_tokens=0,
+        _output_tokens=0,
+    )
+    process_chat_chunk(
+        scope, {"id": "chatcmpl-s", "choices": [{"delta": {"content": "pong"}}]}
+    )
+    process_chat_chunk(scope, {"choices": [], "usage": {"prompt_tokens": 0}})
+
+    with span:
+        process_streaming_chat_response(
+            scope,
+            pricing_info={},
+            environment="test-env",
+            application_name="test-app",
+            metrics=None,
+            capture_message_content=False,
+            disable_metrics=True,
+            version="test-version",
+        )
+
+    attrs = _ok_span_attributes(exporter)
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 2
+    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] is True
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] is False
+
+
+def test_metrics_carry_per_side_provenance():
+    """Token and cost metrics expose reported/estimated provenance per side."""
+
+    tracer, _ = _tracer_and_exporter()
+    metrics = {
+        name: MagicMock()
+        for name in (
+            "genai_client_usage_tokens",
+            "genai_client_operation_duration",
+            "genai_client_time_to_first_chunk",
+            "genai_client_time_per_output_chunk",
+            "genai_server_tbt",
+            "genai_server_ttft",
+            "genai_server_request_duration",
+            "genai_cost",
+        )
+    }
+    response = {
+        "id": "chatcmpl-metrics",
+        "model": "ministral-3:3b",
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": "pong"},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 0},
+    }
+
+    with tracer.start_as_current_span("chat") as span:
+        process_chat_response(
+            response,
+            request_model="ministral-3:3b",
+            pricing_info={},
+            server_port=443,
+            server_address="api.openai.com",
+            environment="test-env",
+            application_name="test-app",
+            metrics=metrics,
+            start_time=time.time(),
+            span=span,
+            capture_message_content=False,
+            disable_metrics=False,
+            version="test-version",
+            model="ministral-3:3b",
+            messages=[{"role": "user", "content": "ping"}],
+        )
+
+    token_records = {
+        call.args[1][SemanticConvention.GEN_AI_TOKEN_TYPE]: call.args
+        for call in metrics["genai_client_usage_tokens"].record.call_args_list
+    }
+    assert token_records["input"][0] == 0
+    assert token_records["output"][0] == 2
+    assert token_records["input"][1][
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED
+    ] is True
+    assert token_records["output"][1][
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED
+    ] is False
+
+    cost_value, cost_attrs = metrics["genai_cost"].record.call_args.args
+    assert cost_value >= 0
+    assert cost_attrs[SemanticConvention.GEN_AI_USAGE_COST_REPORTED] is False
+
+    # Duration stays free of token provenance dimensions.
+    for call in metrics["genai_client_operation_duration"].record.call_args_list:
+        assert (
+            SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED
+            not in call.args[1]
+        )
 
 
 def test_sync_background_response_with_null_usage_keeps_response_attributes():

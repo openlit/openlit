@@ -523,6 +523,9 @@ class SemanticConvention:
     GEN_AI_USAGE_COST = (
         "gen_ai.usage.cost"  # OpenLIT vendor extension; not OTel GenAI semconv
     )
+    GEN_AI_USAGE_INPUT_TOKENS_REPORTED = "gen_ai.usage.input_tokens.reported"
+    GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED = "gen_ai.usage.output_tokens.reported"
+    GEN_AI_USAGE_COST_REPORTED = "gen_ai.usage.cost.reported"
     GEN_AI_RESPONSE_IMAGE = "gen_ai.response.image"
     GEN_AI_TOOL_CALLS = "gen_ai.response.tool_calls"
 

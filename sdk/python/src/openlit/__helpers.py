@@ -1119,6 +1119,10 @@ def record_completion_metrics(
     error_type=None,
     is_stream=False,
     time_per_chunk_observations=None,
+    *,
+    input_tokens_reported=None,
+    output_tokens_reported=None,
+    cost_reported=None,
 ):
     """
     Record completion metrics for the operation with proper OTel token type attributes.
@@ -1153,18 +1157,26 @@ def record_completion_metrics(
     )
 
     # Record token usage with proper token type (OTel compliant)
-    if input_tokens:
+    if input_tokens or input_tokens_reported is True:
         input_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_INPUT,
         }
+        if input_tokens_reported is not None:
+            input_attributes[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS_REPORTED] = (
+                input_tokens_reported
+            )
         metrics["genai_client_usage_tokens"].record(input_tokens, input_attributes)
 
-    if output_tokens:
+    if output_tokens or output_tokens_reported is True:
         output_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_OUTPUT,
         }
+        if output_tokens_reported is not None:
+            output_attributes[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS_REPORTED] = (
+                output_tokens_reported
+            )
         metrics["genai_client_usage_tokens"].record(output_tokens, output_attributes)
 
     # Operation duration
@@ -1204,7 +1216,13 @@ def record_completion_metrics(
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
     if "genai_cost" in metrics and cost is not None:
-        metrics["genai_cost"].record(cost, base_attributes)
+        cost_attributes = base_attributes
+        if cost_reported is not None:
+            cost_attributes = {
+                **base_attributes,
+                SemanticConvention.GEN_AI_USAGE_COST_REPORTED: cost_reported,
+            }
+        metrics["genai_cost"].record(cost, cost_attributes)
 
 
 def set_agent_name(name: Optional[str]):
