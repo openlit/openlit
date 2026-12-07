@@ -8,30 +8,43 @@
 
 import { Guard, GuardPhase, GuardResult, makeGuardResult, GuardOptions } from './base';
 
+const TYPE_CHECKERS: Record<string, (v: unknown) => boolean> = {
+  object: (v) => typeof v === 'object' && v !== null && !Array.isArray(v),
+  array: (v) => Array.isArray(v),
+  string: (v) => typeof v === 'string',
+  number: (v) => typeof v === 'number',
+  integer: (v) => typeof v === 'number' && Number.isInteger(v),
+  boolean: (v) => typeof v === 'boolean',
+  null: (v) => v === null,
+};
+
+/**
+ * Minimal recursive JSON schema validator (type, required, properties, items).
+ *
+ * `type` may be a single name or a list of names, such as
+ * `["string", "null"]` for a nullable field.
+ */
 function validateJsonSchema(
   data: unknown,
   schema: Record<string, unknown>,
   path = '',
 ): string | null {
-  const schemaType = schema.type as string | undefined;
+  const schemaType = schema.type;
+  const types: unknown[] = Array.isArray(schemaType) ? schemaType : [schemaType];
   if (schemaType) {
-    const typeMap: Record<string, (v: unknown) => boolean> = {
-      object: (v) => typeof v === 'object' && v !== null && !Array.isArray(v),
-      array: (v) => Array.isArray(v),
-      string: (v) => typeof v === 'string',
-      number: (v) => typeof v === 'number',
-      integer: (v) => typeof v === 'number' && Number.isInteger(v),
-      boolean: (v) => typeof v === 'boolean',
-      null: (v) => v === null,
-    };
-    const checker = typeMap[schemaType];
-    if (checker && !checker(data)) {
+    // Unknown or non-string names are ignored. When none are known, the type
+    // is not checked, as for a single unknown type.
+    const known = types.filter(
+      (name): name is string =>
+        typeof name === 'string' && Object.prototype.hasOwnProperty.call(TYPE_CHECKERS, name),
+    );
+    if (known.length > 0 && !known.some((name) => TYPE_CHECKERS[name](data))) {
       const actual = data === null ? 'null' : Array.isArray(data) ? 'array' : typeof data;
-      return `Expected ${schemaType} at ${path || 'root'}, got ${actual}`;
+      return `Expected ${known.join(' or ')} at ${path || 'root'}, got ${actual}`;
     }
   }
 
-  if (schemaType === 'object' && typeof data === 'object' && data !== null && !Array.isArray(data)) {
+  if (types.includes('object') && TYPE_CHECKERS.object(data)) {
     const dataObj = data as Record<string, unknown>;
     const required = (schema.required as string[]) || [];
     for (const fieldName of required) {
@@ -49,7 +62,7 @@ function validateJsonSchema(
     }
   }
 
-  if (schemaType === 'array' && Array.isArray(data)) {
+  if (types.includes('array') && Array.isArray(data)) {
     const itemsSchema = schema.items as Record<string, unknown> | undefined;
     if (itemsSchema) {
       for (let i = 0; i < data.length; i++) {
