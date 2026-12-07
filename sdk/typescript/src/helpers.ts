@@ -237,6 +237,22 @@ export const LANGCHAIN_ROLE_MAP: Record<string, string> = {
 
 export const OTEL_ASSISTANT_ROLE = LANGCHAIN_ROLE_MAP.ai;
 
+/**
+ * Decode percent-escapes in an OTEL_RESOURCE_ATTRIBUTES key or value, as the
+ * OTel spec requires for `,` and `=`. Matches Python's urllib.parse.unquote:
+ * each run of %XX escapes is decoded as UTF-8, an invalid byte sequence
+ * becomes U+FFFD, and text that is not an escape (such as `%ZZ`) is kept.
+ */
+export function decodePercentEscapes(value: string): string {
+  return value.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    const bytes = new Uint8Array(run.length / 3);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(run.slice(i * 3 + 1, i * 3 + 3), 16);
+    }
+    return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  });
+}
+
 /** Map a raw LangChain message type/role to the OTel GenAI convention value. */
 export function mapLangChainRole(rawRole: string | undefined | null): string {
   if (!rawRole) {

@@ -1,4 +1,5 @@
 import OpenlitConfig from '../config';
+import { decodePercentEscapes } from '../helpers';
 import {
   OfflineEvalResult, OfflineEvaluation, ContextInfo, EvalType, BatchEvalResult,
   EvalOptions, EvalBatchOptions, EvalTypesOptions, isPassed,
@@ -26,21 +27,9 @@ function resolveUrl(explicit?: string): string {
   return url.slice(0, end);
 }
 
-// Decode percent-escapes the way OTel does for OTEL_RESOURCE_ATTRIBUTES (and
-// Python's urllib.parse.unquote): a run of valid %XX escapes is decoded as
-// UTF-8, and anything that is not a valid escape is left as written.
-function decodePercent(value: string): string {
-  return value.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
-    try {
-      return decodeURIComponent(run);
-    } catch {
-      return run;
-    }
-  });
-}
-
 function resolveAttributes(explicit?: Record<string, string | number | boolean>): Record<string, string | number | boolean> {
-  const attrs: Record<string, string | number | boolean> = {};
+  // Null prototype, so a decoded key such as `__proto__` stays an own property.
+  const attrs: Record<string, string | number | boolean> = Object.create(null);
 
   const otelRes = process.env.OTEL_RESOURCE_ATTRIBUTES || '';
   if (otelRes) {
@@ -48,7 +37,7 @@ function resolveAttributes(explicit?: Record<string, string | number | boolean>)
       const trimmed = pair.trim();
       const eqIdx = trimmed.indexOf('=');
       if (eqIdx > 0) {
-        attrs[decodePercent(trimmed.slice(0, eqIdx).trim())] = decodePercent(trimmed.slice(eqIdx + 1).trim());
+        attrs[decodePercentEscapes(trimmed.slice(0, eqIdx).trim())] = decodePercentEscapes(trimmed.slice(eqIdx + 1).trim());
       }
     }
   }

@@ -296,8 +296,9 @@ describe('resolveAttributes', () => {
     expect(body.attributes['region.name']).toBe('caf\u00e9');
   });
 
-  test('leaves malformed percent-escapes in OTEL_RESOURCE_ATTRIBUTES as written', async () => {
-    process.env.OTEL_RESOURCE_ATTRIBUTES = 'bad.key=value%ZZ,normal=ok%20space,partial=a%E2%82';
+  test('handles malformed percent-escapes in OTEL_RESOURCE_ATTRIBUTES like unquote', async () => {
+    process.env.OTEL_RESOURCE_ATTRIBUTES =
+      'bad.key=value%ZZ,normal=ok%20space,partial=a%E2%82,mixed=x%2C%E2%82';
 
     const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
     global.fetch = fetchMock;
@@ -311,7 +312,10 @@ describe('resolveAttributes', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.attributes['bad.key']).toBe('value%ZZ');
     expect(body.attributes.normal).toBe('ok space');
-    expect(body.attributes.partial).toBe('a%E2%82');
+    // An invalid UTF-8 sequence becomes U+FFFD and does not stop the valid
+    // escapes next to it from being decoded.
+    expect(body.attributes.partial).toBe('a\ufffd');
+    expect(body.attributes.mixed).toBe('x,\ufffd');
   });
 });
 

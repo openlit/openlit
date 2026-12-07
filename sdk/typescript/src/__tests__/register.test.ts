@@ -46,6 +46,22 @@ describe('openlit/register', () => {
     });
   });
 
+  it('decodes percent-escapes in OTEL_RESOURCE_ATTRIBUTES', async () => {
+    process.env.OTEL_RESOURCE_ATTRIBUTES = 'team=eval%3Dblue,region%2Ename=caf%C3%A9,owner=a%2Cb';
+
+    await import('../register');
+
+    expect(initMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customSpanAttributes: {
+          team: 'eval=blue',
+          'region.name': 'caf\u00e9',
+          owner: 'a,b',
+        },
+      })
+    );
+  });
+
   it('skips unsupported Node.js versions', async () => {
     Object.defineProperty(process.versions, 'node', {
       value: '16.20.2',
