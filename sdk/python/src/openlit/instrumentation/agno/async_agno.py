@@ -50,11 +50,14 @@ def async_general_wrap(
         if gen_ai_endpoint == "workflow_arun" and _agno_workflow_active.get():
             return wrapped(*args, **kwargs)
 
+        method_name = getattr(wrapped, "__name__", None)
         stream = kwargs.get("stream")
-        # The public arun inherits the instance's default. Older private
-        # handlers run after Agno has already selected the mode.
-        if stream is None and getattr(wrapped, "__name__", None) == "arun":
-            stream = getattr(instance, "stream", None)
+        if method_name == "_arun_stream":
+            stream = True
+        elif stream is None and method_name == "arun":
+            # Preserve the chosen mode when the caller consumes the run later.
+            stream = bool(getattr(instance, "stream", False))
+            kwargs = {**kwargs, "stream": stream}
 
         # Streaming agent/team runs return an async generator.
         if gen_ai_endpoint in ("agent_arun", "agent_acontinue_run") and stream:
@@ -204,6 +207,13 @@ async def _async_invoke(
             _agno_parent_agent.reset(parent_agent_token)
 
 
+def _stream_output_kwargs(wrapped, kwargs):
+    if getattr(wrapped, "__name__", None) == "_arun_stream":
+        if "yield_run_output" not in inspect.signature(wrapped).parameters:
+            return kwargs
+    return {**kwargs, "yield_run_output": True}
+
+
 async def _arun_stream_wrapper(
     wrapped,
     instance,
@@ -254,8 +264,7 @@ async def _arun_stream_wrapper(
             yield_run_output = kwargs.get("yield_run_output", None) or kwargs.get(
                 "yield_run_response", None
             )
-            new_kwargs = dict(kwargs)
-            new_kwargs["yield_run_output"] = True
+            new_kwargs = _stream_output_kwargs(wrapped, kwargs)
 
             async for response in wrapped(*args, **new_kwargs):
                 if RunOutput and isinstance(response, RunOutput):
@@ -341,8 +350,7 @@ async def _team_arun_stream_wrapper(
             yield_run_output = kwargs.get("yield_run_output", None) or kwargs.get(
                 "yield_run_response", None
             )
-            new_kwargs = dict(kwargs)
-            new_kwargs["yield_run_output"] = True
+            new_kwargs = _stream_output_kwargs(wrapped, kwargs)
 
             async for response in wrapped(*args, **new_kwargs):
                 if TeamRunOutput and isinstance(response, TeamRunOutput):
