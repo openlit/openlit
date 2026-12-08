@@ -37,6 +37,8 @@ it("renders the sample command against the host serving the onboarding page", as
 	expect(screen.getByText(/OPENLIT_OTLP_HTTP_ENDPOINT/).textContent).toContain(
 		`os.environ.get("OPENLIT_OTLP_HTTP_ENDPOINT", "${window.location.protocol}//${window.location.hostname}:4318")`
 	);
+	expect(screen.getByText(`HTTP: ${window.location.protocol}//${window.location.hostname}:4318/v1/traces`)).toBeInTheDocument();
+	expect(screen.getByText(`gRPC: ${window.location.hostname}:4317`)).toBeInTheDocument();
 });
 
 it("only calls a trace stored when the lookup returns its exact ID, and links to its span", async () => {

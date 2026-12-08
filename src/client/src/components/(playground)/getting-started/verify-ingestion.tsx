@@ -43,7 +43,10 @@ except urllib.error.HTTPError as error:
 
 export default function VerifyIngestion() {
 	const [traceId, setTraceId] = useState("");
+	// Server-safe default for the first render; replaced with the browser host after mount to avoid hydration mismatches.
+	const [receiverHost, setReceiverHost] = useState({ protocol: "http:", hostname: "localhost" });
 	useEffect(() => {
+		setReceiverHost({ protocol: window.location.protocol, hostname: window.location.hostname });
 		setTraceId(Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""));
 	}, []);
 	const [result, setResult] = useState<{ state: "idle" | "checking" | "missing" | "found" | "error"; spanId?: string; timestamp?: string }>({ state: "idle" });
@@ -52,6 +55,8 @@ export default function VerifyIngestion() {
 	useEffect(() => {
 		if (selectedEnvironment) setEnvironment(selectedEnvironment);
 	}, [selectedEnvironment]);
+
+	const otlpHttpEndpoint = `${receiverHost.protocol}//${receiverHost.hostname}:4318`;
 
 	async function verify() {
 		setResult({ state: "checking" });
@@ -76,12 +81,12 @@ export default function VerifyIngestion() {
 			<h2 id="verify-ingestion-title" className="text-lg font-semibold">{messages.INGESTION_VERIFY_TITLE}</h2>
 			<p className="mt-2">{messages.INGESTION_VERIFY_DESCRIPTION}</p>
 			<p className="mt-2">{messages.INGESTION_VERIFY_ENDPOINTS}</p>
-			<code className="block">HTTP: {typeof window !== "undefined" ? `${window.location.protocol}//${window.location.hostname}:4318/v1/traces` : "http://localhost:4318/v1/traces"}</code>
-			<code className="block">gRPC: {typeof window !== "undefined" ? `${window.location.hostname}:4317` : "localhost:4317"}</code>
+			<code className="block">{messages.INGESTION_VERIFY_HTTP_LABEL} {`${otlpHttpEndpoint}/v1/traces`}</code>
+			<code className="block">{messages.INGESTION_VERIFY_GRPC_LABEL} {`${receiverHost.hostname}:4317`}</code>
 			<label className="mt-3 block" htmlFor="verification-environment">{messages.INGESTION_VERIFY_ENVIRONMENT}</label>
 			<input id="verification-environment" value={environment} maxLength={80} onChange={(event) => setEnvironment(event.target.value)} className="mt-1 rounded border p-2 text-stone-900 dark:bg-stone-950 dark:text-stone-100" />
 			<p className="mt-3">{messages.INGESTION_VERIFY_COMMAND}</p>
-			{traceId && <CodeBlock language="python" code={sampleTraceCommand(traceId, environment, `${window.location.protocol}//${window.location.hostname}:4318`)} className="text-xs" />}
+			{traceId && <CodeBlock language="python" code={sampleTraceCommand(traceId, environment, otlpHttpEndpoint)} className="text-xs" />}
 			<p className="mt-2">{messages.INGESTION_VERIFY_RECEIVER_NOTE}</p>
 			<Button className="mt-3" type="button" onClick={verify} disabled={!traceId || result.state === "checking"}>{messages.INGESTION_VERIFY_BUTTON}</Button>
 			<div role="status" className="mt-2">

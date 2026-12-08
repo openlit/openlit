@@ -218,6 +218,152 @@ describe('MistralWrapper', () => {
       expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_REQUEST_CHOICE_COUNT);
     });
 
+    describe('camelCase request parameters', () => {
+      const run = async (params: Record<string, unknown>, setup?: () => void) => {
+        jest.restoreAllMocks();
+        setup?.();
+        (OpenlitConfig as any).pricingInfo = {};
+        (OpenlitConfig as any).captureMessageContent = false;
+        (OpenlitConfig as any).disableEvents = true;
+        jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+        await MistralWrapper._chatCompletionCommonSetter({
+          args: [
+            {
+              model: 'mistral-small-latest',
+              messages: [{ role: 'user', content: 'test' }],
+              ...params,
+            },
+          ],
+          genAIEndpoint: 'mistral.chat.completions',
+          result: {
+            id: 'camel',
+            model: 'mistral-small-latest',
+            usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+            choices: [{ message: { content: 'ok', role: 'assistant' }, finishReason: 'stop' }],
+          },
+          span,
+        });
+      };
+
+      it('should read the SDK camelCase fields', async () => {
+        await run({
+          maxTokens: 50,
+          topP: 0.2,
+          randomSeed: 7,
+          presencePenalty: 0.5,
+          frequencyPenalty: 0.25,
+        });
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 50);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.2);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_SEED, 7);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, 0.5);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.25);
+      });
+
+      it('should hash the resolved camelCase values into the agent version', async () => {
+        let stamp!: jest.SpyInstance;
+        await run({ topP: 0.2, maxTokens: 50 }, () => {
+          stamp = jest.spyOn(MistralWrapper, '_stampAgentVersion');
+        });
+
+        expect(stamp).toHaveBeenCalledWith(
+          span,
+          expect.objectContaining({ top_p: 0.2, max_tokens: 50 })
+        );
+      });
+
+      it('should record a topP of 0 as 0', async () => {
+        await run({ topP: 0 });
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0);
+      });
+
+      it('should record the default top_p of 1 when it is absent', async () => {
+        await run({});
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 1);
+      });
+
+      it('should hash the default top_p of 1 when it is absent', async () => {
+        let stamp!: jest.SpyInstance;
+        await run({}, () => {
+          stamp = jest.spyOn(MistralWrapper, '_stampAgentVersion');
+        });
+
+        expect(stamp).toHaveBeenCalledWith(span, expect.objectContaining({ top_p: 1 }));
+      });
+
+      it('should record the values sent even if the options object is mutated mid-call', async () => {
+        jest.restoreAllMocks();
+        (OpenlitConfig as any).pricingInfo = {};
+        (OpenlitConfig as any).captureMessageContent = false;
+        (OpenlitConfig as any).disableEvents = true;
+        jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+        const options: Record<string, unknown> = {
+          model: 'mistral-small-latest',
+          messages: [{ role: 'user', content: 'test' }],
+          topP: 0.2,
+          maxTokens: 50,
+        };
+        const original = jest.fn(async (opts: Record<string, unknown>) => {
+          opts.topP = 0.9;
+          opts.maxTokens = 10;
+          return {
+            id: 'mutated',
+            model: 'mistral-small-latest',
+            usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+            choices: [{ message: { content: 'ok', role: 'assistant' }, finishReason: 'stop' }],
+          };
+        });
+        const tracer = { startSpan: jest.fn().mockReturnValue(span) } as any;
+
+        await MistralWrapper._patchChatCompletionCreate(tracer)(original)(options);
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.2);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 50);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.9);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
+      });
+
+      it('should record the values sent even if the options object is mutated mid-stream', async () => {
+        jest.restoreAllMocks();
+        (OpenlitConfig as any).pricingInfo = {};
+        (OpenlitConfig as any).captureMessageContent = false;
+        (OpenlitConfig as any).disableEvents = true;
+        jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+        jest
+          .spyOn(OpenLitHelper, 'createStreamProxy')
+          .mockImplementation(async (_stream: any, generator: any) => generator);
+        const options: Record<string, unknown> = {
+          model: 'mistral-small-latest',
+          messages: [{ role: 'user', content: 'test' }],
+          stream: true,
+          topP: 0.2,
+          maxTokens: 50,
+        };
+        const original = jest.fn(async (opts: Record<string, unknown>) =>
+          (async function* () {
+            opts.topP = 0.9;
+            opts.maxTokens = 10;
+            yield { data: { id: 'stream', model: 'mistral-small-latest', choices: [{ delta: { content: 'ok' }, finishReason: 'stop' }] } };
+          })()
+        );
+        const tracer = { startSpan: jest.fn().mockReturnValue(span) } as any;
+
+        const stream = await MistralWrapper._patchChatCompletionCreate(tracer)(original)(options);
+        for await (const _chunk of stream) {
+          void _chunk;
+        }
+
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.2);
+        expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 50);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_TOP_P, 0.9);
+        expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
+      });
+    });
+
     it('should handle tool calls properly', async () => {
       const mockArgs = [
         {
@@ -273,6 +419,107 @@ describe('MistralWrapper', () => {
       );
     });
 
+    it('should record tool calls returned in camelCase by the Mistral SDK', async () => {
+      const mockArgs = [
+        {
+          messages: [{ role: 'user', content: 'test message' }],
+          tools: [{ type: 'function', function: { name: 'get_weather' } }],
+        },
+      ];
+
+      const mockResult = {
+        id: '123',
+        model: 'mistral-small-latest',
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+        choices: [
+          {
+            message: {
+              content: '',
+              role: 'assistant',
+              toolCalls: [
+                {
+                  id: 'call_456',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: { location: 'SF' } },
+                },
+              ],
+            },
+            finishReason: 'tool_calls',
+          },
+        ],
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = false;
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
+
+      await MistralWrapper._chatCompletionCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'mistral.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_NAME,
+        'get_weather'
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_CALL_ID,
+        'call_456'
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"location":"SF"}'
+      );
+    });
+
+    it('should pass camelCase tool calls to buildOutputMessages when content capture is on', async () => {
+      const mockResult = {
+        id: '123',
+        model: 'mistral-small-latest',
+        usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+        choices: [
+          {
+            message: {
+              content: '',
+              role: 'assistant',
+              toolCalls: [
+                {
+                  id: 'call_456',
+                  type: 'function',
+                  function: { name: 'get_weather', arguments: { location: 'SF' } },
+                },
+              ],
+            },
+            finishReason: 'tool_calls',
+          },
+        ],
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = true;
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+      const buildOutput = jest.spyOn(OpenLitHelper, 'buildOutputMessages').mockReturnValue('[]');
+
+      await MistralWrapper._chatCompletionCommonSetter({
+        args: [{ messages: [{ role: 'user', content: 'test message' }] }],
+        genAIEndpoint: 'mistral.chat.completions',
+        result: mockResult,
+        span,
+      });
+
+      expect(buildOutput).toHaveBeenCalledWith(
+        '',
+        'tool_calls',
+        expect.arrayContaining([expect.objectContaining({ id: 'call_456' })])
+      );
+    });
+
     it('should emit inference event when events not disabled', async () => {
       const mockArgs = [
         {
@@ -322,6 +569,128 @@ describe('MistralWrapper', () => {
           [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: 20,
         })
       );
+    });
+  });
+
+  describe('_chatCompletionGenerator usage', () => {
+    const drive = async (events: any[], messages: any[]) => {
+      async function* source() {
+        for (const e of events) {
+          yield e;
+        }
+      }
+      const gen = MistralWrapper._chatCompletionGenerator({
+        args: [{ model: 'mistral-small-latest', messages, stream: true }],
+        genAIEndpoint: 'mistral.chat.completions',
+        response: source(),
+        span,
+      });
+      let step = await gen.next();
+      while (!step.done) {
+        step = await gen.next();
+      }
+    };
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = false;
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+    });
+
+    it('should use the usage reported on the final streamed event', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-1',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' } }],
+            },
+          },
+          {
+            data: {
+              id: 'cmpl-1',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: ' world' }, finishReason: 'stop' }],
+              usage: { promptTokens: 12, completionTokens: 34, totalTokens: 46 },
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 12);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 34);
+    });
+
+    it('should keep reported usage when a later chunk carries no usage', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-3',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' } }],
+              usage: { promptTokens: 7, completionTokens: 8, totalTokens: 15 },
+            },
+          },
+          {
+            data: {
+              id: 'cmpl-3',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: ' world' }, finishReason: 'stop' }],
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 7);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 8);
+    });
+
+    it('should read snake_case usage fields', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-4',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' }, finishReason: 'stop' }],
+              usage: { prompt_tokens: 3, completion_tokens: 4 },
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 3);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 4);
+    });
+
+    it('should fall back to the token estimate when no usage is streamed', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockImplementation((text: string) => text.length);
+
+      await drive(
+        [
+          {
+            data: {
+              id: 'cmpl-2',
+              model: 'mistral-small-latest',
+              choices: [{ index: 0, delta: { content: 'Hello' }, finishReason: 'stop' }],
+            },
+          },
+        ],
+        [{ role: 'user', content: 'hi' }]
+      );
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 2);
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 5);
     });
   });
 

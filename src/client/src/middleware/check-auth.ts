@@ -17,6 +17,8 @@ import {
 	ONBOARDING_WHITELIST_ROUTES,
 	ONBOARDING_WHITELIST_ROUTE_PREFIXES,
 	ONBOARDING_WHITELIST_API_ROUTES,
+	INSTANCE_ADMIN_ROUTE_PREFIX,
+	INSTANCE_ADMIN_API_ROUTE_PREFIX,
 } from "@/constants/route";
 import { isValidCronJobRequest } from "@/helpers/server/cron-auth";
 import { isApiKeyPathAllowed } from "@/lib/platform/api-key-access/scopes";
@@ -50,21 +52,35 @@ const RATE_LIMITED_API_PREFIXES = [
 	"/api/agents",
 	"/api/alerts",
 	"/api/vault",
+	"/api/admin",
 	"/api/context",
 	"/api/manage-dashboard",
 ];
 let nextRateLimitCleanupAt = 0;
+
+function isWithinPrefix(pathname: string, prefix: string) {
+	return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
 
 function shouldRateLimitApi(pathname: string) {
 	return RATE_LIMITED_API_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
 function getClientRateLimitKey(request: NextRequest) {
-	return (
-		request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-		request.headers.get("x-real-ip") ||
-		"unknown"
-	);
+	// `X-Forwarded-For` / `X-Real-IP` are client-settable, so an attacker on a
+	// deployment not fronted by a proxy that rewrites them could send a fresh
+	// value per request and never hit the rate-limit ceiling. Only trust these
+	// headers when the operator opts in (deployment is behind a trusted proxy).
+	if (process.env.TRUST_PROXY_HEADERS === "true") {
+		const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+		if (forwarded) return forwarded;
+		const realIp = request.headers.get("x-real-ip");
+		if (realIp) return realIp;
+	}
+	// Otherwise key on the real connection IP when the runtime exposes it,
+	// falling back to a single shared bucket (same as before when no proxy
+	// header was present) rather than a spoofable one.
+	return request.ip || "unknown";
 }
 
 function isRateLimited(request: NextRequest) {
@@ -213,6 +229,8 @@ export default function checkAuth(next: NextMiddleware) {
 					pathname.startsWith("/login") || pathname.startsWith("/register");
 				const isApiPage = pathname.startsWith("/api");
 				const isRateLimitedApi = shouldRateLimitApi(pathname);
+				const isInstanceAdminPage = isWithinPrefix(pathname, INSTANCE_ADMIN_ROUTE_PREFIX);
+				const isInstanceAdminApi = isWithinPrefix(pathname, INSTANCE_ADMIN_API_ROUTE_PREFIX);
 				const method = request.method.toUpperCase();
 				const isOnboardingWhitelistedPage = ONBOARDING_WHITELIST_ROUTES.includes(
 					pathname
@@ -266,6 +284,20 @@ export default function checkAuth(next: NextMiddleware) {
 							{ error: "Too many requests" },
 							{ status: 429 }
 						);
+					}
+
+					// Instance admin APIs need a session whose user is the instance
+					// admin. Route handlers repeat the check against the database.
+					if (isInstanceAdminApi) {
+						if (!isAuth) {
+							return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+						}
+						if (token.isInstanceAdmin !== true) {
+							return NextResponse.json(
+								{ error: getMessage().INSTANCE_ADMIN_REQUIRED },
+								{ status: 403 }
+							);
+						}
 					}
 
 					if (isEngineRoute) {
@@ -327,6 +359,12 @@ export default function checkAuth(next: NextMiddleware) {
 				) {
 					return NextResponse.redirect(
 						new URL("/onboarding", request.url)
+					);
+				}
+
+				if (isInstanceAdminPage && token.isInstanceAdmin !== true) {
+					return NextResponse.redirect(
+						new URL(DEFAULT_LOGGED_IN_ROUTE, request.url)
 					);
 				}
 

@@ -4,6 +4,7 @@ import {
 	updateBoardLayout,
 } from "@/lib/platform/manage-dashboard/board";
 import PostHogServer from "@/lib/posthog";
+import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 // Get board layout
@@ -21,7 +22,15 @@ export async function PUT(
 	{ params }: { params: { id: string } }
 ) {
 	const startTimestamp = Date.now();
-	const layoutConfig = await request.json();
+	let layoutConfig: any;
+	try {
+		layoutConfig = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 	const boardId = params.id;
 
 	const res = await updateBoardLayout(boardId, layoutConfig);
