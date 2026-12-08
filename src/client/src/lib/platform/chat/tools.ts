@@ -46,6 +46,8 @@ import {
 	requireMemoryAccess,
 	type MemoryMutationAuditInput,
 } from "@/lib/access/memory-route";
+import { requireScannerAccess } from "@/lib/access/scanner-route";
+import { lookupLatestScannerFindingsForRepo } from "@/lib/platform/connectors/scanner/lookup";
 import { queryProjectMemories } from "@/lib/platform/connectors/memory/read";
 import {
 	addProjectMemories,
@@ -457,6 +459,7 @@ export function getChatTools(userId: string, databaseConfigId: string, environme
 								"vault_secret_change",
 								"context_change",
 								"rule_engine_change",
+								"realtime_finding",
 							],
 						},
 					},
@@ -1124,6 +1127,36 @@ export function getChatTools(userId: string, databaseConfigId: string, environme
 			},
 		}),
 
+		// ==================== SCANNER ====================
+
+		get_scanner_findings: tool<any, any>({
+			description:
+				"Look up the latest scanner findings for a GitHub repository in the current project environment. Use this for coding-agent sessions, vcs.repository.url.full, Trustabl, or repo policy questions. Medium+ findings are listed first.",
+			inputSchema: jsonSchema({
+				type: "object" as const,
+				properties: {
+					repo_url: {
+						type: "string",
+						description:
+							"GitHub repository URL from vcs.repository.url.full or the user (https or git@ forms)",
+					},
+				},
+				required: ["repo_url"],
+			}) as any,
+			execute: async (params: any) => {
+				try {
+					await requireScannerAccess("read");
+					const result = await lookupLatestScannerFindingsForRepo({
+						repoUrl: params.repo_url,
+						environment,
+					});
+					return { success: true, ...result };
+				} catch (e: any) {
+					return { success: false, error: e.message || "Failed to load scanner findings" };
+				}
+			},
+		}),
+
 		// ==================== CUSTOM MODELS ====================
 
 		create_custom_model: tool<any, any>({
@@ -1134,7 +1167,7 @@ export function getChatTools(userId: string, databaseConfigId: string, environme
 					provider: { type: "string", description: "Provider ID: openai, anthropic, google, mistral, cohere, groq, etc." },
 					model_id: { type: "string", description: "Model API identifier e.g. gpt-4o-mini" },
 					display_name: { type: "string", description: "Human-readable name" },
-					model_type: { type: "string", enum: ["chat", "embeddings", "images", "audio"], description: "Type of model. Default: chat" },
+					model_type: { type: "string", enum: ["chat", "embeddings", "images", "audio", "videos"], description: "Type of model. Default: chat" },
 					context_window: { type: "number" },
 					input_price_per_m_tokens: { type: "number", description: "USD per million input tokens" },
 					output_price_per_m_tokens: { type: "number", description: "USD per million output tokens" },

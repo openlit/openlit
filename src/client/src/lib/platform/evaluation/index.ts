@@ -1,3 +1,4 @@
+import { escapeClickHouseString } from "@/lib/clickhouse-escape";
 import getMessage from "@/constants/messages";
 import { getCurrentUser } from "@/lib/session";
 import { throwIfError } from "@/utils/error";
@@ -45,7 +46,9 @@ import { CronType, CronRunStatus, CronLogData } from "@/types/cron";
 import { differenceInSeconds } from "date-fns";
 import { getFilterPreviousParams } from "@/helpers/server/platform";
 import { ProviderRegistry } from "@/lib/platform/providers/provider-registry";
-import { getChatModelCostPerM } from "@/lib/platform/pricing/chat-cost";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@/constants/chat-providers";
+import prisma from "@/lib/prisma";
+import { getModelCostCalculator } from "@/lib/platform/pricing/model-cost";
 
 export type EvaluationTraceLookupOptions = {
 	traceId?: string;
@@ -56,6 +59,36 @@ export type EvaluationTraceLookupOptions = {
  * Cost from Manage Models (`openlit_provider_models`) — same source as
  * Pricing / Openground. Returns 0 if the model is not configured.
  */
+/**
+ * The endpoint to send this evaluation config's key to. The config and its
+ * key were read before this URL, and a base URL change clears key references
+ * before it stores the new URL. So if the reference is gone now, this URL may
+ * be newer than the key, and the key is not sent.
+ */
+async function resolveEvaluationEndpoint(
+	evaluationConfig: EvaluationConfigWithSecret,
+	databaseConfigId: string
+): Promise<{ baseUrl?: string; err?: string }> {
+	const baseUrl = await ProviderRegistry.getBaseUrl(
+		evaluationConfig.provider,
+		databaseConfigId
+	);
+	if (
+		evaluationConfig.provider !== OPENAI_COMPATIBLE_PROVIDER_ID ||
+		!evaluationConfig.vaultId
+	) {
+		return { baseUrl };
+	}
+	const current = await prisma.evaluationConfigs.findUnique({
+		where: { id: evaluationConfig.id },
+		select: { vaultId: true },
+	});
+	if (current?.vaultId !== evaluationConfig.vaultId) {
+		return { err: getMessage().MODEL_ENDPOINT_KEY_CLEARED };
+	}
+	return { baseUrl };
+}
+
 async function estimateEvaluationCost(
 	provider: string,
 	model: string,
@@ -63,36 +96,10 @@ async function estimateEvaluationCost(
 	completionTokens: number,
 	databaseConfigId: string
 ): Promise<number> {
-	if (!provider || !model || !databaseConfigId) return 0;
+	if (!databaseConfigId) return 0;
 	if (promptTokens === 0 && completionTokens === 0) return 0;
-
-	try {
-		const modelMeta = await ProviderRegistry.getModel(
-			provider,
-			model,
-			databaseConfigId
-		);
-		if (!modelMeta) {
-			consoleLog(
-				`Evaluation cost: model '${model}' not found under provider '${provider}' in Manage Models`
-			);
-			return 0;
-		}
-
-		return getChatModelCostPerM(
-			{
-				inputPricePerMToken: modelMeta.inputPricePerMToken,
-				outputPricePerMToken: modelMeta.outputPricePerMToken,
-				cacheReadPricePerMToken: modelMeta.cacheReadPricePerMToken,
-				cacheCreationPricePerMToken: modelMeta.cacheCreationPricePerMToken,
-			},
-			{ promptTokens, completionTokens },
-			{ promptTokensIncludeCache: true }
-		);
-	} catch (e) {
-		consoleLog("Evaluation cost lookup failed:", e);
-		return 0;
-	}
+	const costOf = await getModelCostCalculator(provider, model, databaseConfigId);
+	return costOf({ promptTokens, completionTokens });
 }
 
 /** Span ids already handled by auto-eval (evaluated or sampling-skipped). */
@@ -696,12 +703,15 @@ async function getEvaluationConfigForTrace(
 	const evaluationTypes =
 		((evaluationConfig as any).evaluationTypes || []) as Array<{
 			id: string;
+			label?: string;
 			enabled: boolean;
+			isCustom?: boolean;
 			rules?: Array<{ ruleId: string; priority: number }>;
 			ruleId?: string;
 			priority?: number;
 			prompt?: string;
 			defaultPrompt?: string;
+			thresholdScore?: number;
 		}>;
 
 	// Default: Hallucination, Bias, Toxicity enabled
@@ -763,15 +773,27 @@ async function getEvaluationConfigForTrace(
 	const finalContextString =
 		allContextParts.length > 0 ? allContextParts.join("\n\n") : "";
 
+	const endpoint = await resolveEvaluationEndpoint(evaluationConfig, dbConfig);
+	if (endpoint.err) return { success: false, error: endpoint.err };
+
 	try {
 		const data = await runEvaluation({
 			provider: evaluationConfig.provider,
 			model: evaluationConfig.model,
 			apiKey: evaluationConfig.secret.value,
+			baseUrl: endpoint.baseUrl,
 			prompt: prompt ?? "",
 			contexts: finalContextString,
 			response: response ?? "",
 			thresholdScore: 0.5,
+			evaluationTypes: enabledTypes.map((t) => ({
+				id: t.id,
+				label: t.label,
+				prompt: t.prompt,
+				defaultPrompt: t.defaultPrompt,
+				thresholdScore: t.thresholdScore,
+				isCustom: t.isCustom,
+			})),
 		});
 
 
@@ -795,6 +817,7 @@ async function getEvaluationConfigForTrace(
 			contextApplied: contextContents.length > 0 ? "yes" : "no",
 			source,
 			...(serviceName ? { "service.name": serviceName } : {}),
+			...(data.extraMeta || {}),
 		};
 		if (data.usage) {
 			metaBase.promptTokens = String(data.usage.promptTokens);
@@ -1003,14 +1026,14 @@ export async function getEvaluationDetectedByType(
 	const commonQuery = (parameters: MetricParams) => `
 		SELECT
 			COUNT(DISTINCT span_id) AS total_evaluation_detected,
-			'${params.timeLimit.start}' as start_date
+			'${escapeClickHouseString(String(params.timeLimit.start))}' as start_date
 		FROM ${OPENLIT_EVALUATION_TABLE_NAME} 
 		ARRAY JOIN evaluationData
 		WHERE 
 			evaluationData.evaluation = '${evalType}'
 			AND evaluationData.verdict = 'yes'
-			AND parseDateTimeBestEffort(meta['traceTimeStamp']) >= parseDateTimeBestEffort('${parameters.timeLimit.start}') 
-			AND parseDateTimeBestEffort(meta['traceTimeStamp']) <= parseDateTimeBestEffort('${parameters.timeLimit.end}')
+			AND parseDateTimeBestEffort(meta['traceTimeStamp']) >= parseDateTimeBestEffort('${escapeClickHouseString(String(parameters.timeLimit.start))}') 
+			AND parseDateTimeBestEffort(meta['traceTimeStamp']) <= parseDateTimeBestEffort('${escapeClickHouseString(String(parameters.timeLimit.end))}')
 			${serviceScopeSql}
 	`;
 
@@ -1079,11 +1102,13 @@ export async function runOfflineEvaluation(
 		id: string;
 		enabled: boolean;
 		label?: string;
+		isCustom?: boolean;
 		rules?: Array<{ ruleId: string; priority: number }>;
 		ruleId?: string;
 		priority?: number;
 		prompt?: string;
 		defaultPrompt?: string;
+		thresholdScore?: number;
 	}>;
 
 	let enabledTypes = requestedTypes?.length
@@ -1102,7 +1127,7 @@ export async function runOfflineEvaluation(
 		if (unknown.length > 0) {
 			return {
 				success: false,
-				error: `Unknown eval types: ${unknown.join(", ")}`,
+				error: `${getMessage().EVALUATION_ERROR_UNKNOWN_TYPES}: ${unknown.join(", ")}`,
 			};
 		}
 	}
@@ -1154,15 +1179,27 @@ export async function runOfflineEvaluation(
 	const finalContextString =
 		allContextParts.length > 0 ? allContextParts.join("\n\n") : "";
 
+	const endpoint = await resolveEvaluationEndpoint(evaluationConfig, databaseConfigId);
+	if (endpoint.err) return { success: false, error: endpoint.err };
+
 	try {
 		const data = await runEvaluation({
 			provider: evaluationConfig.provider,
 			model: evaluationConfig.model,
 			apiKey: evaluationConfig.secret.value,
+			baseUrl: endpoint.baseUrl,
 			prompt,
 			contexts: finalContextString,
 			response,
 			thresholdScore,
+			evaluationTypes: enabledTypes.map((t) => ({
+				id: t.id,
+				label: t.label,
+				prompt: t.prompt,
+				defaultPrompt: t.defaultPrompt,
+				thresholdScore: t.thresholdScore,
+				isCustom: t.isCustom,
+			})),
 		});
 
 		if (!data.success) {
@@ -1175,6 +1212,7 @@ export async function runOfflineEvaluation(
 			contextIds: contextEntityIds.join(","),
 			contextApplied: contextContents.length > 0 ? "yes" : "no",
 			source: "offline_sdk",
+			...(data.extraMeta || {}),
 		};
 		if (runId) metaBase.runId = runId;
 		if (userMetadata) {

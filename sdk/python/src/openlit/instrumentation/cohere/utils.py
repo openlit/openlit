@@ -79,8 +79,8 @@ def build_input_messages(messages):
                 if isinstance(part, dict):
                     if part.get("type") == "text":
                         parts.append({"type": "text", "content": part.get("text", "")})
-                else:
-                    parts.append({"type": "text", "content": str(content)})
+                elif part.type == "text":
+                    parts.append({"type": "text", "content": part.text})
         if parts:
             structured_messages.append({"role": role, "parts": parts})
     return structured_messages
@@ -306,7 +306,7 @@ def process_chunk(scope, chunk):
     if chunked.get("type") == "message-end":
         delta = chunked.get("delta", {})
         scope._finish_reason = delta.get("finish_reason", "")
-        usage = delta.get("usage", {})
+        usage = delta.get("usage") or {}
         billed = usage.get("billed_units", {})
         # Handle token usage including reasoning tokens and cached tokens
         scope._input_tokens = billed.get("input_tokens", 0)
@@ -555,7 +555,11 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # OK is sticky in the OTel SDK: a later set_status(ERROR) is ignored.
+    # Stream failures set scope._stream_error before this runs, then
+    # handle_exception records ERROR once these attributes are written.
+    if getattr(scope, "_stream_error", None) is None:
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Span status and metrics
     if not disable_metrics:
@@ -648,12 +652,16 @@ def process_chat_response(
     message = response_dict.get("message", {})
     content_list = message.get("content", [])
     if content_list and isinstance(content_list, list) and len(content_list) > 0:
-        scope._llmresponse = content_list[0].get("text", "")
+        scope._llmresponse = "".join(
+            content.get("text", "")
+            for content in content_list
+            if content.get("type") == "text"
+        )
     else:
         scope._llmresponse = ""
     scope._response_id = response_dict.get("id")
     scope._response_model = request_model
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     billed = usage.get("billed_units", {})
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = billed.get("input_tokens", 0)

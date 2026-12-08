@@ -285,14 +285,36 @@ def process_chunk(scope, chunk):
     chunked = response_as_dict(chunk)
 
     # Collect message IDs and aggregated response from events
-    if (
-        len(chunked.get("choices", [])) > 0
-        and "delta" in chunked.get("choices")[0]
-        and "content" in chunked.get("choices")[0].get("delta", {})
-    ):
-        content = chunked.get("choices")[0].get("delta").get("content")
+    choices = chunked.get("choices", [])
+    if choices and "delta" in choices[0]:
+        delta = choices[0].get("delta", {})
+        content = delta.get("content")
         if content:
             scope._llmresponse += content
+
+        delta_tools = delta.get("tool_calls")
+        if delta_tools:
+            scope._tools = scope._tools or []
+            for tool in delta_tools:
+                index = tool.get("index", 0)
+                scope._tools.extend([{}] * (index + 1 - len(scope._tools)))
+                function = tool.get("function") or {}
+                if tool.get("id"):
+                    scope._tools[index] = {
+                        "id": tool["id"],
+                        "function": {
+                            # `or ""` handles explicit None from OpenAI-compatible SDKs
+                            "name": function.get("name") or "",
+                            "arguments": function.get("arguments") or "",
+                        },
+                        "type": tool.get("type", "function"),
+                    }
+                elif scope._tools[index] and "function" in tool:
+                    new_args = function.get("arguments") or ""
+                    if scope._tools[index]["function"]["arguments"] is None:
+                        scope._tools[index]["function"]["arguments"] = new_args
+                    else:
+                        scope._tools[index]["function"]["arguments"] += new_args
 
     # Handle token usage including reasoning tokens and cached tokens
     if chunked.get("usage"):
@@ -542,7 +564,11 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # OK is sticky in the OTel SDK: a later set_status(ERROR) is ignored.
+    # Stream failures set scope._stream_error before this runs, then
+    # handle_exception records ERROR once these attributes are written.
+    if getattr(scope, "_stream_error", None) is None:
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Metrics
     if not disable_metrics:
@@ -638,7 +664,7 @@ def process_chat_response(
     scope._response_id = response_dict.get("id")
     scope._response_model = response_dict.get("model") or request_model
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._output_tokens = usage.get("completion_tokens", 0)
     scope._cache_read_input_tokens = (usage.get("prompt_tokens_details") or {}).get(
@@ -877,7 +903,7 @@ def process_chat_rag_response(
     scope._input_tokens = input_tokens
     scope._output_tokens = output_tokens
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     scope._cache_read_input_tokens = (usage.get("prompt_tokens_details") or {}).get(
         "cached_tokens", 0
     ) or 0

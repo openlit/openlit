@@ -3,7 +3,7 @@ import { getDBConfigByUser } from "@/lib/db-config";
 import prisma from "@/lib/prisma";
 import asaw from "@/utils/asaw";
 import { throwIfError } from "@/utils/error";
-import { getSecretById } from "../vault";
+import { getSecretById, isOwnSecret } from "../vault";
 import { Secret } from "@/types/vault";
 import {
 	EvaluationConfig,
@@ -17,6 +17,7 @@ import { merge } from "lodash";
 import { randomUUID } from "crypto";
 import path, { dirname } from "path";
 import { EVALUATION_TYPES } from "@/constants/evaluation-types";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@/constants/chat-providers";
 import { getEvaluationTypeDefaultPrompts } from "./evaluation-type-defaults";
 import { normalizeEvalSampleRate } from "./sampling";
 
@@ -51,9 +52,10 @@ export interface EvaluationTypeWithPrompt {
 }
 
 async function buildEvaluationTypesWithPrompts(
-	meta: Record<string, any>
+	meta: Record<string, any>,
+	databaseConfigId?: string
 ): Promise<EvaluationTypeWithPrompt[]> {
-	const defaultPrompts = await getEvaluationTypeDefaultPrompts();
+	const defaultPrompts = await getEvaluationTypeDefaultPrompts(databaseConfigId);
 	const userOverrides = (meta.evaluationTypes as Array<{
 		id: string;
 		enabled?: boolean;
@@ -142,7 +144,8 @@ export async function getEvaluationConfig(
 
 	if (validateVaultId) {
 		throwIfError(
-			!updatedSecretData?.id,
+			!updatedSecretData?.id &&
+				updatedConfig.provider !== OPENAI_COMPATIBLE_PROVIDER_ID,
 			getMessage().EVALUATION_VAULT_SECRET_NOT_FOUND
 		);
 	} else {
@@ -152,13 +155,29 @@ export async function getEvaluationConfig(
 	}
 
 	const meta = jsonParse((updatedConfig as any).meta || "{}") as Record<string, any>;
-	const evaluationTypes = await buildEvaluationTypesWithPrompts(meta);
+	const evaluationTypes = await buildEvaluationTypesWithPrompts(meta, updatedDBConfig?.id);
 
 	return {
 		...updatedConfig,
 		secret: updatedSecretData,
 		evaluationTypes,
 	};
+}
+
+/**
+ * Cron runs have no session, so they read the saved secret without an owner
+ * check. Saving is the only point that can stop someone else's key reaching
+ * the configurable endpoint.
+ */
+async function assertEndpointKeyOwned(
+	{ provider, vaultId }: Pick<EvaluationConfigInput, "provider" | "vaultId">,
+	databaseConfigId: string
+) {
+	if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID || !vaultId) return;
+	throwIfError(
+		!(await isOwnSecret(vaultId, databaseConfigId)),
+		getMessage().VAULT_SECRET_NOT_OWNED
+	);
 }
 
 export async function setEvaluationConfig(
@@ -215,6 +234,7 @@ export async function setEvaluationConfig(
 			})
 		);
 		evaluationConfig = merge(previousConfig, evaluationConfig);
+		await assertEndpointKeyOwned(evaluationConfig, dbConfig.id);
 		[err, data] = await asaw(
 			prisma.evaluationConfigs.update({
 				data: evaluationConfig,
@@ -232,6 +252,7 @@ export async function setEvaluationConfig(
 				cronJobId,
 			})
 		);
+		await assertEndpointKeyOwned(evaluationConfig, dbConfig.id);
 		[err, data] = await asaw(
 			prisma.evaluationConfigs.create({
 				data: {
@@ -271,8 +292,9 @@ export async function setEvaluationConfig(
 /**
  * Restore cron jobs for all evaluation configs that have auto=true.
  * Called on server startup to ensure cron entries survive container restarts / new image deployments.
+ * Returns false if any entry could not be restored (each failure is logged).
  */
-export async function restoreEvaluationCronJobs(apiURL: string) {
+export async function restoreEvaluationCronJobs(apiURL: string): Promise<boolean> {
 	try {
 		const configs = await prisma.evaluationConfigs.findMany({
 			where: { auto: true },
@@ -280,10 +302,11 @@ export async function restoreEvaluationCronJobs(apiURL: string) {
 
 		if (!configs?.length) {
 			console.log("No auto-evaluation configs to restore");
-			return;
+			return true;
 		}
 
 		const cronObject = new Cron();
+		let failed = 0;
 
 		for (const config of configs) {
 			try {
@@ -303,11 +326,14 @@ export async function restoreEvaluationCronJobs(apiURL: string) {
 				});
 				console.log(`Restored cron job for evaluation config ${config.id}`);
 			} catch (e) {
+				failed++;
 				console.error(`Failed to restore cron job for config ${config.id}:`, e);
 			}
 		}
+		return failed === 0;
 	} catch (e) {
 		console.error("Failed to restore evaluation cron jobs:", e);
+		return false;
 	}
 }
 
@@ -336,7 +362,7 @@ export async function getEvaluationConfigById(
 	const updatedSecretData = (secretData as Secret[])?.[0] || {};
 
 	const meta = jsonParse((updatedConfig as any).meta || "{}") as Record<string, any>;
-	const evaluationTypes = await buildEvaluationTypesWithPrompts(meta);
+	const evaluationTypes = await buildEvaluationTypesWithPrompts(meta, updatedConfig.databaseConfigId);
 
 	return {
 		...updatedConfig,
@@ -366,12 +392,13 @@ export async function getEvaluationConfigByDbConfigId(
 
 	const updatedSecretData = (data as Secret[])?.[0] || {};
 	throwIfError(
-		!updatedSecretData?.id,
+		!updatedSecretData?.id &&
+			updatedConfig.provider !== OPENAI_COMPATIBLE_PROVIDER_ID,
 		getMessage().EVALUATION_VAULT_SECRET_NOT_FOUND
 	);
 
 	const meta = jsonParse((updatedConfig as any).meta || "{}") as Record<string, any>;
-	const evaluationTypes = await buildEvaluationTypesWithPrompts(meta);
+	const evaluationTypes = await buildEvaluationTypesWithPrompts(meta, databaseConfigId);
 
 	return {
 		...updatedConfig,

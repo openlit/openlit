@@ -8,11 +8,20 @@ import {
 } from "@/lib/platform/manage-dashboard/folder";
 import PostHogServer from "@/lib/posthog";
 import { Folder } from "@/types/manage-dashboard";
+import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 async function POSTHandler(request: NextRequest) {
 	const startTimestamp = Date.now();
-	const folder: Folder = await request.json();
+	let folder: Folder;
+	try {
+		folder = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 
 	const res = await createFolder(folder);
 	PostHogServer.fireEvent({
@@ -24,7 +33,15 @@ async function POSTHandler(request: NextRequest) {
 
 async function PUTHandler(request: NextRequest) {
 	const startTimestamp = Date.now();
-	const folder: Folder = await request.json();
+	let folder: Folder;
+	try {
+		folder = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 
 	const res = await updateFolder(folder);
 	PostHogServer.fireEvent({

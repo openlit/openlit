@@ -31,6 +31,8 @@ from openlit.__helpers import (
     common_span_attributes,
     otel_event,
     truncate_message_content,
+    extract_reasoning_tokens,
+    set_reasoning_subset_attributes,
 )
 from openlit.semcov import SemanticConvention
 from openlit._config import OpenlitConfig
@@ -96,25 +98,74 @@ def handle_not_given(value, default=None):
     return value
 
 
+def set_openai_request_params(span, kwargs):
+    """
+    Set the request parameters the caller sent, so a failed call keeps them.
+
+    Provider defaults are not written: they are not facts about the request.
+    """
+
+    max_tokens = handle_not_given(kwargs.get("max_tokens"))
+    if max_tokens is None:
+        max_tokens = handle_not_given(kwargs.get("max_output_tokens"))
+    if max_tokens is None:
+        max_tokens = handle_not_given(kwargs.get("max_completion_tokens"))
+
+    seed = handle_not_given(kwargs.get("seed"))
+    if seed is not None:
+        try:
+            seed = int(seed)
+        except (TypeError, ValueError):
+            seed = None
+
+    stop = handle_not_given(kwargs.get("stop"))
+
+    attributes = {
+        SemanticConvention.GEN_AI_REQUEST_SEED: seed,
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS: max_tokens,
+        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES: stop,
+        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE: handle_not_given(
+            kwargs.get("temperature")
+        ),
+        SemanticConvention.GEN_AI_REQUEST_TOP_P: handle_not_given(kwargs.get("top_p")),
+        SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY: handle_not_given(
+            kwargs.get("frequency_penalty")
+        ),
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY: handle_not_given(
+            kwargs.get("presence_penalty")
+        ),
+        SemanticConvention.GEN_AI_REQUEST_USER: handle_not_given(kwargs.get("user")),
+    }
+
+    # Match successful spans: skip the provider defaults ("auto", n=1).
+    req_tier = handle_not_given(kwargs.get("service_tier"))
+    if req_tier and str(req_tier) != "auto":
+        attributes[SemanticConvention.OPENAI_REQUEST_SERVICE_TIER] = str(req_tier)
+
+    n_choices = handle_not_given(kwargs.get("n"))
+    if n_choices is not None and n_choices != 1:
+        try:
+            attributes[SemanticConvention.GEN_AI_REQUEST_CHOICE_COUNT] = int(n_choices)
+        except (TypeError, ValueError):
+            pass
+
+    reasoning = handle_not_given(kwargs.get("reasoning"))
+    if isinstance(reasoning, dict):
+        effort = reasoning.get("effort")
+        if effort:
+            attributes[SemanticConvention.GEN_AI_REQUEST_REASONING_EFFORT] = effort
+
+    for key, value in attributes.items():
+        if value is not None:
+            span.set_attribute(key, value)
+
+
 def extract_reasoning_content(payload):
     """Return OpenAI-compatible reasoning text from a message or delta payload."""
     if not isinstance(payload, dict):
         return ""
     reasoning = payload.get("reasoning_content") or payload.get("reasoning")
     return reasoning if isinstance(reasoning, str) else ""
-
-
-def extract_reasoning_tokens(usage, details_key):
-    """Return reasoning tokens (a subset of output tokens) from a usage dict.
-
-    Works for both chat completions (``completion_tokens_details``) and the
-    responses API (``output_tokens_details``) and falls back to 0 whenever the
-    details object is missing or not a dict.
-    """
-    details = (usage or {}).get(details_key) or {}
-    if not isinstance(details, dict):
-        details = {}
-    return details.get("reasoning_tokens", 0) or 0
 
 
 def format_content(messages):
@@ -856,8 +907,15 @@ def process_response_chunk(scope, chunk):
                     )
                     break
 
-    elif chunked.get("type") == "response.completed":
-        response_data = chunked.get("response", {})
+    # A stream ends on response.completed, response.incomplete (e.g. when
+    # max_output_tokens is reached) or response.failed; each carries the
+    # final response with its status and usage.
+    elif chunked.get("type") in (
+        "response.completed",
+        "response.incomplete",
+        "response.failed",
+    ):
+        response_data = chunked.get("response") or {}
         scope._response_id = response_data.get("id") or scope._response_id
         scope._response_model = response_data.get("model") or scope._response_model
         scope._finish_reason = response_data.get("status")
@@ -868,7 +926,7 @@ def process_response_chunk(scope, chunk):
             else None
         )
 
-        usage = response_data.get("usage", {})
+        usage = response_data.get("usage") or {}
         scope._input_tokens = usage.get("input_tokens", 0)
         scope._output_tokens = usage.get("output_tokens", 0)
 
@@ -1037,9 +1095,10 @@ def common_response_logic(
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_TOOL_CALL_ID, ", ".join(filter(None, ids))
         )
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
-        )
+        if capture_message_content:
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
+            )
 
     # Built-in tool attributes (Responses API)
     if hasattr(scope, "_built_in_tools") and scope._built_in_tools:
@@ -1076,16 +1135,11 @@ def common_response_logic(
 
     # Reasoning tokens. OTel: gen_ai.usage.reasoning.output_tokens is a subset
     # of gen_ai.usage.output_tokens (already set above), so it is recorded as a
-    # separate attribute and never added on top of the output total.
-    if hasattr(scope, "_reasoning_tokens") and scope._reasoning_tokens > 0:
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
-            scope._reasoning_tokens,
-        )
-        # OpenLIT legacy alias (pre-OTel naming), kept for backward compat.
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
-            scope._reasoning_tokens,
+    # separate attribute and never added on top of the output total. Missing
+    # details surface as unknown (marker false), never as a guessed 0.
+    if hasattr(scope, "_reasoning_tokens"):
+        set_reasoning_subset_attributes(
+            scope._span, output_tokens, scope._reasoning_tokens
         )
 
     # OTel cached token attributes (set even when 0)
@@ -1185,7 +1239,8 @@ def common_response_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Record metrics
     if not disable_metrics:
@@ -1356,7 +1411,7 @@ def process_response_response(
     scope._response_model = response_dict.get("model", "")
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     scope._input_tokens = usage.get("input_tokens", 0)
     scope._output_tokens = usage.get("output_tokens", 0)
 
@@ -1573,9 +1628,10 @@ def common_chat_logic(
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_TOOL_CALL_ID, ", ".join(filter(None, ids))
         )
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
-        )
+        if capture_message_content:
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
+            )
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(
@@ -1591,16 +1647,11 @@ def common_chat_logic(
 
     # Reasoning tokens (OTel: gen_ai.usage.reasoning.output_tokens is a subset
     # of gen_ai.usage.output_tokens above, so it is recorded separately and
-    # never added on top of the output total / token-usage metric).
-    if hasattr(scope, "_reasoning_tokens") and scope._reasoning_tokens > 0:
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
-            scope._reasoning_tokens,
-        )
-        # OpenLIT legacy alias (pre-OTel naming), kept for backward compat.
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
-            scope._reasoning_tokens,
+    # never added on top of the output total / token-usage metric). Missing
+    # details surface as unknown (marker false), never as a guessed 0.
+    if hasattr(scope, "_reasoning_tokens"):
+        set_reasoning_subset_attributes(
+            scope._span, output_tokens, scope._reasoning_tokens
         )
 
     # OTel cached token attributes (set even when 0)
@@ -1720,7 +1771,8 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Record metrics
     if not disable_metrics:
@@ -1821,20 +1873,19 @@ def process_chat_response(
         scope._reasoning_content = reasoning_content
     scope._response_id = response_dict.get("id", "")
     scope._response_model = response_dict.get("model", "")
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
-    scope._output_tokens = response_dict.get("usage", {}).get("completion_tokens", 0)
+    usage = response_dict.get("usage") or {}
+    scope._input_tokens = usage.get("prompt_tokens", 0)
+    scope._output_tokens = usage.get("completion_tokens", 0)
 
     # OpenAI chat completions report reasoning tokens under
     # usage.completion_tokens_details.reasoning_tokens (o1/o3 family). These are
     # a subset of completion_tokens, which already includes them.
     scope._reasoning_tokens = extract_reasoning_tokens(
-        response_dict.get("usage", {}), "completion_tokens_details"
+        usage, "completion_tokens_details"
     )
 
     # Extract cache tokens (OpenAI prompt caching)
-    prompt_tokens_details = (
-        response_dict.get("usage", {}).get("prompt_tokens_details", {}) or {}
-    )
+    prompt_tokens_details = usage.get("prompt_tokens_details", {}) or {}
     if not isinstance(prompt_tokens_details, dict):
         prompt_tokens_details = {}
     scope._cache_read_input_tokens = prompt_tokens_details.get("cached_tokens", 0) or 0
@@ -2021,7 +2072,13 @@ def common_image_logic(
     """
 
     # Calculate cost
-    cost = get_image_model_cost(
+    images = scope._response_dict.get("data")
+    image_count = (
+        len(images)
+        if images is not None
+        else handle_not_given(scope._kwargs.get("n"), 1)
+    )
+    cost = image_count * get_image_model_cost(
         request_model,
         pricing_info,
         scope._kwargs.get("size", "1024x1024"),
@@ -2375,7 +2432,8 @@ def process_embedding_response(
     scope._start_time = start_time
     scope._end_time = time.time()
     scope._span = span
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    usage = response_dict.get("usage") or {}
+    scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
     scope._server_address, scope._server_port = server_address, server_port
