@@ -3919,16 +3919,35 @@ describe("Letta adapter", () => {
 		]);
 	});
 
-	it("surfaces the last vendor failure when no search route answers", async () => {
+	it("surfaces an auth failure from the embedding route without falling back", async () => {
 		mockSafeFetch.mockRejectedValue(
 			new SourceResponseError(401, "Data source responded 401: Unauthorized")
 		);
 		const adapter = new LettaAdapter(descriptor("letta"));
 		// read.ts maps a 401 to the auth_failed hint, so the status has to survive
-		// both legs of the fallback rather than collapse into an empty result.
+		// rather than collapse into an empty result, and a rejected credential
+		// must not silently downgrade semantic search to a text filter.
 		await expect(
 			adapter.search({ query: "tea", agentId: "agent-1" })
 		).rejects.toMatchObject({ status: 401 });
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+
+		mockSafeFetch.mockReset();
+		mockSafeFetch.mockRejectedValue(
+			new SourceResponseError(503, "Data source responded 503: Service Unavailable")
+		);
+		await expect(
+			adapter.search({ query: "tea", agentId: "agent-1" })
+		).rejects.toMatchObject({ status: 503 });
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+
+		mockSafeFetch.mockReset();
+		mockSafeFetch.mockRejectedValue(
+			new SourceResponseError(404, "Data source responded 404: not found")
+		);
+		await expect(
+			adapter.search({ query: "tea", agentId: "agent-1" })
+		).rejects.toMatchObject({ status: 404 });
 		expect(mockSafeFetch).toHaveBeenCalledTimes(2);
 
 		mockSafeFetch.mockReset();
@@ -3967,7 +3986,8 @@ describe("Letta adapter", () => {
 		expect(JSON.parse(options.body)).toEqual({
 			text: "User likes tea",
 			tags: ["drink"],
-		});
+		});		// A retry after a timeout could store the passage twice.
+		expect(options.retry).toBe(false);
 	});
 
 	it("reads a create answered with a bare passage, not only a list", async () => {
@@ -4016,6 +4036,14 @@ describe("Letta adapter", () => {
 			"https://api.letta.com/v1/agents/agent-1/archival-memory/passage-5"
 		);
 		expect(options.method).toBe("DELETE");
+		expect(options.retry).toBe(false);
+	});
+
+	it("keeps retrying reads", async () => {
+		mockSafeFetch.mockResolvedValue([]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await adapter.list({ agentId: "agent-1" });
+		expect(mockSafeFetch.mock.calls[0][1].retry).toBe(true);
 	});
 
 	it("refuses to delete an id that carries no agent or no passage", async () => {

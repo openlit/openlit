@@ -14,6 +14,7 @@ import type { ConnectorHealthResult } from "../../types";
 import type { ResolvedSecret } from "../../datasource/http/secret";
 import { BaseMemoryAdapter } from "../base-adapter";
 import { memoryHttpVendorFields, memoryPageFilters } from "../config-fields";
+import { SourceResponseError } from "../../datasource/http/safe-fetch";
 import { memoryBaseUrl, memoryRequest } from "../http";
 import type {
 	MemoryCapabilities,
@@ -27,6 +28,7 @@ import type {
 	MemoryWriteInput,
 } from "../types";
 import { emptyMemoryFilters } from "../types";
+import { asRecord, stringValue, uniqueChoices, writeContent } from "../values";
 
 const DEFAULT_URL = "https://api.letta.com";
 const AGENT_PAGE_SIZE = 100;
@@ -42,18 +44,6 @@ const LETTA_CAPABILITIES: MemoryCapabilities = {
 	delete: true,
 	feedback: false,
 };
-
-function asRecord(value: unknown): Record<string, unknown> {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
-}
-
-function stringValue(value: unknown): string | undefined {
-	if (typeof value !== "string") return undefined;
-	const trimmed = value.trim();
-	return trimmed || undefined;
-}
 
 function stringList(value: unknown): string[] {
 	if (!Array.isArray(value)) return [];
@@ -72,15 +62,12 @@ function rowsFrom(raw: unknown, keys: string[]): unknown[] {
 	return [];
 }
 
-function uniqueChoices(choices: MemoryFilterChoice[]): MemoryFilterChoice[] {
-	const seen = new Set<string>();
-	const next: MemoryFilterChoice[] = [];
-	for (const choice of choices) {
-		if (!choice.id || seen.has(choice.id)) continue;
-		seen.add(choice.id);
-		next.push(choice);
-	}
-	return next.sort((a, b) => a.label.localeCompare(b.label));
+/** 404/405: the route is absent on this Letta version, so try the next one. */
+function isMissingRoute(error: unknown): boolean {
+	return (
+		error instanceof SourceResponseError &&
+		(error.status === 404 || error.status === 405)
+	);
 }
 
 /** Passage ids are only addressable through their agent, and delete needs both. */
@@ -104,16 +91,6 @@ function requireAgentId(scope: { agentId?: string }, message: string): string {
 	const agentId = scope.agentId?.trim();
 	if (!agentId) throw new Error(message);
 	return agentId;
-}
-
-function writeContent(input: MemoryWriteInput): string {
-	const content = stringValue(input.content);
-	if (content) return content;
-	return (input.messages || [])
-		.map((message) => stringValue(message.content))
-		.filter((item): item is string => !!item)
-		.join("\n")
-		.trim();
 }
 
 /**
@@ -197,6 +174,7 @@ export class LettaAdapter extends BaseMemoryAdapter {
 			method?: string;
 			body?: unknown;
 			timeoutMs?: number;
+			retry?: boolean;
 		} = {}
 	) {
 		return memoryRequest<T>(this.descriptor, this.baseUrl, path, {
@@ -223,6 +201,12 @@ export class LettaAdapter extends BaseMemoryAdapter {
 			try {
 				return await this.request<T>(path, opts);
 			} catch (error) {
+				// Fall back only when the route does not exist on this server. An
+				// auth, rate-limit or server error must surface, not silently turn
+				// semantic search into a text filter.
+				if (!isMissingRoute(error)) {
+					throw error instanceof Error ? error : new Error(String(error));
+				}
 				last = error;
 			}
 		}
@@ -264,6 +248,8 @@ export class LettaAdapter extends BaseMemoryAdapter {
 			{
 				method: "POST",
 				body: { text, ...(tags.length ? { tags } : {}) },
+				// A retry after a timeout could store the passage twice.
+				retry: false,
 			}
 		);
 		return normalizeWritten(body, agentId);
@@ -323,7 +309,7 @@ export class LettaAdapter extends BaseMemoryAdapter {
 		if (!ref) throw new Error(getMessage().MEMORY_DETAIL_NOT_FOUND);
 		await this.request(
 			`v1/agents/${encodeURIComponent(ref.agentId)}/archival-memory/${encodeURIComponent(ref.passageId)}`,
-			{ method: "DELETE" }
+			{ method: "DELETE", retry: false }
 		);
 	}
 }
