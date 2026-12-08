@@ -406,11 +406,22 @@ export default class CohereWrapper extends BaseWrapper {
     const outputTokens = result.meta?.billedUnits?.outputTokens
       ?? result.usage?.billed_units?.output_tokens ?? 0;
 
+    const cacheReadTokens =
+      Number(result.usage?.cachedTokens) ||
+      Number(result.usage?.cached_tokens) ||
+      Number(result.meta?.cachedTokens) ||
+      Number(result.meta?.cached_tokens) ||
+      0;
+
+    // Cohere billed input is inclusive of cached tokens (matches the Python SDK).
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
       inputTokens,
-      outputTokens
+      outputTokens,
+      cacheReadTokens,
+      0,
+      true
     );
 
     CohereWrapper.setBaseSpanAttributes(span, {
@@ -427,6 +438,10 @@ export default class CohereWrapper extends BaseWrapper {
 
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+
+    if (cacheReadTokens) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -515,6 +530,9 @@ export default class CohereWrapper extends BaseWrapper {
         [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: outputTokens,
         ...versionExtras,
       };
+      if (cacheReadTokens) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] = cacheReadTokens;
+      }
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (outputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES] = outputMessagesJson;
