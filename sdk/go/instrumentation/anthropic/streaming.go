@@ -20,6 +20,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// sseScannerBufferSize is the largest SSE line the stream reader accepts.
+const sseScannerBufferSize = 1024 * 1024 // 1 MiB
+
 // createMessageStream handles streaming message requests
 func (c *InstrumentedClient) createMessageStream(ctx context.Context, req MessageRequest) (*MessageStream, error) {
 	tracer := otel.Tracer("openlit.anthropic")
@@ -114,6 +117,7 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 		metric.WithUnit("s"))
 
 	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 0, 64*1024), sseScannerBufferSize)
 	startTime := time.Now()
 	firstTokenTime := time.Duration(0)
 	var tokenTimestamps []time.Time
