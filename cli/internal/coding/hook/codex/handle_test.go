@@ -294,6 +294,170 @@ func TestCodexTokenSnapshotFromRollout(t *testing.T) {
 	}
 }
 
+// TestCodexTokenSnapshotForkUsesPerTurnRecord verifies that the first
+// turn of a forked session reports only that turn's usage. A fork
+// inherits the parent's cumulative counters, so when Codex writes a
+// `token_usage_record` for the turn we must use it instead of the
+// delta from an inherited (or missing) baseline.
+func TestCodexTokenSnapshotForkUsesPerTurnRecord(t *testing.T) {
+	dir := t.TempDir()
+	rollout := filepath.Join(dir, "rollout-2026-05-fork.jsonl")
+
+	lines := []map[string]any{
+		{"type": "session_meta", "payload": map[string]any{"id": "child", "forked_from_id": "parent"}},
+		{"type": "turn_context", "payload": map[string]any{"turn_id": "child-turn"}},
+		{"type": "response_item", "payload": map[string]any{"type": "message", "role": "assistant"}},
+		{"type": "token_usage_record", "payload": map[string]any{
+			"turn_id":          "child-turn",
+			"turn_token_usage": map[string]any{"input_tokens": 20, "output_tokens": 1, "total_tokens": 21},
+		}},
+		{"type": "event_msg", "payload": map[string]any{
+			"type": "token_count",
+			"info": map[string]any{
+				"total_token_usage": map[string]any{
+					"input_tokens":            100020,
+					"cached_input_tokens":     90000,
+					"output_tokens":           2001,
+					"reasoning_output_tokens": 0,
+					"total_tokens":            102021,
+				},
+			},
+		}},
+	}
+	var buf []byte
+	for _, l := range lines {
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		buf = append(buf, b...)
+		buf = append(buf, '\n')
+	}
+	if err := os.WriteFile(rollout, buf, 0o600); err != nil {
+		t.Fatalf("write rollout: %v", err)
+	}
+
+	snap, ok := readTokenUsageForTurn(rollout, "child-turn")
+	if !ok {
+		t.Fatalf("expected token snapshot for forked turn, got none")
+	}
+	if snap.TurnUsage.InputTokens != 20 {
+		t.Errorf("input_tokens: got %d want 20", snap.TurnUsage.InputTokens)
+	}
+	if snap.TurnUsage.OutputTokens != 1 {
+		t.Errorf("output_tokens: got %d want 1", snap.TurnUsage.OutputTokens)
+	}
+	if snap.TurnUsage.TotalTokens != 21 {
+		t.Errorf("total_tokens: got %d want 21", snap.TurnUsage.TotalTokens)
+	}
+	if snap.TurnUsage.CachedInputTokens != 0 {
+		t.Errorf("cached_input_tokens: got %d want 0", snap.TurnUsage.CachedInputTokens)
+	}
+}
+
+// TestCodexTokenSnapshotForkWithoutPerTurnRecordHasNoSnapshot prevents
+// inherited cumulative counters from being attributed to a forked turn.
+func TestCodexTokenSnapshotForkWithoutPerTurnRecordHasNoSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	rollout := filepath.Join(dir, "rollout-2026-05-fork-no-record.jsonl")
+	lines := []map[string]any{
+		{"type": "session_meta", "payload": map[string]any{"id": "child", "forked_from_id": "parent"}},
+		{"type": "turn_context", "payload": map[string]any{"turn_id": "child-turn"}},
+		{"type": "response_item", "payload": map[string]any{"type": "message", "role": "assistant"}},
+		{"type": "event_msg", "payload": map[string]any{
+			"type": "token_count",
+			"info": map[string]any{"total_token_usage": map[string]any{"input_tokens": 100020, "output_tokens": 2001, "total_tokens": 102021}},
+		}},
+	}
+	var buf []byte
+	for _, l := range lines {
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		buf = append(buf, b...)
+		buf = append(buf, '\n')
+	}
+	if err := os.WriteFile(rollout, buf, 0o600); err != nil {
+		t.Fatalf("write rollout: %v", err)
+	}
+
+	if snap, ok := readTokenUsageForTurn(rollout, "child-turn"); ok {
+		t.Fatalf("expected no snapshot for fork without per-turn record, got %+v", snap.TurnUsage)
+	}
+}
+
+// TestCodexTokenSnapshotEarlierTurnWithoutBaselineHasNoSnapshot prevents
+// cumulative counters from an earlier turn being attributed to the
+// requested turn when no readable baseline precedes it.
+func TestCodexTokenSnapshotEarlierTurnWithoutBaselineHasNoSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	rollout := filepath.Join(dir, "rollout-2026-05-no-baseline.jsonl")
+	lines := []map[string]any{
+		{"type": "session_meta", "payload": map[string]any{"id": "cdx-no-baseline"}},
+		{"type": "turn_context", "payload": map[string]any{"turn_id": "turn-old"}},
+		{"type": "turn_context", "payload": map[string]any{"turn_id": "turn-target"}},
+		{"type": "response_item", "payload": map[string]any{"type": "message", "role": "assistant"}},
+		{"type": "event_msg", "payload": map[string]any{
+			"type": "token_count",
+			"info": map[string]any{"total_token_usage": map[string]any{"input_tokens": 5000, "output_tokens": 500, "total_tokens": 5500}},
+		}},
+	}
+	var buf []byte
+	for _, l := range lines {
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		buf = append(buf, b...)
+		buf = append(buf, '\n')
+	}
+	if err := os.WriteFile(rollout, buf, 0o600); err != nil {
+		t.Fatalf("write rollout: %v", err)
+	}
+
+	if snap, ok := readTokenUsageForTurn(rollout, "turn-target"); ok {
+		t.Fatalf("expected no snapshot without a baseline for an earlier turn, got %+v", snap.TurnUsage)
+	}
+}
+
+// TestCodexTokenSnapshotUsesPerTurnRecordWithoutFinalCount verifies that a
+// matching token_usage_record is used even when the final token_count event
+// has not been written yet.
+func TestCodexTokenSnapshotUsesPerTurnRecordWithoutFinalCount(t *testing.T) {
+	dir := t.TempDir()
+	rollout := filepath.Join(dir, "rollout-2026-05-record-only.jsonl")
+	lines := []map[string]any{
+		{"type": "session_meta", "payload": map[string]any{"id": "cdx-record-only"}},
+		{"type": "turn_context", "payload": map[string]any{"turn_id": "turn-record"}},
+		{"type": "response_item", "payload": map[string]any{"type": "message", "role": "assistant"}},
+		{"type": "token_usage_record", "payload": map[string]any{
+			"turn_id":          "turn-record",
+			"turn_token_usage": map[string]any{"input_tokens": 30, "output_tokens": 4, "total_tokens": 34},
+		}},
+	}
+	var buf []byte
+	for _, l := range lines {
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		buf = append(buf, b...)
+		buf = append(buf, '\n')
+	}
+	if err := os.WriteFile(rollout, buf, 0o600); err != nil {
+		t.Fatalf("write rollout: %v", err)
+	}
+
+	snap, ok := readTokenUsageForTurn(rollout, "turn-record")
+	if !ok {
+		t.Fatalf("expected token snapshot from the per-turn record, got none")
+	}
+	if snap.TurnUsage.InputTokens != 30 || snap.TurnUsage.OutputTokens != 4 {
+		t.Errorf("turn usage: got %+v want 30/4", snap.TurnUsage)
+	}
+}
+
 // TestCodexTokenSnapshotSurvivesOversizedRecord verifies that a single
 // valid-but-large JSONL record earlier in the rollout does not stop the
 // scan before the turn's `token_count` events.
