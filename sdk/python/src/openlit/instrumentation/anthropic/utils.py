@@ -704,25 +704,24 @@ def common_chat_logic(
         version,
     )
 
-    # Span Attributes for Request parameters
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        scope._kwargs.get("max_tokens", -1),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-        scope._kwargs.get("stop_sequences", []),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
-        scope._kwargs.get("temperature", 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_K, scope._kwargs.get("top_k", 1.0)
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P, scope._kwargs.get("top_p", 1.0)
-    )
+    # Span Attributes for Request parameters.
+    # Only parameters the caller sent are recorded; provider defaults are not
+    # facts about the request.
+    for key, value in (
+        (SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, _given(scope._kwargs, "max_tokens")),
+        (
+            SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
+            _given(scope._kwargs, "stop_sequences"),
+        ),
+        (
+            SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
+            _given(scope._kwargs, "temperature"),
+        ),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_K, _given(scope._kwargs, "top_k")),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_P, _given(scope._kwargs, "top_p")),
+    ):
+        if value is not None:
+            scope._span.set_attribute(key, value)
 
     # Span Attributes for Response parameters
     if scope._response_id:
