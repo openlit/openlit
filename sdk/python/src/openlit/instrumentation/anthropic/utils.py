@@ -620,6 +620,14 @@ def process_chunk(scope, chunk):
         delta = chunked.get("delta") or {}
         scope._output_tokens = usage.get("output_tokens", 0) or 0
         scope._finish_reason = delta.get("stop_reason") or scope._finish_reason
+        # Anthropic sends updated cumulative input_tokens on message_delta when
+        # server tools are invoked. Like message_start's value, it excludes cache
+        # tokens; those are added back when the span is finalized. Only a positive
+        # value replaces the message_start count, so a proxy that sends an
+        # explicit 0 does not wipe it.
+        input_tokens = usage.get("input_tokens")
+        if input_tokens and input_tokens > 0:
+            scope._input_tokens = input_tokens
         # message_delta carries final usage; update cache token counts when
         # present. The comment always said "when present" and the code did not:
         # a message_delta carrying only output_tokens reset both counters to
