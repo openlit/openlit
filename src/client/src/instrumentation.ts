@@ -10,13 +10,18 @@ export async function register() {
 
 		try {
 			// Run ClickHouse migrations before server starts
-			const { runClickhouseMigrations } = await import(
+			const { runClickhouseMigrationsForAllConfigs } = await import(
 				"@/lib/platform/clickhouse/helpers"
 			);
 
 			console.log("📦 Running ClickHouse migrations...");
-			await runClickhouseMigrations();
-			console.log("✅ ClickHouse migrations completed successfully");
+			const { migrated, failed } = await runClickhouseMigrationsForAllConfigs();
+			if (failed) {
+				console.error(
+					`❌ ClickHouse migrations failed for ${failed} database config(s); they will retry on the next connection check`
+				);
+			}
+			console.log(`✅ ClickHouse migrations completed for ${migrated} database config(s)`);
 		} catch (error) {
 			console.error("❌ Error running ClickHouse migrations on startup:", error);
 			// Don't throw - allow server to start even if migrations fail
@@ -32,8 +37,9 @@ export async function register() {
 				"@/lib/platform/evaluation/config"
 			);
 			console.log("🔄 Restoring evaluation cron jobs...");
-			await restoreEvaluationCronJobs(apiURL);
-			console.log("✅ Evaluation cron jobs restored");
+			if (await restoreEvaluationCronJobs(apiURL)) {
+				console.log("✅ Evaluation cron jobs restored");
+			}
 		} catch (error) {
 			console.error("❌ Error restoring evaluation cron jobs:", error);
 			// Don't throw - allow server to start even if cron restore fails
@@ -45,8 +51,9 @@ export async function register() {
 				"@/lib/platform/pricing/config"
 			);
 			console.log("🔄 Restoring pricing cron jobs...");
-			await restorePricingCronJobs(apiURL);
-			console.log("✅ Pricing cron jobs restored");
+			if (await restorePricingCronJobs(apiURL)) {
+				console.log("✅ Pricing cron jobs restored");
+			}
 		} catch (error) {
 			console.error("❌ Error restoring pricing cron jobs:", error);
 			// Don't throw - allow server to start even if cron restore fails
@@ -59,8 +66,9 @@ export async function register() {
 				"@/lib/platform/agents/config"
 			);
 			console.log("🔄 Installing agents materialize cron...");
-			await restoreAgentsMaterializeCron(apiURL);
-			console.log("✅ Agents materialize cron installed");
+			if (await restoreAgentsMaterializeCron(apiURL)) {
+				console.log("✅ Agents materialize cron installed");
+			}
 		} catch (error) {
 			console.error("❌ Error installing agents materialize cron:", error);
 		}
@@ -72,10 +80,30 @@ export async function register() {
 				"@/lib/platform/telemetry-snapshot/config"
 			);
 			console.log("🔄 Installing telemetry snapshot cron...");
-			await restoreTelemetrySnapshotCron(apiURL);
-			console.log("✅ Telemetry snapshot cron installed");
+			if (await restoreTelemetrySnapshotCron(apiURL)) {
+				console.log("✅ Telemetry snapshot cron installed");
+			}
 		} catch (error) {
 			console.error("❌ Error installing telemetry snapshot cron:", error);
+		}
+
+		try {
+			// Boot sync for active enterprise licenses (at most every 6h).
+			// Neutral path: CE no-op; EE resolves via `@/lib/*` → `ee/lib/*`.
+			const { syncAllActiveLicensesIfDue } = await import(
+				"@/lib/license-boot-sync"
+			);
+			console.log("🔑 Syncing active enterprise licenses if due...");
+			const syncResult = await syncAllActiveLicensesIfDue();
+			if (syncResult.ran) {
+				console.log(
+					`✅ License sync completed for ${syncResult.organisations} organisation(s)`
+				);
+			} else {
+				console.log("⏭️ License sync skipped (not due or offline)");
+			}
+		} catch (error) {
+			console.error("❌ Error syncing enterprise licenses on startup:", error);
 		}
 
 		console.log("✨ Server initialization complete");

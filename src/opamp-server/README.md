@@ -40,15 +40,32 @@ The server is configured to run without TLS for simplicity. In a production envi
 ## API Endpoints
 
 - `/v1/opamp` - The main OpAMP endpoint that agents connect to
+- `/api/*` - The management HTTP API (agent inventory, remote config,
+  connection settings, certificate rotation)
+
+## Management API authentication
+
+The `/api/*` management endpoints enumerate agents and push remote
+configuration and certificates to the fleet, so they are authenticated with a
+shared secret:
+
+- Set `OPAMP_API_KEY` and send it on every management request as
+  `Authorization: Bearer <OPAMP_API_KEY>`.
+- When `OPAMP_API_KEY` is unset, the management API is **disabled in
+  production** (`OPAMP_ENVIRONMENT=production`, returns `503`) and allowed only
+  in development, with a warning. Always set `OPAMP_API_KEY` before exposing the
+  API.
+
+The key is compared in constant time. This is independent of the mTLS used on
+the OpAMP agent channel (`/v1/opamp`).
 
 ## Integration with Other Services
 
 You can integrate this server with your own services by:
 
 1. Implementing custom configuration management
-2. Adding authentication
-3. Implementing custom agent status handling
-4. Adding metrics collection
+2. Implementing custom agent status handling
+3. Adding metrics collection
 
 ## License
 
