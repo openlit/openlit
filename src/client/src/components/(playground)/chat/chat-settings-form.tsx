@@ -23,6 +23,7 @@ import {
 	isChatProvider,
 	OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@/constants/chat-providers";
+import { isChatModel } from "@/lib/platform/providers/model-type";
 
 interface ModelMetadata {
 	id: string;
@@ -30,6 +31,7 @@ interface ModelMetadata {
 	contextWindow?: number;
 	inputPricePerMToken?: number;
 	outputPricePerMToken?: number;
+	modelType?: string;
 }
 
 interface ProviderMetadata {
@@ -88,13 +90,13 @@ export default function ChatSettingsForm() {
 	const availableModels = useMemo(() => {
 		if (!provider) return [];
 		const p = providers.find((pr) => pr.providerId === provider);
-		return p?.supportedModels || [];
+		return (p?.supportedModels || []).filter(isChatModel);
 	}, [provider, providers]);
 
 	const handleProviderChange = (newProvider: string) => {
 		setProvider(newProvider);
 		const p = providers.find((pr) => pr.providerId === newProvider);
-		const models = p?.supportedModels || [];
+		const models = (p?.supportedModels || []).filter(isChatModel);
 		const currentModelExists = models.some((md) => md.id === model);
 		if (!currentModelExists) {
 			setModel("");

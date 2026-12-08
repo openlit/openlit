@@ -71,6 +71,8 @@ const config = {
   testPathIgnorePatterns: [
     '/node_modules/',
     '/.next/',
+    // Shared fixtures and builders imported by tests; not test suites themselves.
+    '/src/__tests__/fixtures/',
   ],
 };
 

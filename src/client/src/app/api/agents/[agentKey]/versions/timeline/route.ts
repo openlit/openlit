@@ -5,6 +5,7 @@ import {
 } from "@/lib/platform/agents/snapshot";
 import { withCacheHeaders } from "../../../_cache";
 import { withRouteAccess } from "@/lib/access/route-access";
+import { requestDbConfigId } from "../../../_db-config";
 
 /**
  * GET /api/agents/[agentKey]/versions/timeline
@@ -50,7 +51,11 @@ async function GETHandler(
 		}
 	}
 
-	const cacheKey = `agents:versions:timeline:default:${agentKey}:${bucketSeconds}:${windowHours}`;
+	const dbConfigId = await requestDbConfigId(request);
+	if (!dbConfigId) {
+		return Response.json({ error: "Agent not found" }, { status: 404 });
+	}
+	const cacheKey = `agents:versions:timeline:${dbConfigId}:${agentKey}:${bucketSeconds}:${windowHours}`;
 	const data = await swr(cacheKey, POLICY_VERSIONS, () =>
 		getVersionTimeline(agentKey, { bucketSeconds, windowHours })
 	);

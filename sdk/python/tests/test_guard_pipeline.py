@@ -1,17 +1,35 @@
 """Tests for the Pipeline guard engine."""
 
+from typing import List
+
 import pytest
 
 from openlit.guard._base import (
     Guard,
     GuardAction,
     GuardPhase,
+    GuardResult,
 )
 from openlit.guard._pipeline import Pipeline
 from openlit.guard.pii import PII
 from openlit.guard.prompt_injection import PromptInjection
 from openlit.guard.moderation import Moderation
 from openlit.guard.schema import Schema
+
+
+class RecordingGuard(Guard):
+    """Records each evaluated string so tests can inspect downstream input."""
+
+    name = "recorder"
+    phases = (GuardPhase.PREFLIGHT,)
+
+    def __init__(self, seen: List[str]) -> None:
+        super().__init__(action="allow")
+        self._seen = seen
+
+    def evaluate(self, text: str) -> GuardResult:
+        self._seen.append(text)
+        return GuardResult(guard_name=self.name)
 
 
 class TestPipelineBasics:
@@ -94,8 +112,8 @@ class TestPipelinePhaseFiltering:
 class TestPipelineFailOpen:
     """``fail_open`` controls how guard exceptions are surfaced."""
 
-    def test_fail_open_allows_on_error(self):
-        """``fail_open=True`` converts guard exceptions into ALLOW."""
+    def test_fail_open_allows_non_deny_guard_on_error(self):
+        """``fail_open=True`` converts a redact/warn guard's exception to ALLOW."""
 
         class BrokenGuard(Guard):
             """Guard that always raises -- used to exercise fail-open."""
@@ -106,9 +124,26 @@ class TestPipelineFailOpen:
             def evaluate(self, text):
                 raise RuntimeError("I'm broken")
 
-        pipeline = Pipeline(guards=[BrokenGuard(action="deny")], fail_open=True)
+        pipeline = Pipeline(guards=[BrokenGuard(action="redact")], fail_open=True)
         result = pipeline.evaluate("test", phase="preflight")
         assert result.action == GuardAction.ALLOW
+
+    def test_deny_guard_fails_closed_even_under_fail_open(self):
+        """A deny guard is a hard control: it must fail closed on error."""
+
+        class BrokenGuard(Guard):
+            """Guard that always raises -- used to exercise fail-closed deny."""
+
+            name = "broken"
+            phases = (GuardPhase.PREFLIGHT,)
+
+            def evaluate(self, text):
+                raise RuntimeError("I'm broken")
+
+        pipeline = Pipeline(guards=[BrokenGuard(action="deny")], fail_open=True)
+        result = pipeline.evaluate("test", phase="preflight")
+        assert result.action == GuardAction.DENY
+        assert result.results[0].classification == "guard_error"
 
     def test_fail_closed_raises_on_error(self):
         """``fail_open=False`` propagates the guard exception."""
@@ -180,3 +215,71 @@ class TestPipelineResults:
         pipeline = Pipeline(guards=[PII(action="deny")])
         result = pipeline.evaluate("user@example.com", phase="preflight")
         assert result.results[0].latency_ms >= 0
+
+
+class TestModerationRedaction:
+    """Redact must replace every flagged span, not just profanity."""
+
+    def test_toxicity_is_redacted(self):
+        """Toxicity-only text is redacted and the toxic phrase is removed."""
+        result = Moderation(action="redact").evaluate("kill yourself")
+
+        assert result.action == GuardAction.REDACT
+        assert result.classification == "toxicity"
+        assert result.score == 0.95
+        assert result.transformed_text is not None
+        assert "[REDACTED:toxicity]" in result.transformed_text
+        assert "kill yourself" not in result.transformed_text.lower()
+
+    def test_profanity_redaction_still_works(self):
+        """Profanity-only redaction keeps its existing placeholder."""
+        result = Moderation(action="redact").evaluate("what the damn hell")
+
+        assert result.action == GuardAction.REDACT
+        assert result.transformed_text is not None
+        assert "[REDACTED:profanity]" in result.transformed_text
+        assert "damn" not in result.transformed_text.lower()
+
+    def test_clean_text_unchanged(self):
+        """Clean text is allowed with no transformation."""
+        result = Moderation(action="redact").evaluate("Hello world")
+
+        assert result.action == GuardAction.ALLOW
+        assert result.transformed_text is None
+        assert result.classification == ""
+
+    def test_pipeline_forwards_redacted_toxicity(self):
+        """The pipeline no longer forwards toxic text to later guards."""
+        pipeline = Pipeline(guards=[Moderation(action="redact")])
+        result = pipeline.evaluate("kill yourself", phase="preflight")
+
+        assert result.action == GuardAction.REDACT
+        assert result.transformed_text is not None
+        assert "[REDACTED:toxicity]" in result.transformed_text
+        assert "kill yourself" not in result.transformed_text.lower()
+
+    def test_overlapping_custom_word_does_not_break_toxicity_redaction(self):
+        """A custom word inside a toxic phrase cannot expose the rest of it."""
+        result = Moderation(action="redact", custom_words=["I'll"]).evaluate("I'll kill you")
+
+        assert result.classification == "profanity, toxicity"
+        assert result.transformed_text == "[REDACTED:toxicity]"
+        assert "kill you" not in result.transformed_text
+
+    def test_long_input_keeps_unscanned_suffix(self):
+        """A capped scan does not truncate the text returned to callers."""
+        text = "kill yourself and more text"
+        result = Moderation(action="redact", max_scan_length=20).run(text, GuardPhase.PREFLIGHT)
+
+        assert result.transformed_text == "[REDACTED:toxicity] and more text"
+
+    def test_later_guard_receives_redacted_toxicity(self):
+        """Downstream guards see the placeholder instead of the original phrase."""
+        seen: List[str] = []
+        pipeline = Pipeline(
+            guards=[Moderation(action="redact"), RecordingGuard(seen)],
+            fail_open=False,
+        )
+        pipeline.evaluate("kill yourself", phase="preflight")
+
+        assert seen == ["[REDACTED:toxicity]"]

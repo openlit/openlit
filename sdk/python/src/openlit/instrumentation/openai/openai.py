@@ -25,6 +25,7 @@ from openlit.instrumentation.openai.utils import (
     process_transcription_response,
     process_moderation_response,
     process_lightweight_response,
+    set_openai_request_params,
     set_openai_request_span_attributes,
     set_span_error_type,
 )
@@ -81,6 +82,7 @@ def chat_completions(
             self._server_port = server_port
             self._event_provider = event_provider
             self._streaming_response_processed = False
+            self._streaming_failed = False
 
         def __enter__(self):
             self.__wrapped__.__enter__()
@@ -92,9 +94,27 @@ def chat_completions(
         def __iter__(self):
             return self
 
+        @property
+        def __class__(self):
+            """Preserve isinstance(response, openai.Stream) checks (#1704)."""
+            return self.__wrapped__.__class__
+
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
             return getattr(self.__wrapped__, name)
+
+        def __del__(self):
+            """Export the span when a caller drops the stream without closing it.
+
+            A bare ``for chunk in stream:`` that breaks reaches none of the
+            paths that finalize the span, so the span would never be exported.
+            """
+            if self.__dict__.get("_span") is None:
+                return
+            try:
+                self._finalize_streaming_span()
+            except Exception:  # pragma: no cover - a GC callback must not raise
+                pass
 
         def close(self):
             """Close the wrapped stream and finalize the span if it has not ended yet."""
@@ -103,12 +123,15 @@ def chat_completions(
             finally:
                 self._finalize_streaming_span()
 
-        def _finalize_streaming_span(self):
+        def _finalize_streaming_span(self, error=None):
             if self._streaming_response_processed:
                 return
             self._streaming_response_processed = True
+            self._streaming_failed = error is not None
             try:
                 with self._span:
+                    if error is not None:
+                        handle_exception(self._span, error)
                     process_streaming_chat_response(
                         self,
                         pricing_info=pricing_info,
@@ -121,7 +144,8 @@ def chat_completions(
                         event_provider=self._event_provider,
                     )
             except Exception as e:
-                handle_exception(self._span, e)
+                if error is None:
+                    handle_exception(self._span, e)
 
         def __next__(self):
             try:
@@ -131,6 +155,15 @@ def chat_completions(
             except StopIteration:
                 self._finalize_streaming_span()
                 raise
+            except BaseException as e:
+                # A read error or Ctrl-C mid-stream never reaches
+                # StopIteration; end the span with the error instead of leaking it.
+                self._fail_streaming_span(e)
+                raise
+
+        def _fail_streaming_span(self, error):
+            """Finalize received telemetry without clearing the read error."""
+            self._finalize_streaming_span(error)
 
     def wrapper(wrapped, instance, args, kwargs):
         """
@@ -150,6 +183,7 @@ def chat_completions(
 
         if streaming:
             span = tracer.start_span(span_name, kind=SpanKind.CLIENT)
+            start_time = time.time()
             set_openai_request_span_attributes(
                 span,
                 SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
@@ -166,7 +200,28 @@ def chat_completions(
             try:
                 awaited_wrapped = wrapped(*args, **kwargs)
             except Exception as e:
-                handle_exception(span, e)
+                err_type = set_span_error_type(span, e)
+                set_openai_request_params(span, kwargs)
+                if not disable_metrics and metrics:
+                    record_completion_metrics(
+                        metrics,
+                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        server_address,
+                        server_port,
+                        request_model,
+                        kwargs.get("model", "unknown"),
+                        environment,
+                        application_name,
+                        start_time,
+                        time.time(),
+                        0,
+                        0,
+                        0,
+                        None,
+                        None,
+                        error_type=err_type,
+                    )
                 context_api.detach(token)
                 span.end()
                 raise
@@ -183,7 +238,9 @@ def chat_completions(
             )
 
         else:
-            with tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span:
+            with tracer.start_as_current_span(
+                span_name, kind=SpanKind.CLIENT, record_exception=False
+            ) as span:
                 start_time = time.time()
                 set_openai_request_span_attributes(
                     span,
@@ -200,6 +257,7 @@ def chat_completions(
                     response = wrapped(*args, **kwargs)
                 except Exception as e:
                     err_type = set_span_error_type(span, e)
+                    set_openai_request_params(span, kwargs)
                     if not disable_metrics and metrics:
                         record_completion_metrics(
                             metrics,
@@ -327,6 +385,7 @@ def responses(
             self._server_port = server_port
             self._event_provider = event_provider
             self._streaming_response_processed = False
+            self._streaming_failed = False
 
         def __enter__(self):
             self.__wrapped__.__enter__()
@@ -338,9 +397,27 @@ def responses(
         def __iter__(self):
             return self
 
+        @property
+        def __class__(self):
+            """Preserve isinstance(response, openai.Stream) checks (#1704)."""
+            return self.__wrapped__.__class__
+
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
             return getattr(self.__wrapped__, name)
+
+        def __del__(self):
+            """Export the span when a caller drops the stream without closing it.
+
+            A bare ``for chunk in stream:`` that breaks reaches none of the
+            paths that finalize the span, so the span would never be exported.
+            """
+            if self.__dict__.get("_span") is None:
+                return
+            try:
+                self._finalize_streaming_span()
+            except Exception:  # pragma: no cover - a GC callback must not raise
+                pass
 
         def close(self):
             """Close the wrapped stream and finalize the span if it has not ended yet."""
@@ -349,12 +426,15 @@ def responses(
             finally:
                 self._finalize_streaming_span()
 
-        def _finalize_streaming_span(self):
+        def _finalize_streaming_span(self, error=None):
             if self._streaming_response_processed:
                 return
             self._streaming_response_processed = True
+            self._streaming_failed = error is not None
             try:
                 with self._span:
+                    if error is not None:
+                        handle_exception(self._span, error)
                     process_streaming_response_response(
                         self,
                         pricing_info=pricing_info,
@@ -367,7 +447,8 @@ def responses(
                         event_provider=self._event_provider,
                     )
             except Exception as e:
-                handle_exception(self._span, e)
+                if error is None:
+                    handle_exception(self._span, e)
 
         def __next__(self):
             try:
@@ -377,6 +458,15 @@ def responses(
             except StopIteration:
                 self._finalize_streaming_span()
                 raise
+            except BaseException as e:
+                # A read error or Ctrl-C mid-stream never reaches
+                # StopIteration; end the span with the error instead of leaking it.
+                self._fail_streaming_span(e)
+                raise
+
+        def _fail_streaming_span(self, error):
+            """Finalize received telemetry without clearing the read error."""
+            self._finalize_streaming_span(error)
 
     def wrapper(wrapped, instance, args, kwargs):
         """
@@ -399,6 +489,7 @@ def responses(
 
         if streaming:
             span = tracer.start_span(span_name, kind=SpanKind.CLIENT)
+            start_time = time.time()
             set_openai_request_span_attributes(
                 span,
                 SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
@@ -415,7 +506,28 @@ def responses(
             try:
                 awaited_wrapped = wrapped(*args, **kwargs)
             except Exception as e:
-                handle_exception(span, e)
+                err_type = set_span_error_type(span, e)
+                set_openai_request_params(span, kwargs)
+                if not disable_metrics and metrics:
+                    record_completion_metrics(
+                        metrics,
+                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        server_address,
+                        server_port,
+                        request_model,
+                        kwargs.get("model", "unknown"),
+                        environment,
+                        application_name,
+                        start_time,
+                        time.time(),
+                        0,
+                        0,
+                        0,
+                        None,
+                        None,
+                        error_type=err_type,
+                    )
                 context_api.detach(token)
                 span.end()
                 raise
@@ -432,7 +544,9 @@ def responses(
             )
 
         else:
-            with tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span:
+            with tracer.start_as_current_span(
+                span_name, kind=SpanKind.CLIENT, record_exception=False
+            ) as span:
                 start_time = time.time()
                 set_openai_request_span_attributes(
                     span,
@@ -449,6 +563,7 @@ def responses(
                     response = wrapped(*args, **kwargs)
                 except Exception as e:
                     err_type = set_span_error_type(span, e)
+                    set_openai_request_params(span, kwargs)
                     if not disable_metrics and metrics:
                         record_completion_metrics(
                             metrics,
