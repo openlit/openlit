@@ -38,6 +38,7 @@ describe("connector coverage", () => {
 		ensureMemoryAdaptersRegistered();
 		expect(hasMemoryAdapterFactory("claude")).toBe(true);
 		expect(hasMemoryAdapterFactory("langgraph")).toBe(true);
+		expect(hasMemoryAdapterFactory("letta")).toBe(true);
 		expect(hasMemoryAdapterFactory("mem0")).toBe(true);
 		expect(hasMemoryAdapterFactory("memcode")).toBe(true);
 		expect(hasMemoryAdapterFactory("zep")).toBe(true);
@@ -47,6 +48,7 @@ describe("connector coverage", () => {
 			"claude",
 			"cognee",
 			"langgraph",
+			"letta",
 			"mem0",
 			"memcode",
 			"supermemory",
@@ -57,6 +59,7 @@ describe("connector coverage", () => {
 	it("maps memory vendors to local brand assets", () => {
 		expect(connectorIconPath("claude")).toBe("/images/connectors/claude.svg");
 		expect(connectorIconPath("langgraph")).toBe("/images/connectors/langgraph.svg");
+		expect(connectorIconPath("letta")).toBe("/images/connectors/letta.svg");
 		expect(connectorIconPath("mem0")).toBe("/images/connectors/mem0.svg");
 		expect(connectorIconPath("memcode")).toBe("/images/connectors/memcode.png");
 		expect(connectorIconPath("zep")).toBe("/images/connectors/zep.svg");

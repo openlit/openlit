@@ -1,7 +1,7 @@
 ---
 title: 'Memory connectors'
 sidebarTitle: 'Memory'
-description: 'Connect OpenLIT to Claude, Cognee, LangGraph, Mem0, Supermemory, and Zep memory stores — browse, search, write, copy, and ask Otter about agent memories'
+description: 'Connect OpenLIT to Claude, Cognee, LangGraph, Letta, Mem0, Supermemory, and Zep memory stores — browse, search, write, copy, and ask Otter about agent memories'
 icon: 'brain'
 ---
 
@@ -27,10 +27,10 @@ flowchart LR
   Otter --> Tools[list / search / add / update / delete]
 ```
 
-- **Atomic connectors** — one Mem0 project endpoint, one Zep tenant, one Claude memory store configuration, one LangGraph server, one Cognee server, or one Supermemory account per connector instance.
+- **Atomic connectors** — one Mem0 project endpoint, one Zep tenant, one Letta server or Cloud workspace, one Claude memory store configuration, one LangGraph server, one Cognee server, or one Supermemory account per connector instance.
 - **Capability-driven UI** — each vendor advertises supported operations (`list`, `search`, `add`, `update`, `delete`, `feedback`). OpenLIT hides actions the vendor does not support.
 - **Filters** — user, session/run, and agent filters are declared per vendor. Some connectors require a session or user before listing memories.
-- **Port links** — copying a memory to another connector stores provenance metadata so you can trace copies back to the source.
+- **Port links** — copying a memory to another connector records provenance so you can trace copies back to the source.
 
 ## Supported memory connectors
 
@@ -38,19 +38,21 @@ flowchart LR
 | --- | --- | --- |
 | **Claude** | `https://api.anthropic.com` | Browse and edit memories in Anthropic Claude memory stores (Managed Agents memory beta) |
 | **Cognee** | None — enter your server URL | Browse, search, and edit the documents and knowledge graph of a Cognee dataset (Cognee Cloud or self-hosted) |
+| **Letta** | `https://api.letta.com` | Browse and search the archival-memory passages a Letta (MemGPT) agent keeps |
 | **Mem0** | `https://api.mem0.ai` | Store and search long-term agent memories scoped by user, run, or agent |
 | **Supermemory** | `https://api.supermemory.ai` | Store documents and search the long-term memories Supermemory extracts, scoped by namespace |
 | **Zep** | `https://api.getzep.com` | Session memory and knowledge-graph facts for agents |
 | **LangGraph** | None — enter your server URL | Long-term memories in the Store of a LangGraph Platform deployment or self-hosted LangGraph server |
 
-Self-hosted Mem0, Zep, Cognee, or Supermemory deployments work when you point the connector at a compatible API URL and supply the same authentication style as the hosted service.
+Self-hosted Cognee, Letta, Mem0, Supermemory, or Zep deployments work when you point the connector at a compatible API URL and supply the same authentication style as the hosted service.
 
 ## Capability matrix
 
 | Connector | List | Search | Get | Add | Update | Delete | Feedback | Required filters |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Claude** | Yes | Yes* | Yes | Yes | Yes | Yes | No | Memory store (session) |
-| **Cognee** | Yes | Yes§ | Yes | Yes¶ | Yes¶ | Yes | No | Dataset (session) |
+| **Cognee** | Yes | Yes♦ | Yes | Yes◇ | Yes◇ | Yes | No | Dataset (session) |
+| **Letta** | Yes | Yes | No§ | Yes¶ | No§ | Yes | No | Agent |
 | **Mem0** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Optional user / run / agent |
 | **Supermemory** | Yes◆ | Yes | Yes | Yes▲ | No■ | Yes● | No | Namespace (user) |
 | **Zep** | Yes | Yes | Yes | Yes | No | Yes† | No | User; session required for writes |
@@ -62,9 +64,9 @@ Self-hosted Mem0, Zep, Cognee, or Supermemory deployments work when you point th
 
 ‡ LangGraph search is semantic only when the server has a store index configured. Without one, LangGraph ignores the query and returns items in listing order with no relevance score; OpenLIT does not emulate semantic search.
 
-§ Cognee search is a vector search over the dataset's stored passages (`CHUNKS`). It never calls an LLM, so it works before the graph is built. Hits from one document are merged into one result. Cognee reports a raw distance, not a similarity, so results carry no score.
+♦ Cognee search is a vector search over the dataset's stored passages (`CHUNKS`). It never calls an LLM, so it works before the graph is built. Hits from one document are merged into one result. Cognee reports a raw distance, not a similarity, so results carry no score.
 
-¶ A Cognee memory is a document in a dataset. Adding one stores the text and then asks Cognee to build the dataset's knowledge graph, which uses the LLM configured on your Cognee server and can take minutes; the memory shows up immediately and its graph follows. If starting the build fails, the memory is still stored and the detail sheet says so. Updating a memory replaces the document's text and rebuilds its graph before answering, so it can be slow. Cognee has no document-level metadata update, so an update changes the text only, and the `node_set` metadata key is reserved by Cognee and dropped on write. The list shows each document's name; open it to read the stored text.
+◇ A Cognee memory is a document in a dataset. Adding one stores the text and then asks Cognee to build the dataset's knowledge graph, which uses the LLM configured on your Cognee server and can take minutes; the memory shows up immediately and its graph follows. If starting the build fails, the memory is still stored and the detail sheet says so. Updating a memory replaces the document's text and rebuilds its graph before answering, so it can be slow. Cognee has no document-level metadata update, so an update changes the text only, and the `node_set` metadata key is reserved by Cognee and dropped on write. The list shows each document's name; open it to read the stored text.
 
 ◆ Supermemory lists the memories it extracted, not the documents you added. Only the latest version of each memory is listed.
 
@@ -73,6 +75,10 @@ Self-hosted Mem0, Zep, Cognee, or Supermemory deployments work when you point th
 ■ The Supermemory v5 API has no route to write or edit a single memory. Update the source document in Supermemory instead.
 
 ● Delete **forgets** the memory. It leaves the list and search, but Supermemory keeps it readable by id, marked forgotten.
+
+§ No Letta route reads or edits a single passage, and the list cursors are strict — `before`/`after` select the passages around an id, never the id itself — so a passage cannot be addressed on its own. Rather than guess it out of a bounded page and report "not found" for anything older, OpenLIT leaves `get` and `update` unadvertised; the detail sheet shows the record from the list. Edit a passage by deleting it and adding the new text.
+
+¶ A Letta passage stores only `metadata.tags`. Its create body is `{text, tags}` with no metadata field, so any other key you type into the add dialog's metadata box is not kept server-side. Copies into a Letta connector still keep their port link — OpenLIT stores it on the connector, not in vendor metadata.
 
 ## Add a memory connector
 
@@ -84,7 +90,7 @@ Self-hosted Mem0, Zep, Cognee, or Supermemory deployments work when you point th
     Go to **Configuration → Connectors**, open the **Memory** section in the catalog, and choose **Add connector**.
   </Step>
   <Step title="Pick a vendor">
-    Select **Claude**, **Cognee**, **LangGraph**, **Mem0**, **Supermemory**, or **Zep**.
+    Select **Claude**, **Cognee**, **LangGraph**, **Letta**, **Mem0**, **Supermemory**, or **Zep**.
   </Step>
   <Step title="Configure endpoint and credentials">
     Set the API URL (defaults work for hosted services), optional SSRF toggles for private networks, and the API key. Mem0 also accepts optional organization and project IDs. LangGraph has no default URL, an optional API key, and an optional namespace template (see [LangGraph namespaces](#langgraph-namespaces)). Cognee has no default URL and an optional API key; pick the dataset on the Memory page. Supermemory takes an API key that can list namespaces; pick the namespace on the Memory page.
@@ -132,6 +138,7 @@ Otter passes required filter arguments (user, session, agent) when the vendor ma
 | Connector | Auth style | Notes |
 | --- | --- | --- |
 | **Claude** | API key (`x-api-key`) | Sends the `agent-memory-2026-07-22` beta header for memory store APIs |
+| **Letta** | Bearer (`Authorization: Bearer <apiKey>`) | A Letta Cloud API key, or a self-hosted server's password; an unsecured server needs no key |
 | **Mem0** | Token (`Authorization: Token <apiKey>`) | Works with Mem0 Platform or self-hosted compatible endpoints |
 | **Zep** | API key (`Authorization: Api-Key <apiKey>`) | Works with Zep Cloud or self-hosted compatible endpoints |
 | **Cognee** | None, or API key (`X-Api-Key`) | Leave the key empty for self-hosted servers with authentication disabled. Login tokens (Bearer) are not supported |
@@ -188,6 +195,9 @@ In [OpenLIT Enterprise](/latest/openlit/enterprise), copying requires the `conne
   </Card>
   <Card title="Cognee API" href="https://docs.cognee.ai/api-reference/introduction" icon="book">
     Cognee REST API reference.
+  </Card>
+  <Card title="Letta API" href="https://docs.letta.com/api-reference" icon="book">
+    Letta agent archival memory and passages.
   </Card>
   <Card title="Mem0 API" href="https://docs.mem0.ai/api-reference" icon="book">
     Mem0 Platform REST API reference.

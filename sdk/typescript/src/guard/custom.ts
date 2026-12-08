@@ -52,7 +52,11 @@ export class Custom extends Guard {
           score: 1.0,
           guardName: this.name,
           classification: 'pattern_match',
-          explanation: `Custom pattern matched: '${match[0]}'`,
+          // Never include the matched substring: a Custom guard is commonly
+          // used to detect secret-shaped strings, and the explanation is
+          // exported to OTel span events (regardless of captureMessageContent),
+          // which would leak the matched secret into telemetry.
+          explanation: `Custom guard '${this.name}' pattern matched.`,
         });
       }
     }

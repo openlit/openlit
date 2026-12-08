@@ -133,14 +133,14 @@ flowchart TB;
             <Tab title="Manual instrumentation">
               <Tabs>
                 <Tab title="Parameters">
-                Add the following two lines to your VectorDB application code:
+                Add the following initialization to your VectorDB application code:
 
                 ```javascript
-                import { OpenLIT } from 'openlit';
+                import { Openlit } from 'openlit';
 
-                await OpenLIT.init({
+                Openlit.init({
                   otlpEndpoint: 'http://127.0.0.1:4318',
-                  serviceName: 'my-vectordb-app',
+                  applicationName: 'my-vectordb-app',
                   environment: 'production'
                 });
                 
@@ -156,12 +156,15 @@ flowchart TB;
                 export OTEL_DEPLOYMENT_ENVIRONMENT=production
                 ```
                 
-                Add the following two lines to your VectorDB application code:
+                Add the following initialization to your VectorDB application code:
 
                 ```javascript
-                import { OpenLIT } from 'openlit';
+                import { Openlit } from 'openlit';
 
-                await OpenLIT.init();
+                Openlit.init({
+                  applicationName: process.env.OTEL_SERVICE_NAME,
+                  environment: process.env.OTEL_DEPLOYMENT_ENVIRONMENT
+                });
                 ```
                 </Tab>
               </Tabs>

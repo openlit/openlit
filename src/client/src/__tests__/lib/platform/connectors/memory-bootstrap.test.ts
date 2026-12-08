@@ -24,11 +24,12 @@ beforeEach(() => {
 });
 
 describe("memory connector bootstrap", () => {
-	it("registers Claude, Cognee, LangGraph, Mem0, MemCode, Supermemory, and Zep exactly once", () => {
+	it("registers Claude, Cognee, LangGraph, Letta, Mem0, MemCode, Supermemory, and Zep exactly once", () => {
 		ensureMemoryAdaptersRegistered();
 		ensureMemoryAdaptersRegistered();
 		expect(hasMemoryAdapterFactory("claude")).toBe(true);
 		expect(hasMemoryAdapterFactory("langgraph")).toBe(true);
+		expect(hasMemoryAdapterFactory("letta")).toBe(true);
 		expect(hasMemoryAdapterFactory("mem0")).toBe(true);
 		expect(hasMemoryAdapterFactory("memcode")).toBe(true);
 		expect(hasMemoryAdapterFactory("zep")).toBe(true);
@@ -38,6 +39,7 @@ describe("memory connector bootstrap", () => {
 			"claude",
 			"cognee",
 			"langgraph",
+			"letta",
 			"mem0",
 			"memcode",
 			"supermemory",
@@ -70,6 +72,7 @@ describe("memory connector bootstrap", () => {
 			"claude",
 			"cognee",
 			"langgraph",
+			"letta",
 			"mem0",
 			"memcode",
 			"supermemory",

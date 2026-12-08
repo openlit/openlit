@@ -34,6 +34,12 @@ type ServerConfig struct {
 	ListenPort    string
 	APIPort       string
 
+	// Shared secret required on the management HTTP API (OPAMP_API_KEY). When
+	// set, every /api/* request must present it as `Authorization: Bearer`.
+	// When empty it is required in production (the API fails closed) and
+	// allowed in development for local convenience.
+	APIKey string
+
 	// TLS configuration
 	TLS TLSConfig
 
@@ -47,6 +53,7 @@ func NewConfig() *ServerConfig {
 		ListenAddress: "0.0.0.0",
 		ListenPort:    "4320",
 		APIPort:       "8080",
+		APIKey:        strings.TrimSpace(os.Getenv("OPAMP_API_KEY")),
 		LogLevel:      getEnvOrDefault("OPAMP_LOG_LEVEL", "info"),
 	}
 

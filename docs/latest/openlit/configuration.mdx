@@ -159,6 +159,34 @@ For detailed OAuth setup instructions, see the [OAuth Authentication Setup](/lat
   ```
 </ResponseField>
 
+<ResponseField name="AZURE_AD_CLIENT_CERTIFICATE">
+  Optional. PEM certificate uploaded to the Microsoft Entra ID app registration, used with `AZURE_AD_CLIENT_PRIVATE_KEY` instead of a client secret. Newlines may be written as `\n`; for a chain, the first certificate is used. When the certificate and key are set, OpenLIT ignores `AZURE_AD_CLIENT_SECRET`. If either is set but unusable, Microsoft sign-in is turned off. See [Use a certificate instead of a client secret](/latest/openlit/oauth#use-a-certificate-instead-of-a-client-secret).
+
+  **Example**:
+  ```yaml
+  export AZURE_AD_CLIENT_CERTIFICATE="$(cat openlit-entra.crt)"
+  ```
+</ResponseField>
+
+<ResponseField name="AZURE_AD_CLIENT_PRIVATE_KEY">
+  Optional. Unencrypted RSA private key (PEM) for `AZURE_AD_CLIENT_CERTIFICATE`.
+
+  **Example**:
+  ```yaml
+  export AZURE_AD_CLIENT_PRIVATE_KEY="$(cat openlit-entra.key)"
+  ```
+</ResponseField>
+
+<ResponseField name="AZURE_AD_CLIENT_CERTIFICATE_PATH">
+  Optional. Path, inside the OpenLIT container, to a mounted PEM certificate file, used when `AZURE_AD_CLIENT_CERTIFICATE` is not set. `AZURE_AD_CLIENT_PRIVATE_KEY_PATH` does the same for the private key. The files must be mounted into the container; see [the Compose example](/latest/openlit/oauth#use-a-certificate-instead-of-a-client-secret).
+
+  **Example**:
+  ```yaml
+  export AZURE_AD_CLIENT_CERTIFICATE_PATH=/run/secrets/openlit-entra.crt
+  export AZURE_AD_CLIENT_PRIVATE_KEY_PATH=/run/secrets/openlit-entra.key
+  ```
+</ResponseField>
+
 <ResponseField name="AZURE_AD_TENANT_ID">
   Optional. The Microsoft Entra directory (tenant) ID or a verified domain, such as `contoso.onmicrosoft.com`. Defaults to `common`, which accepts work, school, and personal Microsoft accounts from any directory. Set a single directory to limit sign-in to your organisation: OpenLIT only links a Microsoft sign-in to an existing account by email when this names one directory. `organizations` and `consumers` are also accepted.
 
@@ -288,7 +316,7 @@ Tune the background job that materializes the [Agents](/latest/openlit/observabi
 
 ## Realtime variables
 
-Realtime evaluation powers [threshold alerts](/latest/openlit/alerts#threshold-alerts). The OTLP receiver publishes each GenAI span sent with an API key to NATS JetStream, and the bundled `openlit-engine` evaluates every enabled alert and records breaches, which appear under **Alerts**. Docker Compose includes a NATS service by default. Realtime is disabled when `NATS_URL` is unset.
+Realtime evaluation powers [threshold alerts](/latest/openlit/alerts#how-threshold-alerts-work). The OTLP receiver publishes each GenAI span sent with an API key to NATS JetStream, and the bundled `openlit-engine` evaluates every enabled alert and records breaches, which appear under **Alerts**. Docker Compose includes a NATS service by default. Realtime is disabled when `NATS_URL` is unset.
 
 <ResponseField name="NATS_URL">
   NATS JetStream server URL. When set, the receiver publishes realtime signals and the container starts the realtime engine.
@@ -370,7 +398,7 @@ Realtime evaluation powers [threshold alerts](/latest/openlit/alerts#threshold-a
 </ResponseField>
 
 <ResponseField name="OPENLIT_REALTIME_ERROR_RATE / OPENLIT_REALTIME_P95_LATENCY_MS / OPENLIT_REALTIME_TOKENS_PER_WINDOW / OPENLIT_REALTIME_COST_PER_WINDOW_USD">
-  Suggested thresholds in the [threshold alert](/latest/openlit/alerts#threshold-alerts) templates: error rate per service (default `0.25`), p95 latency per model (default `30000`), total tokens per model per window (default `1000000`), and span-reported cost per model per window (default `25`). Nothing alerts until someone creates an alert.
+  Suggested thresholds in the [threshold alert](/latest/openlit/alerts#create-a-threshold-alert) templates: error rate per service (default `0.25`), p95 latency per model (default `30000`), total tokens per model per window (default `1000000`), and span-reported cost per model per window (default `25`). Nothing alerts until someone creates an alert.
 
   **Example**:
   ```yaml
@@ -447,6 +475,33 @@ OpenLIT enables stricter API protections by default, including security response
   **Example**:
   ```yaml
   export OPENLIT_VAULT_ENCRYPTION_KEY=your-vault-encryption-key
+  ```
+</ResponseField>
+
+<ResponseField name="OPENLIT_ALLOW_PRIVATE_MODEL_ENDPOINTS">
+  Set to `true` to let the [OpenAI-compatible provider](/latest/openlit/costs/manage-models/providers#self-hosted-and-local-models) call private and localhost addresses. Off by default. Enable it only when everyone who can configure providers is trusted to reach your internal network from the OpenLIT server. Cloud metadata addresses stay blocked either way.
+
+  **Example**:
+  ```yaml
+  export OPENLIT_ALLOW_PRIVATE_MODEL_ENDPOINTS=true
+  ```
+</ResponseField>
+
+<ResponseField name="OPENLIT_MODEL_ENDPOINT_TIMEOUT_MS">
+  How long, in milliseconds, a call to the [OpenAI-compatible provider](/latest/openlit/costs/manage-models/providers#self-hosted-and-local-models) can go without receiving data before OpenLIT cancels it. Defaults to `300000` (5 minutes). The limit covers connecting, waiting for the first byte and each pause in a streamed answer, so raise it for models that take longer than that to start answering.
+
+  **Example**:
+  ```yaml
+  export OPENLIT_MODEL_ENDPOINT_TIMEOUT_MS=600000
+  ```
+</ResponseField>
+
+<ResponseField name="OPENLIT_TRACE_IMPROVEMENT_TIMEOUT_MS">
+  How long, in milliseconds, the trace improvement view waits for an AI analysis run to finish before it reports a timeout. Defaults to `120000` (2 minutes). Raise it when a local or slower model needs more time to analyze large traces. This limits the whole run, while `OPENLIT_MODEL_ENDPOINT_TIMEOUT_MS` limits how long a single model call can go without receiving data. Values above `2147483647` (about 24.8 days, the browser timer limit) are capped to it.
+
+  **Example**:
+  ```yaml
+  export OPENLIT_TRACE_IMPROVEMENT_TIMEOUT_MS=1800000
   ```
 </ResponseField>
 
@@ -543,6 +598,8 @@ GITHUB_CLIENT_SECRET="your-github-client-secret"
 AZURE_AD_CLIENT_ID="your-azure-client-id"
 AZURE_AD_CLIENT_SECRET="your-azure-client-secret"
 AZURE_AD_TENANT_ID="your-directory-id"   # optional, defaults to common
+# AZURE_AD_CLIENT_CERTIFICATE_PATH="/run/secrets/openlit-entra.crt"   # certificate instead of a secret
+# AZURE_AD_CLIENT_PRIVATE_KEY_PATH="/run/secrets/openlit-entra.key"
 OKTA_CLIENT_ID="your-okta-client-id"
 OKTA_CLIENT_SECRET="your-okta-client-secret"
 OKTA_ISSUER="https://your-domain.okta.com/oauth2/default"

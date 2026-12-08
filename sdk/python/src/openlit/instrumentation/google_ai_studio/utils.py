@@ -9,14 +9,14 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
-    calculate_ttft,
-    response_as_dict,
     calculate_tbt,
-    get_chat_model_cost,
+    calculate_ttft,
     common_span_attributes,
     general_tokens,
+    get_chat_model_cost,
     otel_event,
     record_completion_metrics,
+    response_as_dict,
     truncate_message_content,
 )
 from openlit._config import OpenlitConfig
@@ -94,6 +94,10 @@ def build_input_messages(contents, system_instruction=None):
     if not contents:
         return []
 
+    # google-genai also takes a single string or Content in place of a list
+    if not isinstance(contents, (list, tuple)):
+        contents = [contents]
+
     otel_messages = []
 
     # Add system instruction first if present
@@ -112,7 +116,15 @@ def build_input_messages(contents, system_instruction=None):
                 {"role": "system", "parts": [{"type": "text", "content": system_text}]}
             )
 
+    # google-genai sends consecutive strings as the parts of one user message
+    text_parts = []
     for content in contents:
+        if isinstance(content, str):
+            text_parts.append({"type": "text", "content": content})
+            continue
+        if text_parts:
+            otel_messages.append({"role": "user", "parts": text_parts})
+            text_parts = []
         try:
             # Extract role - Google uses "user" and "model"
             role = getattr(content, "role", "user")
@@ -173,6 +185,9 @@ def build_input_messages(contents, system_instruction=None):
         except Exception as e:
             logger.warning("Failed to process input message: %s", e, exc_info=True)
             continue
+
+    if text_parts:
+        otel_messages.append({"role": "user", "parts": text_parts})
 
     return otel_messages
 
@@ -276,9 +291,7 @@ def build_output_messages(response_text, finish_reason, function_calls=None):
         # arguments (OTel ToolCallRequestPart).
         if function_calls:
             calls = (
-                function_calls
-                if isinstance(function_calls, list)
-                else [function_calls]
+                function_calls if isinstance(function_calls, list) else [function_calls]
             )
             for function_call in calls:
                 if not isinstance(function_call, dict) or not function_call:
@@ -561,7 +574,7 @@ def process_chunk(scope, chunk):
         scope._llmresponse += str(chunk.text)
     candidates = chunked.get("candidates") or []
     if candidates:
-        scope._finish_reason = str(candidates[0].get("finish_reason", ""))
+        scope._finish_reason = _finish_reason_value(candidates[0].get("finish_reason"))
 
     try:
         c0 = (chunked.get("candidates") or [{}])[0]
@@ -575,6 +588,17 @@ def process_chunk(scope, chunk):
         if not isinstance(getattr(scope, "_tools", None), list):
             scope._tools = []
         scope._tools.extend(new_calls)
+
+
+def _finish_reason_value(finish_reason):
+    """Return a candidate's finish reason as its plain value, such as "STOP".
+
+    google-genai keeps it as a ``FinishReason`` member after ``model_dump()``,
+    and ``str()`` of that member is ``"FinishReason.STOP"``. Chunks without a
+    finish reason give an empty string.
+    """
+    value = getattr(finish_reason, "value", finish_reason)
+    return str(value) if value else ""
 
 
 def _get_config_value(config, key):
@@ -622,7 +646,7 @@ def common_chat_logic(
         request_model,
         pricing_info,
         input_tokens,
-        output_tokens,
+        output_tokens + (getattr(scope, "_reasoning_tokens", 0) or 0),
         cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
         cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
         prompt_tokens_include_cache=True,
@@ -694,20 +718,24 @@ def common_chat_logic(
             _join_tool_field(ids),
         )
         joined_args = _join_tool_field(args)
-        scope._span.set_attribute(SemanticConvention.GEN_AI_TOOL_ARGS, joined_args)
-        # OTel GenAI attribute for tool-call parameters (JSON string on spans).
-        if len(calls) == 1:
-            scope._span.set_attribute(
-                SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
-                args[0] if args else "{}",
-            )
-        elif calls:
-            scope._span.set_attribute(
-                SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
-                json.dumps(
-                    [_normalize_tool_arguments(c.get("args", {})) for c in calls]
-                ),
-            )
+        # Tool arguments are model output and can carry user data, so they are
+        # only recorded when content capture is on (#1706). Tool names and
+        # call ids above are not content and always stay.
+        if capture_message_content:
+            scope._span.set_attribute(SemanticConvention.GEN_AI_TOOL_ARGS, joined_args)
+            # OTel GenAI attribute for tool-call parameters (JSON string on spans).
+            if len(calls) == 1:
+                scope._span.set_attribute(
+                    SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
+                    args[0] if args else "{}",
+                )
+            elif calls:
+                scope._span.set_attribute(
+                    SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
+                    json.dumps(
+                        [_normalize_tool_arguments(c.get("args", {})) for c in calls]
+                    ),
+                )
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(
@@ -949,7 +977,7 @@ def process_chat_response(
     self._kwargs = kwargs
     candidates = response_dict.get("candidates") or []
     self._finish_reason = (
-        str(candidates[0].get("finish_reason", "")) if candidates else ""
+        _finish_reason_value(candidates[0].get("finish_reason")) if candidates else ""
     )
 
     try:

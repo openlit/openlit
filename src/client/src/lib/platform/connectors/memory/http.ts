@@ -41,7 +41,10 @@ export async function memoryRequest<T>(
 		rawBody?: string;
 		authHeaders: (secret: ResolvedSecret) => Record<string, string>;
 		timeoutMs?: number;
-		/** Retry transient failures. Default true; pass false for non-idempotent writes. */
+		/**
+		 * Retry transient failures. Defaults to true; pass false for writes that
+		 * are not idempotent, where a retry after a timeout can apply them twice.
+		 */
 		retry?: boolean;
 	}
 ): Promise<T> {
