@@ -9,6 +9,7 @@
 
 import { createHash } from "crypto";
 import { agentsLogger } from "./logger";
+import { withAgentNameColumn } from "./schema-ready";
 
 /**
  * Format a Date/string/number as `YYYY-MM-DD HH:mm:ss` for ClickHouse DateTime
@@ -42,6 +43,8 @@ import type {
 	AgentVersion,
 } from "@/types/agents";
 import {
+	agentScopeSqlPredicate,
+	canonicalAgentName,
 	computeAgentKey,
 	deploymentEnvironmentSqlPredicate,
 	normalizeDeploymentEnvironment,
@@ -162,6 +165,11 @@ export function fingerprint(args: {
 
 export interface DeriveSnapshotParams {
 	serviceName: string;
+	/**
+	 * Named agent inside the service (`gen_ai.agent.name`). Empty for a
+	 * service-level agent, which keeps the historical ServiceName scope.
+	 */
+	agentName?: string;
 	environment?: string;
 	clusterId?: string;
 	lookbackMinutes?: number;
@@ -212,8 +220,28 @@ const DEFAULT_LOOKBACK_MINUTES = 60;
 async function fetchToolDefinitionsFromLogs(
 	serviceName: string,
 	lookbackMinutes: number,
-	dbConfigId?: string
+	dbConfigId?: string,
+	agent?: { agentName?: string; environment?: string; clusterId?: string }
 ): Promise<AgentTool[]> {
+	// A named agent shares its service with other agents (and possibly other
+	// deployments of itself), so only read the inference events that belong
+	// to its traces in its own environment and cluster.
+	const agentName = agent?.agentName;
+	const agentTraceScope = agentName
+		? `AND TraceId IN (
+				SELECT TraceId FROM ${OTEL_TRACES_TABLE_NAME}
+				WHERE ${agentScopeSqlPredicate({
+					serviceName,
+					agentName,
+					environment: agent?.environment,
+					clusterId: agent?.clusterId,
+					table: OTEL_TRACES_TABLE_NAME,
+					timePredicate: `Timestamp >= now() - INTERVAL ${lookbackMinutes} MINUTE`,
+					escape,
+				})}
+					AND Timestamp >= now() - INTERVAL ${lookbackMinutes} MINUTE
+			)`
+		: "";
 	const query = `
 		SELECT argMaxIf(
 			LogAttributes['gen_ai.tool.definitions'],
@@ -224,6 +252,7 @@ async function fetchToolDefinitionsFromLogs(
 		WHERE ServiceName = '${escape(serviceName)}'
 			AND Timestamp >= now() - INTERVAL ${lookbackMinutes} MINUTE
 			AND ScopeName LIKE 'openlit.instrumentation.%'
+			${agentTraceScope}
 	`;
 	const res = await intelligenceDataCollector({ query }, "query", dbConfigId);
 	if (res.err) {
@@ -255,6 +284,7 @@ export async function deriveSnapshot(
 	);
 	const env = normalizeDeploymentEnvironment(params.environment);
 	const cluster = params.clusterId || "default";
+	const agentName = canonicalAgentName(params.agentName);
 
 	const query = `
 		SELECT
@@ -286,7 +316,17 @@ export async function deriveSnapshot(
 			min(Timestamp) AS first_seen,
 			max(Timestamp) AS last_seen
 		FROM ${OTEL_TRACES_TABLE_NAME}
-		WHERE ServiceName = '${escape(params.serviceName)}'
+		WHERE ${agentScopeSqlPredicate({
+			serviceName: params.serviceName,
+			agentName: params.agentName,
+			// Named agents are keyed per deployment, so their snapshot must
+			// not read sibling environments or clusters. Service-level rows
+			// keep their historical service-wide scope.
+			...(agentName ? { environment: env, clusterId: cluster } : {}),
+			table: OTEL_TRACES_TABLE_NAME,
+			timePredicate: `Timestamp >= now() - INTERVAL ${lookback} MINUTE`,
+			escape,
+		})}
 			AND Timestamp >= now() - INTERVAL ${lookback} MINUTE
 			AND (
 				SpanAttributes['gen_ai.system'] != ''
@@ -339,7 +379,10 @@ export async function deriveSnapshot(
 		const logTools = await fetchToolDefinitionsFromLogs(
 			params.serviceName,
 			lookback,
-			params.dbConfigId
+			params.dbConfigId,
+			agentName
+				? { agentName, environment: env, clusterId: cluster }
+				: undefined
 		);
 		if (logTools.length) {
 			tools = logTools;
@@ -374,8 +417,9 @@ export async function deriveSnapshot(
 	});
 
 	return {
-		agent_key: computeAgentKey(cluster, env, params.serviceName),
+		agent_key: computeAgentKey(cluster, env, params.serviceName, agentName),
 		service_name: params.serviceName,
+		agent_name: agentName,
 		environment: env,
 		cluster_id: cluster,
 		system_prompt: row.system_prompt || "",
@@ -649,14 +693,18 @@ export async function getVersionTimeline(
 
 	const [agentRow] = await (async () => {
 		const q = `
-			SELECT service_name, environment, cluster_id
+			SELECT service_name, agent_name, environment, cluster_id
 			FROM openlit_agents_summary FINAL
 			WHERE agent_key = '${escape(agentKey)}'
 			LIMIT 1
 		`;
-		const r = await intelligenceDataCollector({ query: q }, "query", options.dbConfigId);
+		const r = await withAgentNameColumn(
+			() => intelligenceDataCollector({ query: q }, "query", options.dbConfigId),
+			options.dbConfigId
+		);
 		return (r.data as Array<{
 			service_name: string;
+			agent_name?: string;
 			environment: string;
 			cluster_id: string;
 		}>) || [];
@@ -694,7 +742,16 @@ export async function getVersionTimeline(
 			count() AS requests
 		FROM ${OTEL_TRACES_TABLE_NAME}
 		WHERE Timestamp >= now() - INTERVAL ${windowHours} HOUR
-			AND ServiceName = '${escape(agentRow.service_name)}'
+			AND ${agentScopeSqlPredicate({
+				serviceName: agentRow.service_name,
+				agentName: agentRow.agent_name,
+				...(agentRow.agent_name
+					? { environment: agentRow.environment, clusterId: agentRow.cluster_id }
+					: {}),
+				table: OTEL_TRACES_TABLE_NAME,
+				timePredicate: `Timestamp >= now() - INTERVAL ${windowHours} HOUR`,
+				escape,
+			})}
 			AND ${envPredicate}
 		GROUP BY bucket, direct_hash
 		ORDER BY bucket ASC

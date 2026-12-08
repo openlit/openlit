@@ -4,6 +4,7 @@ import { getAggregateGraph } from "@/lib/platform/agents/aggregate-graph";
 import { getVersionWindow } from "@/lib/platform/agents/version-filter";
 import { withCacheHeaders } from "../../_cache";
 import { withRouteAccess } from "@/lib/access/route-access";
+import { requestDbConfigId } from "../../_db-config";
 
 /**
  * GET /api/agents/[agentKey]/graph?versionHash=...
@@ -20,8 +21,13 @@ async function GETHandler(
 	const url = new URL(request.url);
 	const versionHash = url.searchParams.get("versionHash") || undefined;
 
+	const dbConfigId = await requestDbConfigId(request);
+	if (!dbConfigId) {
+		return Response.json({ error: "Agent not found" }, { status: 404 });
+	}
+
 	// v3: empty Tempo/Jaeger samples use a short TTL — v2 cached empties for 5m.
-	const cacheKey = `agents:graph:v3:${agentKey}:${versionHash || "all"}`;
+	const cacheKey = `agents:graph:v3:${dbConfigId}:${agentKey}:${versionHash || "all"}`;
 
 	const result = await swr(
 		cacheKey,
@@ -40,6 +46,8 @@ async function GETHandler(
 					: undefined;
 			const graph = await getAggregateGraph({
 				serviceName: agent.service_name,
+				agentName: agent.agent_name,
+				clusterId: agent.cluster_id,
 				environment: agent.environment,
 				versionFilter,
 				timeRange,

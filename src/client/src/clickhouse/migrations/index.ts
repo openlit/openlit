@@ -31,6 +31,7 @@ import AddAgentsSummarySkipIndexesMigration from "./add-agents-summary-skip-inde
 import OptimizeAgentTablesStorageMigration from "./optimize-agent-tables-storage-migration";
 import AddCodingAgentSummaryFieldsMigration from "./add-coding-agent-summary-fields-migration";
 import AddCodingAgentLOCSummaryFieldsMigration from "./add-coding-agent-loc-summary-fields-migration";
+import AddAgentsSummaryAgentNameMigration from "./add-agents-summary-agent-name-migration";
 import CreateCodingAgentsAuditMigration from "./create-coding-agents-audit-migration";
 import DropVcsMigration from "./drop-vcs-migration";
 import BackfillOtelTenantEnvironmentMigration from "./backfill-otel-tenant-environment-migration";
@@ -138,6 +139,8 @@ export default async function migrations(databaseConfigId?: string) {
 	// ALTERs on a single table anyway, but ordering the awaits keeps
 	// the dependency explicit.
 	await runMigration("add-coding-agent-loc-summary-fields", () => AddCodingAgentLOCSummaryFieldsMigration(databaseConfigId));
+	// Per-agent identity inside one service (gen_ai.agent.name).
+	await runMigration("add-agents-summary-agent-name", () => AddAgentsSummaryAgentNameMigration(databaseConfigId));
 
 	await runMigration("create-telemetry-rollups", () => CreateTelemetryRollupsMigration(databaseConfigId));
 	await runMigration("alter-telemetry-rollups-dimensions", () => AlterTelemetryRollupsDimensionsMigration(databaseConfigId));
