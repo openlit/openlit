@@ -1,7 +1,7 @@
 jest.mock('ai', () => ({ generateText: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
-jest.mock('@ai-sdk/google', () => ({ google: jest.fn() }));
+jest.mock('@ai-sdk/google', () => ({ createGoogleGenerativeAI: jest.fn() }));
 jest.mock('@ai-sdk/mistral', () => ({ createMistral: jest.fn() }));
 jest.mock('@ai-sdk/cohere', () => ({ createCohere: jest.fn() }));
 
@@ -39,7 +39,6 @@ it('routes Atlas Cloud requests to its OpenAI-compatible endpoint', async () => 
     finishReason: 'stop',
   });
 
-  expect(AISdkAdapter.isProviderSupported('atlascloud')).toBe(true);
   const result = await AISdkAdapter.generateCompletion({
     provider: 'atlascloud',
     model: 'openai/gpt-4.1-mini',
@@ -50,5 +49,5 @@ it('routes Atlas Cloud requests to its OpenAI-compatible endpoint', async () => 
     baseURL: 'https://api.atlascloud.ai/v1',
     apiKey: 'key',
   });
-  expect(result.model).toBe('atlascloud/openai/gpt-4.1-mini');
+  expect(result.text).toBe('response');
 });

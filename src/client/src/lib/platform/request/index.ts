@@ -2,16 +2,25 @@ import { MetricParams } from "../common";
 import { getSummaryBucket } from "../observability";
 import { queryTracesSql, tracesTableRef } from "../traces/clickhouse-read";
 import {
+	SPAN_ERROR_STATUSES,
+	dedupedSpanSummaryRowsSql,
+	limitOneBySpanSql,
+	spanCopyOrderSql,
+	spanKeySql,
+} from "../traces/span-copies";
+import {
 	getTraceMappingKeyFullPath,
 	getTraceMappingKeyFullPaths,
 	buildHierarchy,
 } from "@/helpers/server/trace";
 import { SYNTHETIC_SPAN_ID_PREFIX } from "@/helpers/client/trace";
+import { USAGE_WRAPPER_OPERATIONS } from "@/constants/traces";
 import { CODING_AGENT_ATTR } from "@/lib/platform/coding-agents/table-details";
 import {
 	dateTruncGroupingLogic,
 	getFilterPreviousParams,
 	getFilterWhereCondition,
+	getSpanListWhereCondition,
 	getTimeRangeWhereCondition,
 } from "@/helpers/server/platform";
 import { hasGenerationHealthFilter } from "@/lib/platform/generation-health/classify";
@@ -20,55 +29,6 @@ import {
 	escapeClickHouseString,
 	buildRequestsOrderByClause,
 } from "@/lib/clickhouse-escape";
-
-const PREDEFINED_GROUP_BY: Record<string, string> = {
-	model: `SpanAttributes['gen_ai.request.model']`,
-	// OTel GenAI renamed gen_ai.system -> gen_ai.provider.name (1.30+). The
-	// current SDK emits provider.name. This must stay a single-attribute
-	// expression so the drill-down customFilter in grouped-table.tsx
-	// (SpanAttributes['gen_ai.provider.name'] = <value>) matches the exact
-	// same rows this GROUP BY produces.
-	provider: `SpanAttributes['gen_ai.provider.name']`,
-	spanName: `SpanName`,
-	applicationName: `ResourceAttributes['service.name']`,
-};
-
-const ALLOWED_FIELD_GROUP_BY = new Set([
-	"TraceId",
-	"ParentSpanId",
-	"TraceState",
-	"SpanId",
-	"SpanName",
-	"SpanKind",
-	"ServiceName",
-	"ScopeName",
-	"ScopeVersion",
-	"Timestamp",
-	"Duration",
-	"StatusCode",
-	"StatusMessage",
-]);
-
-export function getGroupByExpression(groupBy: string): string | null {
-	if (groupBy in PREDEFINED_GROUP_BY) return PREDEFINED_GROUP_BY[groupBy];
-	const sep = groupBy.indexOf(":");
-	if (sep === -1) {
-		const sanitized = escapeClickHouseString(groupBy).trim();
-		if (!sanitized) return null;
-		return `SpanAttributes['${sanitized}']`;
-	}
-	const attrType = groupBy.slice(0, sep);
-	const key = escapeClickHouseString(groupBy.slice(sep + 1)).trim();
-	if (!key) return null;
-	if (attrType === "ResourceAttributes") return `ResourceAttributes['${key}']`;
-	if (attrType === "Field") {
-		const field = key.replace(/[^A-Za-z0-9_.]/g, "");
-		if (!field || !ALLOWED_FIELD_GROUP_BY.has(field)) return null;
-		return field;
-	}
-	if (attrType === "SpanAttributes") return `SpanAttributes['${key}']`;
-	return `SpanAttributes['${key}']`;
-}
 
 export async function getRequestPerTime(params: MetricParams) {
 	const { start, end } = params.timeLimit;
@@ -96,7 +56,7 @@ export async function getTotalRequests(params: MetricParams) {
 	const commonQuery = (parameters: MetricParams) => `
 		SELECT
 			COUNT(*) AS total_requests,
-			'${params.timeLimit.start}' as start_date
+			'${escapeClickHouseString(String(params.timeLimit.start))}' as start_date
 		FROM ${table}
 		WHERE ${getFilterWhereCondition(parameters, true)}	
 	`;
@@ -128,7 +88,7 @@ export async function getAverageRequestDuration(params: MetricParams) {
 	const commonQuery = (parameters: MetricParams) => `
 		SELECT
 			AVG(${keyPath}) AS average_duration,
-			'${params.timeLimit.start}' as start_date
+			'${escapeClickHouseString(String(params.timeLimit.start))}' as start_date
 		FROM ${table}
 		WHERE ${getFilterWhereCondition(parameters, true)} AND isFinite(${keyPath})
 	`;
@@ -236,17 +196,20 @@ export async function getRequestsConfig(params: MetricParams) {
 }
 
 export async function getRequests(params: MetricParams) {
+	const { where, err: whereErr } = getSpanListWhereCondition(params);
+	if (whereErr) return { err: whereErr };
 	const table = await tracesTableRef(params.databaseConfigId);
 	const { limit = 10, offset = 0 } = params;
 	const oneRowPerTrace =
 		hasGenerationHealthFilter(params.selectedConfig?.generationHealth) ||
 		hasAgentLoopFilter(params.selectedConfig?.agentLoop);
+	// Count distinct spans, not rows: a span exported twice is one span.
 	const totalExpr = oneRowPerTrace
 		? "CAST(uniqExact(TraceId) AS INTEGER)"
-		: "CAST(COUNT(*) AS INTEGER)";
+		: `CAST(uniqExact(TraceId, ${spanKeySql()}) AS INTEGER)`;
 
 	const countQuery = `SELECT ${totalExpr} AS total	FROM ${table}
-		WHERE ${getFilterWhereCondition(params, true)}`;
+		WHERE ${where}`;
 
 	const { data: dataTotal, err: errTotal } = await queryTracesSql(
 		countQuery,
@@ -258,15 +221,37 @@ export async function getRequests(params: MetricParams) {
 		};
 	}
 
-	const query = `SELECT *	FROM ${table}
-		WHERE ${getFilterWhereCondition(params, true)}
-		${params.sorting && params.sorting.type && params.sorting.direction
+	const orderBy =
+		params.sorting && params.sorting.type && params.sorting.direction
 			? buildRequestsOrderByClause(params.sorting.type, params.sorting.direction)
-			: `ORDER BY Timestamp desc `
-		}
-		${oneRowPerTrace ? "LIMIT 1 BY TraceId" : ""}
-		LIMIT ${limit}
-		OFFSET ${offset}`;
+			: `ORDER BY Timestamp desc `;
+	const limitBy = oneRowPerTrace ? "LIMIT 1 BY TraceId" : limitOneBySpanSql();
+
+	// Page on span identity first so the sort only touches the sort column,
+	// then read full rows (heavy map columns) for that page alone. The row read
+	// takes no LIMIT: the ids already bound it. Duplicate exports of a span
+	// match the same id, so both reads collapse them with LIMIT 1 BY, ordering
+	// the copies so the same one wins on every read.
+	//
+	// Copies of a span can differ in payload, so the row read keeps only copies
+	// that match the filter (a search may hit one copy only). The check comes
+	// after the id match, so with short-circuit AND it runs on the page's rows,
+	// not the window. Trace-level filters (one row per trace) carry their own
+	// subqueries and aren't repeated.
+	const copyMatch = oneRowPerTrace || !where ? "" : `\n\t\tAND (${where})`;
+	const query = `SELECT *	FROM ${table}
+		WHERE ${getTimeRangeWhereCondition(params) || "1"}
+		AND (Timestamp, TraceId, SpanId) IN (
+			SELECT Timestamp, TraceId, SpanId
+			FROM ${table}
+			WHERE ${where}
+			${orderBy}
+			${limitBy}
+			LIMIT ${limit}
+			OFFSET ${offset}
+		)${copyMatch}
+		${orderBy.trim()}, ${spanCopyOrderSql()}
+		${limitBy}`;
 
 	const { data, err } = await queryTracesSql(query, params.databaseConfigId);
 	return {
@@ -276,7 +261,7 @@ export async function getRequests(params: MetricParams) {
 	};
 }
 
-const TRACE_ERROR_STATUS = "('STATUS_CODE_ERROR', 'Error', 'ERROR')";
+const TRACE_ERROR_STATUS = SPAN_ERROR_STATUSES;
 
 function boundedInteger(value: unknown, fallback: number, max: number): number {
 	const parsed = Number(value);
@@ -302,7 +287,9 @@ export async function getTraceSummaries(params: MetricParams) {
 	const limit = Math.max(1, boundedInteger(params.limit, 10, 500));
 	const offset = boundedInteger(params.offset, 0, 1_000_000);
 	const direction = traceSummaryDirection(params.sorting);
-	const where = getFilterWhereCondition(params, true) || "1";
+	const { where: listWhere, err: whereErr } = getSpanListWhereCondition(params);
+	if (whereErr) return { err: whereErr };
+	const where = listWhere || "1";
 	const timeWhere =
 		getTimeRangeWhereCondition(params).replaceAll("Timestamp", "t.Timestamp") || "1";
 	// Same root rule as pickRootSpan: empty parent, or the 16-zero placeholder.
@@ -318,17 +305,23 @@ export async function getTraceSummaries(params: MetricParams) {
 	const { data: dataTotal, err: errTotal } = await queryTracesSql(countQuery, params.databaseConfigId);
 	if (errTotal) return { err: errTotal };
 
-	const query = `WITH page AS (
-		SELECT
-			TraceId,
-			min(Timestamp) AS TraceStart
-		FROM ${table}
-		WHERE ${where}
-		GROUP BY TraceId
-		ORDER BY TraceStart ${direction}
-		LIMIT ${limit}
-		OFFSET ${offset}
-	)
+	// The page's trace ids, in page order, as one scalar subquery: a CTE would
+	// run its filters (a content search scans the window) once per reference.
+	// The IN keeps heavy map columns to the page's traces and uses the TraceId
+	// index; ClickHouse 24.4 rejects `has(page_ids, …)` here.
+	const query = `WITH (
+		SELECT groupArray(TraceId) FROM (
+			SELECT
+				TraceId,
+				min(Timestamp) AS TraceStart
+			FROM ${table}
+			WHERE ${where}
+			GROUP BY TraceId
+			ORDER BY TraceStart ${direction}, TraceId
+			LIMIT ${limit}
+			OFFSET ${offset}
+		)
+	) AS page_ids
 	SELECT
 		t.TraceId AS TraceId,
 		argMin(t.SpanId, ${rootOrder}) AS SpanId,
@@ -349,15 +342,26 @@ export async function getTraceSummaries(params: MetricParams) {
 				toUnixTimestamp64Nano(min(t.Timestamp))
 			)
 		) AS Duration,
-		if(countIf(t.StatusCode IN ${TRACE_ERROR_STATUS}) > 0, 'STATUS_CODE_ERROR', argMin(t.StatusCode, ${rootOrder})) AS StatusCode,
+		if(countIf(t.SpanError) > 0, 'STATUS_CODE_ERROR', argMin(t.StatusCode, ${rootOrder})) AS StatusCode,
 		argMaxIf(t.StatusMessage, t.Timestamp, notEmpty(t.StatusMessage)) AS StatusMessage,
 		CAST(count() AS INTEGER) AS SpanCount,
-		CAST(countIf(t.StatusCode IN ${TRACE_ERROR_STATUS}) AS INTEGER) AS ErrorCount
-	FROM ${table} AS t
-	INNER JOIN page AS p ON t.TraceId = p.TraceId
-	WHERE ${timeWhere}
-	GROUP BY t.TraceId, p.TraceStart
-	ORDER BY p.TraceStart ${direction}`;
+		CAST(countIf(t.SpanError) AS INTEGER) AS ErrorCount,
+		${traceTokensSql()} AS TraceTokens
+	FROM (
+		SELECT
+			TraceId, SpanId, ParentSpanId, TraceState, SpanName, SpanKind,
+			ServiceName, ResourceAttributes, ScopeName, ScopeVersion,
+			SpanAttributes, Timestamp, Duration, StatusCode, StatusMessage,
+			max(t.StatusCode IN ${TRACE_ERROR_STATUS}) OVER (
+				PARTITION BY t.TraceId, ${spanKeySql("t")}
+			) AS SpanError
+		FROM ${table} AS t
+		WHERE ${timeWhere} AND t.TraceId IN (SELECT arrayJoin(page_ids))
+		ORDER BY t.TraceId, t.SpanId, ${spanCopyOrderSql("t")}
+		${limitOneBySpanSql("t")}
+	) AS t
+	GROUP BY t.TraceId
+	ORDER BY indexOf(page_ids, t.TraceId)`;
 
 	const { data, err } = await queryTracesSql(query, params.databaseConfigId);
 	return {
@@ -367,21 +371,43 @@ export async function getTraceSummaries(params: MetricParams) {
 	};
 }
 
+/**
+ * Tokens across a trace's spans, for traces whose root span reports none
+ * (agent frameworks put usage on the LLM child spans, not on the agent span).
+ * Matches `getHierarchyUsageTotals`: each token value is the first positive
+ * one among its mapped attributes, a span without a total counts input plus
+ * output, and wrapper spans count only when no other span reports usage.
+ */
+function traceTokensSql() {
+	const attr = (key: "totalTokens" | "promptTokens" | "completionTokens") => {
+		const values = (getTraceMappingKeyFullPaths(key) as string[]).map(
+			(path) => `nullIf(toInt64OrZero(t.SpanAttributes['${path}']), 0)`
+		);
+		return `coalesce(${values.join(", ")}, 0)`;
+	};
+	const spanTokens = `if(${attr("totalTokens")} > 0, ${attr("totalTokens")}, ${attr(
+		"promptTokens"
+	)} + ${attr("completionTokens")})`;
+	const operation = `t.SpanAttributes['${getTraceMappingKeyFullPath("type")}']`;
+	const wrappers = USAGE_WRAPPER_OPERATIONS.map((op) => `'${op}'`).join(", ");
+	const callTokens = `SUMIf(${spanTokens}, ${operation} NOT IN (${wrappers}))`;
+	return `CAST(if(${callTokens} > 0, ${callTokens}, SUM(${spanTokens})) AS INTEGER)`;
+}
+
 export async function getTraceSummarySeries(params: MetricParams) {
 	const bucket = getSummaryBucket(params);
 	const labelFormat = bucket === "hour" ? "%m/%d %H:00" : bucket === "month" ? "%Y/%m" : "%Y/%m/%d";
 	const table = await tracesTableRef(params.databaseConfigId);
 	const where = getFilterWhereCondition(params, true);
 	const query = `SELECT
-		formatDateTime(DATE_TRUNC('${bucket}', Timestamp), '${labelFormat}') AS label,
+		formatDateTime(DATE_TRUNC('${bucket}', SpanStart), '${labelFormat}') AS label,
 		CAST(uniqExact(TraceId) AS INTEGER) AS count,
-		CAST(avg(Duration) * 1e-9 AS FLOAT) AS avgDuration,
-		CAST(SUM(toFloat64OrZero(SpanAttributes['gen_ai.usage.cost'])) AS FLOAT) AS cost,
-		CAST(SUM(toInt64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])) AS INTEGER) AS tokens
-		FROM ${table}
-		WHERE ${where}
+		CAST(avg(SpanDuration) * 1e-9 AS FLOAT) AS avgDuration,
+		CAST(SUM(SpanCost) AS FLOAT) AS cost,
+		CAST(SUM(SpanTokens) AS INTEGER) AS tokens
+		FROM (${dedupedSpanSummaryRowsSql(table, where)})
 		GROUP BY label
-		ORDER BY min(Timestamp)`;
+		ORDER BY min(SpanStart)`;
 	const { data, err } = await queryTracesSql(query, params.databaseConfigId);
 	const buckets = (data as Record<string, unknown>[]) || [];
 	return {
@@ -517,7 +543,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 			SELECT ${spanSelectColumns}
 			FROM ${table}
 			WHERE ${filterClause}
-			ORDER BY Timestamp DESC
+			ORDER BY Timestamp DESC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 8000
 		)
 		UNION DISTINCT
@@ -530,7 +557,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 				OR notEmpty(SpanAttributes['gen_ai.output.messages'])
 				OR SpanAttributes['coding_agent.llm.turn.kind'] IN ('prompt', 'response', 'thought', 'user_prompt', 'assistant_only')
 			  )
-			ORDER BY Timestamp DESC
+			ORDER BY Timestamp DESC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 2000
 		)
 		`
@@ -538,7 +566,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 		SELECT ${spanSelectColumns}
 		FROM ${table}
 		WHERE ${filterClause}
-		ORDER BY Timestamp ASC
+		ORDER BY Timestamp ASC, ${spanCopyOrderSql()}
+		${limitOneBySpanSql()}
 		LIMIT 5000`;
 
 	const { data: allSpansRaw, err: allSpansErr } = await queryTracesSql(
@@ -587,6 +616,69 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 	return { err: null, record: heirarchy };
 }
 
+const MESSAGE_ATTRIBUTES = ["gen_ai.input.messages", "gen_ai.output.messages"];
+
+function attributeCount(row: { SpanAttributes?: unknown }) {
+	const attrs = row?.SpanAttributes;
+	return attrs && typeof attrs === "object" ? Object.keys(attrs).length : 0;
+}
+
+function hasMessages(row: { SpanAttributes?: unknown }) {
+	const attrs = row?.SpanAttributes as Record<string, unknown> | undefined;
+	return !!attrs && MESSAGE_ATTRIBUTES.some((key) => !!attrs[key]);
+}
+
+/**
+ * One row per (TraceId, SpanId), in first-seen order. Duplicate exports of a
+ * span collapse into the copy that carries messages (then the one with the
+ * most attributes), and a message attribute only another copy has is copied
+ * onto it, so Chat never loses a prompt or reply. Rows with an empty SpanId
+ * have no identity and are all kept.
+ */
+export function uniqueSpans<
+	T extends { TraceId?: unknown; SpanId?: unknown; SpanAttributes?: unknown },
+>(rows: T[]): T[] {
+	const order: (string | T)[] = [];
+	const copies = new Map<string, T[]>();
+	for (const row of rows) {
+		if (!row?.SpanId) {
+			order.push(row);
+			continue;
+		}
+		const key = `${row.TraceId ?? ""}:${row.SpanId}`;
+		const existing = copies.get(key);
+		if (existing) {
+			existing.push(row);
+		} else {
+			copies.set(key, [row]);
+			order.push(key);
+		}
+	}
+	return order.map((entry) =>
+		typeof entry === "string" ? mergeSpanCopies(copies.get(entry)!) : entry
+	);
+}
+
+function mergeSpanCopies<T extends { SpanAttributes?: unknown }>(copies: T[]): T {
+	if (copies.length === 1) return copies[0];
+	const best = copies.reduce((acc, row) => {
+		const accScore = [Number(hasMessages(acc)), attributeCount(acc)];
+		const rowScore = [Number(hasMessages(row)), attributeCount(row)];
+		const better =
+			rowScore[0] !== accScore[0] ? rowScore[0] > accScore[0] : rowScore[1] > accScore[1];
+		return better ? row : acc;
+	});
+	const attrs = { ...((best.SpanAttributes as Record<string, unknown>) || {}) };
+	for (const key of MESSAGE_ATTRIBUTES) {
+		if (attrs[key]) continue;
+		const donor = copies.find(
+			(row) => (row.SpanAttributes as Record<string, unknown> | undefined)?.[key]
+		);
+		if (donor) attrs[key] = (donor.SpanAttributes as Record<string, unknown>)[key];
+	}
+	return { ...best, SpanAttributes: attrs };
+}
+
 /**
  * Coding-agent sessions span ≥ 1 trace because each hook invocation
  * historically produced its own trace. The session-detail UI needs a
@@ -599,7 +691,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
  * chat view flattens the tree anyway, and the timeline / tree views
  * still get a clean chronological list.
  */
-function buildCodingSessionHierarchy(spans: any[], sessionId: string) {
+function buildCodingSessionHierarchy(rows: any[], sessionId: string) {
+	const spans = uniqueSpans(rows);
 	if (spans.length === 0) return null;
 	const sessionSpan = spans.find(
 		(s) => s.SpanName === "coding_agent.session"
@@ -702,28 +795,4 @@ export async function getAttributeKeys(params: MetricParams) {
 		spanAttributeKeys: (spanResult.data as { key: string }[] | undefined)?.map((r) => r.key) ?? [],
 		resourceAttributeKeys: (resourceResult.data as { key: string }[] | undefined)?.map((r) => r.key) ?? [],
 	};
-}
-
-export async function getGroupedRequests(params: MetricParams, groupBy: string) {
-	const table = await tracesTableRef(params.databaseConfigId);
-	const expr = getGroupByExpression(groupBy);
-	if (!expr) {
-		return {
-			err: "Invalid groupBy value",
-			data: [],
-		};
-	}
-	const query = `
-		SELECT
-			${expr} AS group_value,
-			CAST(COUNT(*) AS INTEGER) AS count,
-			CAST(SUM(toFloat64OrZero(SpanAttributes['gen_ai.usage.cost'])) AS FLOAT) AS total_cost,
-			CAST(SUM(toInt64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])) AS INTEGER) AS total_tokens,
-			CAST(AVG(Duration) * 1e-9 AS FLOAT) AS avg_duration_seconds
-		FROM ${table}
-		WHERE ${getFilterWhereCondition(params, true)}
-		GROUP BY group_value
-		ORDER BY count DESC
-	`;
-	return queryTracesSql(query, params.databaseConfigId);
 }

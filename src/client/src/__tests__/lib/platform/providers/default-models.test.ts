@@ -167,7 +167,7 @@ describe('default-models', () => {
 
   it('only uses model types the editor and pricing export understand', () => {
     // Anything else is silently dropped from the exported SDK pricing JSON.
-    const exportable = new Set(['chat', 'embeddings', 'images', 'audio']);
+    const exportable = new Set(['chat', 'embeddings', 'images', 'audio', 'videos']);
     for (const models of Object.values(DEFAULT_MODELS_BY_PROVIDER)) {
       for (const model of models) {
         expect(exportable.has(model.modelType || 'chat')).toBe(true);

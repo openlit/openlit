@@ -430,6 +430,20 @@ export function TypeSafeSvg({ className }: SvgProps) {
 	);
 }
 
+export function AtlasCloudSvg({ className }: SvgProps) {
+	return (
+		<svg
+			role="img"
+			aria-label="Atlas Cloud"
+			viewBox="0 0 24 24"
+			xmlns="http://www.w3.org/2000/svg"
+			className={className}
+		>
+			<image href="/images/provider/atlascloud.png" width="24" height="24" />
+		</svg>
+	);
+}
+
 const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	openai: OpenAISvg,
 	anthropic: AnthropicSvg,
@@ -438,6 +452,7 @@ const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	mistral: MistralSvg,
 	groq: GroqSvg,
 	orcarouter: OrcaRouterSvg,
+	atlascloud: AtlasCloudSvg,
 	azure_openai: AzureSvg,
 	azure_inference: AzureSvg,
 	bedrock: BedrockSvg,

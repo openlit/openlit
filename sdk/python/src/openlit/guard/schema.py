@@ -8,33 +8,60 @@ Phases: postflight only.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional
+from decimal import Decimal
+from typing import Any, Dict, NoReturn, Optional
 
 from openlit.guard._base import Guard, GuardPhase, GuardResult
+
+
+def _reject_json_constant(value: str) -> NoReturn:
+    """Reject Python's non-standard numeric extensions to JSON."""
+    raise ValueError(f"Invalid JSON constant: {value}")
 
 
 def _validate_json_schema(
     data: Any, schema: Dict[str, Any], path: str = ""
 ) -> Optional[str]:
-    """Minimal recursive JSON schema validator (type, required, properties)."""
+    """Minimal recursive JSON schema validator (type, required, properties).
+
+    ``type`` may be a single name or a list of names, such as
+    ``["string", "null"]`` for a nullable field.
+    """
     schema_type = schema.get("type")
+    types = schema_type if isinstance(schema_type, list) else [schema_type]
     if schema_type:
         type_map = {
             "object": dict,
             "array": list,
             "string": str,
-            "number": (int, float),
+            "number": (int, float, Decimal),
             "integer": int,
             "boolean": bool,
             "null": type(None),
         }
-        expected = type_map.get(schema_type)
-        if expected and not isinstance(data, expected):
+
+        # Unknown or non-string names are ignored. When none are known, the type
+        # is not checked, as for a single unknown type.
+        known = [name for name in types if isinstance(name, str) and name in type_map]
+
+        def matches(name: str) -> bool:
+            # In Python, bool is a subclass of int, but JSON Schema treats booleans
+            # as a separate primitive type from numbers.
+            if name in ("integer", "number") and isinstance(data, bool):
+                return False
+            if name == "integer" and isinstance(data, (float, Decimal)):
+                if isinstance(data, Decimal):
+                    return data.is_finite() and data == data.to_integral_value()
+                return data.is_integer()
+            return isinstance(data, type_map[name])
+
+        if known and not any(matches(name) for name in known):
             return (
-                f"Expected {schema_type} at {path or 'root'}, got {type(data).__name__}"
+                f"Expected {' or '.join(known)} at {path or 'root'}, "
+                f"got {type(data).__name__}"
             )
 
-    if schema_type == "object" and isinstance(data, dict):
+    if "object" in types and isinstance(data, dict):
         for field_name in schema.get("required", []):
             if field_name not in data:
                 return f"Missing required field '{field_name}' at {path or 'root'}"
@@ -48,7 +75,7 @@ def _validate_json_schema(
                 if err:
                     return err
 
-    if schema_type == "array" and isinstance(data, list):
+    if "array" in types and isinstance(data, list):
         items_schema = schema.get("items")
         if items_schema:
             for i, item in enumerate(data):
@@ -63,14 +90,17 @@ class Schema(Guard):
     """
     Validates that model output is valid JSON and optionally matches a schema.
 
+    Unquoted NaN and Infinity constants are rejected; quoted strings are allowed.
+
     Parameters
     ----------
     action : str
         ``"deny"`` (default) or ``"warn"``.
-    json : bool
+    json_mode : bool
         If ``True``, just verify the output is parseable JSON.
     schema : dict, optional
         A JSON-schema-like dict to validate against.
+        Integer schemas accept numbers with no fractional part, including ``1.0``.
     """
 
     name = "schema"
@@ -91,7 +121,9 @@ class Schema(Guard):
         stripped = text.strip()
 
         try:
-            parsed = json.loads(stripped)
+            parsed = json.loads(
+                stripped, parse_float=Decimal, parse_constant=_reject_json_constant
+            )
         except (json.JSONDecodeError, ValueError) as exc:
             return GuardResult(
                 action=self._action,
@@ -100,6 +132,9 @@ class Schema(Guard):
                 classification="invalid_json",
                 explanation=f"Output is not valid JSON: {exc}",
             )
+
+        if self._json_mode:
+            return GuardResult(guard_name=self.name)
 
         if self._schema:
             err = _validate_json_schema(parsed, self._schema)

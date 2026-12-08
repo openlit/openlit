@@ -45,6 +45,7 @@ const INCLUSIVE_CACHE_PROVIDERS = new Set([
 	"xai",
 	"minimax",
 	"orcarouter",
+	"atlascloud",
 	"claude_agent_sdk",
 	"claude-agent-sdk",
 	"pydo",

@@ -3,6 +3,7 @@ import { withCurrentOrganisationPermission } from "@/lib/rbac/current";
 import { SERVER_EVENTS } from "@/constants/events";
 import { deleteBoard, getBoardById, setMainDashboard, updatePinnedBoard } from "@/lib/platform/manage-dashboard/board";
 import PostHogServer from "@/lib/posthog";
+import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 async function DELETEHandler(
@@ -31,7 +32,15 @@ async function PATCHHandler(
 	{ params: { id } }: { params: { id: string } }
 ) {
 	const startTimestamp = Date.now();
-	const body = await request.json();
+	let body: any;
+	try {
+		body = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 	if (body.setMain) {
 		const res = await setMainDashboard(id);
 		PostHogServer.fireEvent({

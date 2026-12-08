@@ -191,7 +191,6 @@ class OpenAIWrapper extends BaseWrapper {
           completion_tokens: 0,
           total_tokens: 0,
           completion_tokens_details: {
-            reasoning_tokens: 0,
             audio_tokens: 0,
           },
           prompt_tokens_details: {
@@ -356,7 +355,8 @@ class OpenAIWrapper extends BaseWrapper {
     const {
       messages,
       frequency_penalty = 0,
-      max_tokens = null,
+      max_tokens: maxTokensParam = null,
+      max_completion_tokens = null,
       n = 1,
       presence_penalty = 0,
       seed = null,
@@ -368,6 +368,7 @@ class OpenAIWrapper extends BaseWrapper {
       tools: _tools,
       service_tier,
     } = args[0];
+    const max_tokens = maxTokensParam ?? max_completion_tokens;
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p || 1);
     if (max_tokens != null) {
@@ -448,6 +449,20 @@ class OpenAIWrapper extends BaseWrapper {
     const outputTokens = result.usage.completion_tokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    const reasoningTokens = result.usage.completion_tokens_details?.reasoning_tokens;
+    if (typeof reasoningTokens === 'number') {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, true);
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS, reasoningTokens);
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        Math.max(outputTokens - reasoningTokens, 0)
+      );
+      if (reasoningTokens > 0) {
+        span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, reasoningTokens);
+      }
+    } else {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, false);
+    }
     
     if (cacheReadTokens) {
       span.setAttribute(
@@ -1110,7 +1125,11 @@ class OpenAIWrapper extends BaseWrapper {
           if (tool) {
             tool.arguments += delta;
           }
-        } else if (chunk.type === 'response.completed') {
+        } else if (
+          chunk.type === 'response.completed' ||
+          chunk.type === 'response.incomplete' ||
+          chunk.type === 'response.failed'
+        ) {
           const responseData = chunk.response;
           result.id = responseData.id;
           result.model = responseData.model;

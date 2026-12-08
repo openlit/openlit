@@ -46,6 +46,7 @@ func (c *InstrumentedClient) createMessage(ctx context.Context, req MessageReque
 			if errType == "" {
 				errType = fmt.Sprintf("%T", retErr)
 			}
+			span.SetAttributes(attribute.String(semconv.ErrorType, errType))
 			operationDurationHistogram.Record(ctx, time.Since(startTime).Seconds(), metric.WithAttributes(
 				attribute.String(semconv.GenAISystem, semconv.GenAISystemAnthropic),
 				attribute.String(semconv.GenAIOperationName, semconv.GenAIOperationTypeChat),
@@ -201,9 +202,11 @@ func setResponseAttributes(span trace.Span, resp *MessageResponse, requestModel 
 		semconv.SetIntAttribute(span, semconv.GenAIUsageTotalTokens, resp.Usage.InputTokens+resp.Usage.OutputTokens)
 		if resp.Usage.CacheCreationInputTokens > 0 {
 			semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheWrite, resp.Usage.CacheCreationInputTokens)
+			semconv.SetIntAttribute(span, semconv.GenAIUsageCacheCreationInputTokens, resp.Usage.CacheCreationInputTokens)
 		}
 		if resp.Usage.CacheReadInputTokens > 0 {
 			semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, resp.Usage.CacheReadInputTokens)
+			semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, resp.Usage.CacheReadInputTokens)
 		}
 	}
 

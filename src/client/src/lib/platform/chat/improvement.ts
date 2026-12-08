@@ -1,9 +1,15 @@
+import {
+	getModelCostCalculator,
+	type ModelCostCalculator,
+} from "@/lib/platform/pricing/model-cost";
 import { streamText } from "ai";
 import { createHash, randomUUID } from "crypto";
 import { getChatConfigWithApiKey } from "./config";
 import { OPENLIT_TRACE_ANALYSIS_TABLE } from "./table-details";
 import { intelligenceDataCollector } from "../common";
-import { getModelInstance } from "./stream";
+import { createModel } from "@/lib/platform/providers/create-model";
+import { parseModelJson } from "./json-recovery";
+import { samplingFor } from "@/lib/platform/providers/sampling";
 import { getTraceHierarchy } from "../traces/read";
 import { isNativeSqlChatAvailable } from "@/lib/telemetry-source";
 import { TraceHeirarchySpan, TraceRow } from "@/types/trace";
@@ -104,6 +110,11 @@ type TraceAnalysisMetrics = {
 	duplicateRetrievalInputs: Array<{ key: string; count: number; spanIds: string[] }>;
 	potentialRetrySequences: Array<{ reason: string; spanIds: string[] }>;
 };
+
+// Long agent sessions produce many findings; low caps cut the JSON off
+// mid-string and lose the whole dimension.
+const DIMENSION_MAX_OUTPUT_TOKENS = 4000;
+const GRADER_MAX_OUTPUT_TOKENS = 4000;
 
 const TRACE_ANALYSIS_SCHEMA = `type FixPatch = {
   field: 'prompt' | 'response' | 'system'; // which span attribute contains the text to edit
@@ -1142,10 +1153,6 @@ ${JSON.stringify(selectTraceAnalysisSpan(summary, dimension), null, 2)}
 Return the improved final JSON only: {"summary": string, "findings": Finding[]}.`;
 }
 
-function estimateCost(promptTokens: number, completionTokens: number) {
-	return (promptTokens * 0.003 + completionTokens * 0.015) / 1000;
-}
-
 function calculateTotals(root: TraceHeirarchySpan) {
 	const spans = collectSpanIds(root);
 	let totalTokens = 0;
@@ -1211,14 +1218,25 @@ function parseDimensionAnalysis(
 	dimension: TraceAnalysisDimension,
 	root: TraceHeirarchySpan
 ): { summary: string; findings: TraceAnalysisFinding[] } {
-	const jsonText = rawText
-		.trim()
-		.replace(/^```json\s*/i, "")
-		.replace(/^```\s*/i, "")
-		.replace(/```$/i, "")
-		.trim();
 	try {
-		const parsed = JSON.parse(jsonText);
+		// The analysis object, not one of its findings (which also has a summary).
+		const extracted = parseModelJson(rawText, (value: any) =>
+			Array.isArray(value) ||
+			(typeof value === "object" &&
+				value !== null &&
+				(Array.isArray(value.findings) ||
+					Array.isArray(value[dimension]) ||
+					(typeof value.summary === "string" && !("severity" in value))))
+		);
+		if (!extracted) throw new Error("No analysis JSON found in the model response");
+		if (extracted.recovered) {
+			logTraceAnalysis("dimension_parse_recovered", {
+				dimension,
+				rootSpanId: root.SpanId,
+				rawChars: rawText.length,
+			});
+		}
+		const parsed: any = extracted.value;
 		const findingsSource = Array.isArray(parsed)
 			? parsed
 			: Array.isArray(parsed?.findings)
@@ -1262,12 +1280,14 @@ async function streamJsonText({
 	system,
 	prompt,
 	maxOutputTokens,
+	costOf,
 	onUsage,
 }: {
 	model: Parameters<typeof streamText>[0]["model"];
 	system: string;
 	prompt: string;
 	maxOutputTokens: number;
+	costOf: ModelCostCalculator;
 	onUsage: (stats: DimensionGenerationStats) => void;
 }) {
 	let text = "";
@@ -1281,14 +1301,14 @@ async function streamJsonText({
 		system,
 		prompt,
 		maxOutputTokens,
-		temperature: 0,
+		...samplingFor(model, { temperature: 0 }),
 		onFinish: ({ usage }) => {
 			const promptTokens = usage?.inputTokens ?? 0;
 			const completionTokens = usage?.outputTokens ?? 0;
 			onUsage({
 				promptTokens,
 				completionTokens,
-				cost: estimateCost(promptTokens, completionTokens),
+				cost: costOf({ promptTokens, completionTokens }),
 			});
 			finishResolve!();
 		},
@@ -1490,7 +1510,12 @@ export async function streamTraceImprovementAnalysis(
 		metricsChars: JSON.stringify(metrics).length,
 		ruleContextChars: JSON.stringify(ruleContext).length,
 	});
-	const modelInstance = getModelInstance(config.provider, config.apiKey, config.model);
+	const modelInstance = createModel(config.provider, config.apiKey, config.model, config.baseUrl);
+	const costOf = await getModelCostCalculator(
+		config.provider,
+		config.model,
+		databaseConfigId
+	);
 	const encoder = new TextEncoder();
 
 	const stream = new ReadableStream<Uint8Array>({
@@ -1583,8 +1608,9 @@ export async function streamTraceImprovementAnalysis(
 							metrics,
 							ruleContext,
 						}),
-						maxOutputTokens: 900,
+						maxOutputTokens: DIMENSION_MAX_OUTPUT_TOKENS,
 						model: modelInstance,
+						costOf,
 						onUsage: (stats) => {
 							dimensionStats = stats;
 							addFinishStats(stats);
@@ -1634,6 +1660,7 @@ export async function streamTraceImprovementAnalysis(
 					try {
 						graderText = await streamJsonText({
 							model: modelInstance,
+							costOf,
 							system: buildDimensionGraderSystemPrompt(dimension),
 							prompt: buildDimensionGraderUserPrompt({
 								spanId,
@@ -1643,7 +1670,7 @@ export async function streamTraceImprovementAnalysis(
 								ruleContext,
 								firstPass: dimensionAnalysis,
 							}),
-							maxOutputTokens: 1000,
+							maxOutputTokens: GRADER_MAX_OUTPUT_TOKENS,
 							onUsage: (stats) => {
 								graderStats = stats;
 								addFinishStats(stats);
