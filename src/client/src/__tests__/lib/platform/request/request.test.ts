@@ -225,7 +225,7 @@ describe('getRequests', () => {
     expect(listQuery).toContain('LIMIT 1 BY TraceId');
   });
 
-  it('keeps span-level counts when generation-health chips are off', async () => {
+  it('keeps span-level counts, one per distinct span, when generation-health chips are off', async () => {
     (dataCollector as jest.Mock)
       .mockResolvedValueOnce({ data: [{ total: 3 }], err: null })
       .mockResolvedValueOnce({ data: [], err: null });
@@ -234,8 +234,12 @@ describe('getRequests', () => {
 
     const countQuery = (dataCollector as jest.Mock).mock.calls[0][0].query as string;
     const listQuery = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
-    expect(countQuery).toContain('COUNT(*)');
-    expect(listQuery).not.toContain('LIMIT 1 BY TraceId');
+    // Rows without a SpanId each count as their own span.
+    expect(countQuery).toContain('uniqExact(TraceId, if(empty(SpanId), toString(generateUUIDv4()), SpanId))');
+    expect(countQuery).not.toContain('COUNT(*)');
+    // Both the id page and the row read collapse duplicate exports of a span.
+    expect(listQuery.split('LIMIT 1 BY TraceId, if(empty(SpanId), toString(generateUUIDv4()), SpanId)')).toHaveLength(3);
+    expect(listQuery).not.toMatch(/LIMIT 1 BY TraceId\s*\n/);
   });
 });
 
@@ -256,36 +260,75 @@ describe('getRequests id paging', () => {
     expect(query.match(/LIMIT 10/g)).toHaveLength(1);
   });
 
-  it('shows every row when a duplicate span straddles a page boundary', async () => {
+  it('shows every span exactly once when a span was exported twice', async () => {
     const pageSize = 3;
-    // Sorted result set: positions 2 and 3 are one span exported twice.
+    // Sorted stored rows: positions 2 and 3 are one span exported twice.
     const ids = ['a', 'b', 'dup', 'dup', 'c', 'd', 'e'];
+    const unique = (rows: string[]) => rows.filter((id, i) => rows.indexOf(id) === i);
+    // Simulates ClickHouse: LIMIT 1 BY collapses repeats before LIMIT/OFFSET.
     (dataCollector as jest.Mock).mockImplementation(async ({ query }) => {
-      if (!query.includes('OFFSET')) return { data: [{ total: ids.length }], err: null };
+      const limitBy = query.includes('LIMIT 1 BY TraceId, if(empty(SpanId), toString(generateUUIDv4()), SpanId)');
+      if (!query.includes('OFFSET')) {
+        const total = query.includes('uniqExact(TraceId, if(empty(SpanId), toString(generateUUIDv4()), SpanId))') ? unique(ids).length : ids.length;
+        return { data: [{ total }], err: null };
+      }
       const offset = Number(query.match(/OFFSET (\d+)/)[1]);
-      const page = new Set(ids.slice(offset, offset + pageSize));
+      const sorted = limitBy ? unique(ids) : ids;
+      const page = new Set(sorted.slice(offset, offset + pageSize));
       const rows = ids.filter((id) => page.has(id));
-      const rowLimit = query.split('OFFSET')[1].match(/LIMIT (\d+)/);
-      return { data: rowLimit ? rows.slice(0, Number(rowLimit[1])) : rows, err: null };
+      return { data: limitBy ? unique(rows) : rows, err: null };
     });
 
-    const shown = new Set<string>();
-    for (let offset = 0; offset < ids.length; offset += pageSize) {
-      const { records } = await getRequests({ ...baseParams, limit: pageSize, offset });
-      (records as string[]).forEach((id) => shown.add(id));
+    const shown: string[] = [];
+    let total = 0;
+    for (let offset = 0; offset === 0 || offset < total; offset += pageSize) {
+      const result = await getRequests({ ...baseParams, limit: pageSize, offset });
+      total = result.total;
+      shown.push(...(result.records as string[]));
     }
-    expect(Array.from(shown)).toEqual(['a', 'b', 'dup', 'c', 'd', 'e']);
+    expect(total).toBe(6);
+    expect(shown).toEqual(['a', 'b', 'dup', 'c', 'd', 'e']);
   });
 
-  it('applies the filter to the id page, not to the row read', async () => {
+  it('pages with the filter and re-checks it only on the page rows', async () => {
     await getRequests({
       ...baseParams,
       selectedConfig: { models: ['gpt-4'] },
     } as any);
     const query = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
-    const [outer, page] = query.split('SELECT Timestamp, TraceId, SpanId');
+    const [outer, rest] = query.split('SELECT Timestamp, TraceId, SpanId');
+    const [page, afterPage] = rest.split(/\n\t\t\)/);
+    // The window read before the id match never runs the filter.
     expect(outer).not.toContain('gpt-4');
     expect(page).toContain('gpt-4');
+    // After the id match, so a copy that doesn't match is dropped from the page.
+    expect(afterPage).toMatch(/^\s*AND \(.*gpt-4/);
+  });
+
+  it('shows the copy that matched the filter when copies of a span differ', async () => {
+    await getRequests({
+      timeLimit: { start: new Date('2024-01-01'), end: new Date('2024-01-02'), type: 'CUSTOM' },
+      selectedConfig: { search: 'refund' },
+    } as any);
+    const query = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    const pageEnd = query.indexOf('OFFSET 0');
+    const recheck = query.indexOf("positionCaseInsensitiveUTF8(StatusMessage, 'refund')", pageEnd);
+    expect(recheck).toBeGreaterThan(pageEnd);
+    // Then the remaining copies are ordered so the same one always wins.
+    expect(query.slice(recheck)).toMatch(
+      /ORDER BY Timestamp desc, length\(SpanAttributes\) DESC, \(StatusCode IN [^)]+\)\) DESC, Duration DESC, cityHash64\(SpanAttributes, ResourceAttributes, StatusCode\) DESC\s+LIMIT 1 BY TraceId, if\(empty\(SpanId\)/
+    );
+  });
+
+  it('does not repeat trace-level filters on the row read', async () => {
+    await getRequests({
+      ...baseParams,
+      selectedConfig: { generationHealth: ['truncated'] },
+    } as any);
+    const query = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    const [, rest] = query.split('SELECT Timestamp, TraceId, SpanId');
+    const afterPage = rest.split(/\n\t\t\)/)[1];
+    expect(afterPage).not.toMatch(/^\s*AND/);
   });
 
   it('keeps the requested sort and one-row-per-trace paging on both reads', async () => {
@@ -331,7 +374,17 @@ describe('getTraceSummaries', () => {
     expect(listQuery).toContain('t.Timestamp >= parseDateTimeBestEffort');
     expect(listQuery).toContain('LIMIT 10');
     expect(listQuery).toContain('OFFSET 0');
-    expect(listQuery.match(/LIMIT/g)).toHaveLength(1);
+    // One page LIMIT, plus the LIMIT 1 BY that drops duplicate span rows
+    // before span, error and token totals are aggregated.
+    expect(listQuery.match(/LIMIT \d+\n/g)).toHaveLength(1);
+    expect(listQuery).toMatch(
+      /ORDER BY t\.TraceId, t\.SpanId, length\(t\.SpanAttributes\) DESC.*\s+LIMIT 1 BY t\.TraceId, if\(empty\(t\.SpanId\), toString\(generateUUIDv4\(\)\), t\.SpanId\)\s*\) AS t\s*GROUP BY t\.TraceId/
+    );
+    // A span is an error when any of its copies is, whichever copy is kept.
+    expect(listQuery).toMatch(/max\(t\.StatusCode IN [^)]+\)\) OVER \(\s*PARTITION BY t\.TraceId, if\(empty\(t\.SpanId\)/);
+    expect(listQuery).toContain('CAST(countIf(t.SpanError) AS INTEGER) AS ErrorCount');
+    expect(listQuery).toContain("if(countIf(t.SpanError) > 0, 'STATUS_CODE_ERROR'");
+    expect(listQuery).not.toMatch(/SELECT \*\s+FROM \S+ AS t/);
     expect(listQuery).not.toContain('argMin(Events');
     expect(listQuery).not.toContain('argMin(Links');
     expect(listQuery).toContain('AS SpanCount');
@@ -397,6 +450,10 @@ it('counts unique trace IDs in the ClickHouse trace volume series', async () => 
   const query = (dataCollector as jest.Mock).mock.calls[0][0].query as string;
   expect(query).toContain('uniqExact(TraceId)');
   expect(query).toContain('FROM');
+  // Cost and tokens come from one copy of each span, not every stored row.
+  expect(query).toMatch(/GROUP BY TraceId, if\(empty\(SpanId\), toString\(generateUUIDv4\(\)\), SpanId\)\)/);
+  expect(query).toContain('CAST(SUM(SpanCost) AS FLOAT) AS cost');
+  expect(query).not.toMatch(/SUM\(toFloat64OrZero/);
 });
 
 describe('span content search', () => {
@@ -432,10 +489,13 @@ describe('span content search', () => {
     const searchMatch = "positionCaseInsensitiveUTF8(StatusMessage, 'refund')";
     await getRequests(searchParams);
     const spanRead = queries()[1];
-    expect(spanRead.split(searchMatch)).toHaveLength(2);
-    // The search runs in the id page; the row read is bounded by time and ids.
-    const [outer] = spanRead.split('SELECT Timestamp, TraceId, SpanId');
+    // The search runs in the id page; the row read is bounded by time and ids
+    // and re-checks it only after the id match, on the page's own rows.
+    const [outer, rest] = spanRead.split('SELECT Timestamp, TraceId, SpanId');
     expect(outer).not.toContain(searchMatch);
+    const [page, afterPage] = rest.split(/\n\t\t\)/);
+    expect(page.split(searchMatch)).toHaveLength(2);
+    expect(afterPage).toMatch(/^\s*AND \(/);
 
     (dataCollector as jest.Mock).mockClear();
     await getTraceSummaries(searchParams);
@@ -486,6 +546,79 @@ describe('getHeirarchyViaSpanId', () => {
     (dataCollector as jest.Mock).mockResolvedValue({ data: [], err: null });
     const result = await getHeirarchyViaSpanId('span-1');
     expect(result.err).toBe('Span not found');
+  });
+
+  it('collapses duplicate span rows in the trace query and the tree', async () => {
+    const rootSpan = { SpanId: 'root-span', ParentSpanId: '', TraceId: 't1' };
+    const childSpan = { SpanId: 'child-span', ParentSpanId: 'root-span', TraceId: 't1' };
+
+    (dataCollector as jest.Mock)
+      .mockResolvedValueOnce({ data: [{ TraceId: 't1' }], err: null })
+      .mockResolvedValueOnce({ data: [rootSpan, childSpan, { ...childSpan }, { ...rootSpan }], err: null });
+
+    const result = await getHeirarchyViaSpanId('child-span');
+    const allSpansQuery = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    expect(allSpansQuery).toMatch(
+      /ORDER BY Timestamp ASC, length\(SpanAttributes\) DESC.*\s+LIMIT 1 BY TraceId, if\(empty\(SpanId\), toString\(generateUUIDv4\(\)\), SpanId\)\s+LIMIT 5000/
+    );
+    const record = result.record as any;
+    expect(record.SpanId).toBe('root-span');
+    expect(record.children.map((c: any) => c.SpanId)).toEqual(['child-span']);
+  });
+
+  it('collapses duplicate spans in coding-agent sessions', async () => {
+    const tool = {
+      SpanId: 'tool',
+      ParentSpanId: 'root',
+      TraceId: 't1',
+      SpanName: 'coding_agent.tool.call',
+      SpanAttributes: { 'coding_agent.session.id': 'chat-1' },
+      Timestamp: 2,
+    };
+    (dataCollector as jest.Mock)
+      .mockResolvedValueOnce({
+        data: [{ TraceId: 't1', CodingSessionId: 'chat-1', CodingParentId: '' }],
+        err: null,
+      })
+      .mockResolvedValueOnce({ data: [tool, { ...tool }], err: null });
+
+    const result = await getHeirarchyViaSpanId('tool');
+    const allSpansQuery = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    // Both halves of the union drop repeats before their window LIMIT.
+    expect(allSpansQuery.match(/LIMIT 1 BY TraceId, if\(empty\(SpanId\)/g)).toHaveLength(2);
+    expect((result.record as any).children.map((c: any) => c.SpanId)).toEqual(['tool']);
+  });
+
+  it('keeps the message-bearing copy of a coding-session span and merges a reply', async () => {
+    const turn = {
+      SpanId: 'turn',
+      ParentSpanId: 'root',
+      TraceId: 't1',
+      SpanName: 'coding_agent.llm.turn',
+      Timestamp: 2,
+    };
+    const empty = { ...turn, SpanAttributes: { 'coding_agent.session.id': 'chat-1' } };
+    const prompt = {
+      ...turn,
+      SpanAttributes: { 'coding_agent.session.id': 'chat-1', 'gen_ai.input.messages': 'hi' },
+    };
+    const reply = { ...turn, SpanAttributes: { 'gen_ai.output.messages': 'hello' } };
+    (dataCollector as jest.Mock)
+      .mockResolvedValueOnce({
+        data: [{ TraceId: 't1', CodingSessionId: 'chat-1', CodingParentId: '' }],
+        err: null,
+      })
+      // The content-free copy arrives first; the reply is on a third copy.
+      .mockResolvedValueOnce({ data: [empty, prompt, reply], err: null });
+
+    const result = await getHeirarchyViaSpanId('turn');
+    const children = (result.record as any).children;
+    expect(children).toHaveLength(1);
+    expect(children[0].SpanAttributes).toEqual({
+      'coding_agent.session.id': 'chat-1',
+      'gen_ai.input.messages': 'hi',
+      'gen_ai.output.messages': 'hello',
+    });
   });
 
   it('fetches all spans by traceId and builds hierarchy', async () => {

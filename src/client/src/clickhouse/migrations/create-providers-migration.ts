@@ -1,4 +1,4 @@
-import { dataCollector } from "@/lib/platform/common";
+import { dataCollector, intelligenceDataCollector } from "@/lib/platform/common";
 import getMessage from "@/constants/messages";
 import prisma from "@/lib/prisma";
 import asaw from "@/utils/asaw";
@@ -15,6 +15,43 @@ import { DEFAULT_MODELS_BY_PROVIDER } from "@/lib/platform/providers/default-mod
 import { consoleLog } from "@/utils/log";
 
 const MIGRATION_ID = "create-providers-and-provider-models-tables";
+
+/**
+ * Names of the legacy openground tables that exist in this database. Installs
+ * that never had them would otherwise make ClickHouse log an UNKNOWN_TABLE
+ * error on startup. Returns null when the lookup fails (or rejects), so the
+ * caller falls back to attempting both copies rather than silently dropping
+ * an upgraded install's data.
+ */
+async function existingLegacyTables(databaseConfigId: string): Promise<Set<string> | null> {
+	const [lookupErr, lookup] = await asaw(intelligenceDataCollector(
+		{
+			query: `
+				SELECT name
+				FROM system.tables
+				WHERE database = currentDatabase()
+					AND name IN ('${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}', '${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}')
+			`,
+		},
+		"query",
+		databaseConfigId
+	));
+	const data = lookup?.data;
+	if (lookupErr || lookup?.err || !Array.isArray(data)) return null;
+	return new Set(
+		data
+			.map((row) => String((row as { name?: unknown })?.name ?? ""))
+			.filter(Boolean)
+	);
+}
+
+function isUnknownTableError(err: unknown): boolean {
+	const e = err as { type?: unknown; code?: unknown; message?: unknown } | null;
+	if (e && typeof e === "object") {
+		if (e.type === "UNKNOWN_TABLE" || String(e.code) === "60") return true;
+	}
+	return /UNKNOWN_TABLE/.test(String(e?.message ?? err ?? ""));
+}
 
 /**
  * Creates the new independent provider management tables:
@@ -107,53 +144,58 @@ export default async function CreateProvidersMigration(databaseConfigId?: string
 		return { err: getMessage().OPERATION_FAILED };
 	}
 
-	// 3. Copy existing data from legacy openground_configs -> openlit_providers
-	// dataCollector returns { err } instead of throwing for missing tables.
-	try {
-		const copyConfigsQuery = `
-			INSERT INTO ${OPENLIT_PROVIDERS_TABLE_NAME}
-				(id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at)
-			SELECT id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at
-			FROM ${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}
-		`;
-		const copyConfigs = await dataCollector(
-			{ query: copyConfigsQuery },
-			"exec",
-			dbConfig.id
+	// 3 + 4. Copy rows from the legacy openground tables that exist. Upgraded
+	// installs have both; on a fresh install the openground migration still
+	// creates the (empty) config table, but never the custom-models table.
+	// The legacy tables are dropped right after this migration is recorded, so
+	// a failed copy must fail the migration and be retried on the next start.
+	// Rows already copied by an earlier attempt are skipped, which keeps the
+	// retry (or a concurrent run) from duplicating them.
+	const legacyTables = await existingLegacyTables(dbConfig.id);
+	const legacyCopies = [
+		{
+			table: OPENLIT_OPENGROUND_CONFIG_TABLE_NAME,
+			query: `
+				INSERT INTO ${OPENLIT_PROVIDERS_TABLE_NAME}
+					(id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at)
+				SELECT id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at
+				FROM ${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}
+				WHERE id NOT IN (SELECT id FROM ${OPENLIT_PROVIDERS_TABLE_NAME})
+			`,
+		},
+		{
+			table: OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME,
+			query: `
+				INSERT INTO ${OPENLIT_PROVIDER_MODELS_TABLE_NAME}
+					(id, provider, model_id, display_name, model_type, context_window,
+					 input_price_per_m_token, output_price_per_m_token, capabilities,
+					 is_default, created_by_user_id, created_at, updated_at)
+				SELECT
+					id, provider, model_id, display_name,
+					COALESCE(model_type, 'chat') as model_type,
+					context_window, input_price_per_m_token, output_price_per_m_token,
+					capabilities,
+					false as is_default,
+					created_by_user_id, created_at, updated_at
+				FROM ${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}
+				WHERE id NOT IN (SELECT id FROM ${OPENLIT_PROVIDER_MODELS_TABLE_NAME})
+			`,
+		},
+	];
+	for (const { table, query } of legacyCopies) {
+		if (legacyTables && !legacyTables.has(table)) continue;
+		const [copyErr, copyResult] = await asaw(
+			dataCollector({ query }, "exec", dbConfig.id)
 		);
-		if (copyConfigs?.err) {
-			consoleLog("Legacy openground_configs not found or empty — skipping copy");
+		const err = copyErr || copyResult?.err;
+		if (!err) continue;
+		// Without a table list, a missing legacy table is expected; skip it.
+		if (!legacyTables && isUnknownTableError(err)) {
+			consoleLog(`Legacy ${table} does not exist — skipping copy`);
+			continue;
 		}
-	} catch (e) {
-		consoleLog("Legacy openground_configs not found or empty — skipping copy");
-	}
-
-	// 4. Copy existing custom models from legacy custom_models -> openlit_provider_models
-	try {
-		const copyModelsQuery = `
-			INSERT INTO ${OPENLIT_PROVIDER_MODELS_TABLE_NAME}
-				(id, provider, model_id, display_name, model_type, context_window,
-				 input_price_per_m_token, output_price_per_m_token, capabilities,
-				 is_default, created_by_user_id, created_at, updated_at)
-			SELECT
-				id, provider, model_id, display_name,
-				COALESCE(model_type, 'chat') as model_type,
-				context_window, input_price_per_m_token, output_price_per_m_token,
-				capabilities,
-				false as is_default,
-				created_by_user_id, created_at, updated_at
-			FROM ${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}
-		`;
-		const copyModels = await dataCollector(
-			{ query: copyModelsQuery },
-			"exec",
-			dbConfig.id
-		);
-		if (copyModels?.err) {
-			consoleLog("Legacy openground_custom_models not found or empty — skipping copy");
-		}
-	} catch (e) {
-		consoleLog("Legacy openground_custom_models not found or empty — skipping copy");
+		console.error(`Providers migration could not copy ${table}:`, err);
+		return { err: getMessage().OPERATION_FAILED };
 	}
 
 	// 5. Seed default models from the static registry.

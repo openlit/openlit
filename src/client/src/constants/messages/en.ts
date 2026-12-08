@@ -1180,6 +1180,9 @@ export const AGENTS_AGENT_DISABLING_FOR = (serviceName: string) => `Disabling Ag
 export const AGENTS_PODS_ACK_PROGRESS = (ack: number, total: number) =>
 	`Pods: ${ack}/${total} acknowledged`;
 export const AGENTS_COLUMN_SERVICE = "Name";
+export const AGENTS_AGENT_IN_SERVICE = (serviceName: string) => `Service: ${serviceName}`;
+export const AGENTS_SERVICE_WIDE_SCOPE_NOTE = (serviceName: string) =>
+	`Shows all traffic for the ${serviceName} service, including its other agents.`;
 export const AGENTS_COLUMN_SYSTEM = "System";
 export const AGENTS_COLUMN_RUNTIME = "Runtime";
 export const AGENTS_COLUMN_PROVIDERS = "Providers";
@@ -2054,6 +2057,13 @@ export const AUTH_CONTINUE_WITH_GOOGLE = "Continue with Google";
 export const AUTH_CONTINUE_WITH_GITHUB = "Continue with Github";
 export const AUTH_CONTINUE_WITH_MICROSOFT = "Continue with Microsoft";
 export const AUTH_CONTINUE_WITH_OKTA = "Continue with Okta";
+export const AUTH_ENTRA_TOKEN_ENDPOINT_MISSING = "Microsoft sign-in metadata has no token endpoint.";
+export const AUTH_ENTRA_CERTIFICATE_INVALID = (reason: string) =>
+	`Microsoft sign-in is off: the client certificate credentials can't be used (${reason}).`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRED = (date: string) =>
+	`The Microsoft sign-in certificate expired on ${date}. Microsoft Entra ID rejects sign-ins until a renewed certificate is uploaded and configured.`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRING = (date: string) =>
+	`The Microsoft sign-in certificate expires on ${date}. Upload a renewed certificate to the app registration and configure it before then.`;
 export const AUTH_OR = "Or";
 export const AUTH_EMAIL = "Email";
 export const AUTH_EMAIL_PLACEHOLDER = "user@openlit.io";
@@ -2853,6 +2863,8 @@ export const MEMORY_CONNECTOR_CONTENT_REQUIRED =
 export const MEMORY_CONNECTOR_QUERY_REQUIRED = "A memory search query is required.";
 export const MEMORY_CONNECTOR_SESSION_REQUIRED =
 	"A session id is required for this memory connector.";
+export const MEMORY_CONNECTOR_AGENT_REQUIRED =
+	"An agent id is required for this memory connector.";
 export const MEMORY_CONNECTOR_FILTER_REQUIRED =
 	"A user, agent, or session is required to list memories.";
 export const MEMORY_CONNECTOR_INLINE_SECRET_REQUIRED =
@@ -3096,6 +3108,8 @@ export const SCANNER_LAST_REF = "Last scanned ref";
 export const SCANNER_LAST_DURATION = "Last job duration";
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
+export const MEMORY_CONNECTOR_LETTA_DESCRIPTION =
+	"Browse and search agent archival memory stored in Letta.";
 export const MEMORY_CONNECTOR_MEM0_DESCRIPTION =
 	"Store and search long-term agent memories with Mem0.";
 export const MEMORY_CONNECTOR_MEMCODE_DESCRIPTION =
@@ -3107,6 +3121,8 @@ export const MEMORY_CONNECTOR_FIELD_PROJECT_ID = "Mem0 project ID";
 export const MEMORY_CONNECTOR_FIELD_STORE_ID = "Memory store";
 export const MEMORY_CONNECTOR_AUTH_HELP_CLAUDE =
 	"Use an Anthropic API key. Memory store calls send x-api-key with the agent-memory beta header.";
+export const MEMORY_CONNECTOR_AUTH_HELP_LETTA =
+	"Use a Letta Cloud API key. A self-hosted Letta server uses its server password with the same Bearer authentication.";
 export const MEMORY_CONNECTOR_AUTH_HELP_MEM0 =
 	"Use a Mem0 Platform API key. Self-hosted Mem0 can use a custom endpoint with the same Token authentication.";
 export const MEMORY_CONNECTOR_MEMCODE_NO_TEST_ROUTE =
@@ -3427,6 +3443,11 @@ export const DATA_SOURCE_SETUP_GUIDES: Record<string, { summary: string; steps: 
 		summary: "Connect OpenLIT to Claude memory stores.",
 		steps: ["Create an Anthropic API key with access to Memory Stores.", "Paste the API key into the credentials field.", "Save the connector, then pick a memory store when browsing or adding memories."],
 		docsUrl: "https://platform.claude.com/docs/en/managed-agents/memory",
+	},
+	letta: {
+		summary: "Connect OpenLIT to Letta for agent archival memory.",
+		steps: ["Create a Letta Cloud API key, or point the endpoint at a self-hosted Letta server and use its server password.", "Paste the key into the credentials field.", "Save the connector, then pick an agent on the Memory page — Letta scopes archival passages per agent."],
+		docsUrl: "https://docs.letta.com/api-reference",
 	},
 	mem0: {
 		summary: "Connect OpenLIT to Mem0 for long-term agent memory.",

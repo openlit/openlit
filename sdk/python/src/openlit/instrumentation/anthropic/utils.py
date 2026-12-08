@@ -713,24 +713,18 @@ def common_chat_logic(
     )
 
     # Span Attributes for Request parameters
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        scope._kwargs.get("max_tokens", -1),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-        scope._kwargs.get("stop_sequences", []),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
-        scope._kwargs.get("temperature", 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_K, scope._kwargs.get("top_k", 1.0)
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P, scope._kwargs.get("top_p", 1.0)
-    )
+    # Only record parameters the caller actually set; the provider applies its
+    # own defaults, so inventing one here would misreport the request.
+    for attr, key in (
+        (SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, "max_tokens"),
+        (SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES, "stop_sequences"),
+        (SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, "temperature"),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_K, "top_k"),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_P, "top_p"),
+    ):
+        value = _given(scope._kwargs, key)
+        if value is not None:
+            scope._span.set_attribute(attr, value)
 
     # Span Attributes for Response parameters
     if scope._response_id:
@@ -825,9 +819,9 @@ def common_chat_logic(
         tool_definitions=tool_defs,
         primary_model=scope._response_model or request_model,
         runtime_config={
-            "temperature": scope._kwargs.get("temperature"),
-            "top_p": scope._kwargs.get("top_p"),
-            "max_tokens": scope._kwargs.get("max_tokens"),
+            "temperature": _given(scope._kwargs, "temperature"),
+            "top_p": _given(scope._kwargs, "top_p"),
+            "max_tokens": _given(scope._kwargs, "max_tokens"),
             "provider": SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
         },
         providers=[SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC],
@@ -863,11 +857,11 @@ def common_chat_logic(
                 "response_id": scope._response_id,
                 "finish_reasons": [scope._finish_reason],
                 "output_type": output_type,
-                "temperature": scope._kwargs.get("temperature"),
-                "max_tokens": scope._kwargs.get("max_tokens"),
-                "top_p": scope._kwargs.get("top_p"),
-                "top_k": scope._kwargs.get("top_k"),
-                "stop_sequences": scope._kwargs.get("stop_sequences"),
+                "temperature": _given(scope._kwargs, "temperature"),
+                "max_tokens": _given(scope._kwargs, "max_tokens"),
+                "top_p": _given(scope._kwargs, "top_p"),
+                "top_k": _given(scope._kwargs, "top_k"),
+                "stop_sequences": _given(scope._kwargs, "stop_sequences"),
                 # Event `gen_ai.usage.input_tokens` reports the cache-inclusive
                 # semconv total to match the span; the raw count stays
                 # recoverable from the two cache keys below.

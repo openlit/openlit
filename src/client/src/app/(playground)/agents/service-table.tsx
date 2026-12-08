@@ -27,6 +27,7 @@ import { useRootStore } from "@/store";
 import {
 	getClearAgentIntent,
 	getSetAgentIntent,
+	agentIntentKeys,
 	useAgentIntent,
 } from "@/selectors/agents-instrumentation";
 import LifecycleActions from "@/components/(playground)/agents/lifecycle-actions";
@@ -98,7 +99,7 @@ function runtimeTitle(runtime: string) {
  * half-applied state. Gating closes that race entirely.
  */
 function useObservabilityBlock(service: EnrichedAgent): string | null {
-	const lifecycleIntent = useAgentIntent(service.agent_key, "lifecycle");
+	const lifecycleIntent = useAgentIntent(service.agent_key, "lifecycle", service.controller_service_id);
 	if (service.source === "sdk" || !service.controller_service_id) {
 		return null;
 	}
@@ -151,7 +152,7 @@ function AIObservabilityCell({
 	const { fireRequest, isLoading } = useFetchWrapper();
 	const setIntent = useRootStore(getSetAgentIntent);
 	const clearIntent = useRootStore(getClearAgentIntent);
-	const intent = useAgentIntent(service.agent_key, "llm");
+	const intent = useAgentIntent(service.agent_key, "llm", service.controller_service_id);
 	const blockReason = useObservabilityBlock(service);
 	const controllerServiceId = service.controller_service_id;
 
@@ -188,7 +189,9 @@ function AIObservabilityCell({
 		if (view.transitioning) return;
 		const enabling = !view.enabled;
 		const action = enabling ? "instrument" : "uninstrument";
-		setIntent(service.agent_key, "llm", enabling ? "enabling" : "disabling");
+		agentIntentKeys(service).forEach((key) =>
+			setIntent(key, "llm", enabling ? "enabling" : "disabling")
+		);
 		await fireRequest({
 			requestType: "POST",
 			url: `/api/controller/catalog/${controllerServiceId}/${action}`,
@@ -199,7 +202,7 @@ function AIObservabilityCell({
 				onRefresh();
 			},
 			failureCb: (err: any) => {
-				clearIntent(service.agent_key, "llm");
+				agentIntentKeys(service).forEach((key) => clearIntent(key, "llm"));
 				toast.error(getMessage().AGENTS_SERVICE_FAILED(err));
 			},
 		});
@@ -256,7 +259,7 @@ function AgentObservabilityCell({
 	const { fireRequest, isLoading } = useFetchWrapper();
 	const setIntent = useRootStore(getSetAgentIntent);
 	const clearIntent = useRootStore(getClearAgentIntent);
-	const intent = useAgentIntent(service.agent_key, "agent");
+	const intent = useAgentIntent(service.agent_key, "agent", service.controller_service_id);
 	const blockReason = useObservabilityBlock(service);
 	const controllerServiceId = service.controller_service_id;
 
@@ -304,10 +307,8 @@ function AgentObservabilityCell({
 		e.stopPropagation();
 		if (view.transitioning) return;
 		const enabling = !view.enabled && !isManual;
-		setIntent(
-			service.agent_key,
-			"agent",
-			enabling ? "enabling" : "disabling"
+		agentIntentKeys(service).forEach((key) =>
+			setIntent(key, "agent", enabling ? "enabling" : "disabling")
 		);
 		await fireRequest({
 			requestType: enabling ? "POST" : "DELETE",
@@ -321,7 +322,7 @@ function AgentObservabilityCell({
 				onRefresh();
 			},
 			failureCb: (err: any) => {
-				clearIntent(service.agent_key, "agent");
+				agentIntentKeys(service).forEach((key) => clearIntent(key, "agent"));
 				toast.error(getMessage().AGENTS_SERVICE_FAILED(err));
 			},
 		});
@@ -426,11 +427,23 @@ const columns: Columns<ServiceColumnKey, EnrichedAgent> = {
 				<Link
 					href={`/agents/${row.agent_key}?from=services`}
 					className="font-medium text-stone-900 dark:text-stone-100 hover:underline truncate"
-					title={row.service_name}
+					title={
+						row.agent_name
+							? `${row.agent_name} (${getMessage().AGENTS_AGENT_IN_SERVICE(row.service_name)})`
+							: row.service_name
+					}
 					onClick={(e) => e.stopPropagation()}
 				>
-					{row.service_name}
+					{row.agent_name || row.service_name}
 				</Link>
+				{row.agent_name ? (
+					<span
+						className="text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300 border border-stone-200 dark:border-stone-700 truncate max-w-[10rem] flex-shrink-0"
+						title={getMessage().AGENTS_AGENT_IN_SERVICE(row.service_name)}
+					>
+						{row.service_name}
+					</span>
+				) : null}
 				{row.cluster_id && row.cluster_id !== "default" && (
 					<span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200 dark:border-blue-800 flex-shrink-0">
 						{row.cluster_id}

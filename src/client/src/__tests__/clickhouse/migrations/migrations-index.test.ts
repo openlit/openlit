@@ -40,6 +40,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/add-coding-agent-summary-fields-migration",
   "@/clickhouse/migrations/create-coding-agents-audit-migration",
   "@/clickhouse/migrations/add-coding-agent-loc-summary-fields-migration",
+  "@/clickhouse/migrations/add-agents-summary-agent-name-migration",
   "@/clickhouse/migrations/create-telemetry-rollups-migration",
   "@/clickhouse/migrations/alter-telemetry-rollups-dimensions-migration",
   "@/clickhouse/migrations/drop-vcs-migration",
