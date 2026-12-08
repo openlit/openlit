@@ -286,6 +286,16 @@ describe("getAggregateGraph", () => {
 		);
 	});
 
+	it("samples only the named agent's traces when the service runs several agents", async () => {
+		await getAggregateGraph({ serviceName: "api", agentName: "planner" });
+
+		const { query } = mockIntelligenceDataCollector.mock.calls[0][0] as {
+			query: string;
+		};
+		expect(query).toContain("SpanAttributes['gen_ai.agent.name'] = 'planner'");
+		expect(query).toContain("ResourceAttributes['gen_ai.agent.name'] = 'planner'");
+	});
+
 	it("uses default environment and 24h fallback without a version filter", async () => {
 		await getAggregateGraph({ serviceName: "api" });
 

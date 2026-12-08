@@ -43,6 +43,7 @@ function rowToAgent(row: Record<string, unknown>): UnifiedAgent {
 	return {
 		agent_key: String(row.agent_key),
 		service_name: String(row.service_name),
+		agent_name: String(row.agent_name || ""),
 		environment: normalizeDeploymentEnvironment(
 			String(row.environment || "default")
 		),
@@ -215,6 +216,7 @@ pod_actions AS (
 const SELECT_COLUMNS = `
 	s.agent_key AS agent_key,
 	s.service_name AS service_name,
+	s.agent_name AS agent_name,
 	s.environment AS environment,
 	s.cluster_id AS cluster_id,
 	s.workload_key AS workload_key,

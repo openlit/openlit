@@ -40,6 +40,7 @@ async function GETHandler(
 					: undefined;
 			const graph = await getAggregateGraph({
 				serviceName: agent.service_name,
+				agentName: agent.agent_name,
 				environment: agent.environment,
 				versionFilter,
 				timeRange,

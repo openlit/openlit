@@ -426,11 +426,23 @@ const columns: Columns<ServiceColumnKey, EnrichedAgent> = {
 				<Link
 					href={`/agents/${row.agent_key}?from=services`}
 					className="font-medium text-stone-900 dark:text-stone-100 hover:underline truncate"
-					title={row.service_name}
+					title={
+						row.agent_name
+							? `${row.agent_name} (${getMessage().AGENTS_AGENT_IN_SERVICE(row.service_name)})`
+							: row.service_name
+					}
 					onClick={(e) => e.stopPropagation()}
 				>
-					{row.service_name}
+					{row.agent_name || row.service_name}
 				</Link>
+				{row.agent_name ? (
+					<span
+						className="text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300 border border-stone-200 dark:border-stone-700 truncate max-w-[10rem] flex-shrink-0"
+						title={getMessage().AGENTS_AGENT_IN_SERVICE(row.service_name)}
+					>
+						{row.service_name}
+					</span>
+				) : null}
 				{row.cluster_id && row.cluster_id !== "default" && (
 					<span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200 dark:border-blue-800 flex-shrink-0">
 						{row.cluster_id}

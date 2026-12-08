@@ -58,12 +58,63 @@ export function deploymentEnvironmentSqlPredicate(
 export function computeAgentKey(
 	clusterId: string,
 	environment: string,
-	serviceName: string
+	serviceName: string,
+	agentName?: string
 ): string {
 	const cluster = clusterId || "default";
 	const env = normalizeDeploymentEnvironment(environment);
-	return createHash("sha1")
-		.update(`${cluster}|${env}|${serviceName}`)
-		.digest("hex")
-		.slice(0, 16);
+	// Service-level rows (no agent name) keep the original formula so their
+	// keys, URLs and version history are unchanged. Only services split into
+	// several named agents get the extra `|agentName` component.
+	const name = (agentName || "").trim();
+	const identity = name
+		? `${cluster}|${env}|${serviceName}|${name}`
+		: `${cluster}|${env}|${serviceName}`;
+	return createHash("sha1").update(identity).digest("hex").slice(0, 16);
+}
+
+/**
+ * Per-span agent name: span attribute first (set on agent / invoke_agent
+ * spans by agent frameworks), then the resource attribute (set once per
+ * process). Empty when neither is present.
+ */
+export const AGENT_NAME_SQL = `coalesce(
+	nullIf(SpanAttributes['gen_ai.agent.name'], ''),
+	nullIf(ResourceAttributes['gen_ai.agent.name'], ''),
+	''
+)`;
+
+/**
+ * ClickHouse predicate scoping spans to one agent.
+ *
+ * Without an agent name this is the historical `ServiceName = '...'` scope.
+ * With one, a span belongs to the agent when its process declares the name as
+ * a resource attribute, or when its trace contains a span carrying the name.
+ * The trace-level match matters because only the agent span itself carries
+ * `gen_ai.agent.name`; its child LLM and tool spans do not. A trace that runs
+ * several named agents counts toward each of them.
+ *
+ * `timePredicate` bounds the TraceId subquery so it never scans the whole
+ * table; callers pass the same window they use on the outer query.
+ */
+export function agentScopeSqlPredicate(params: {
+	serviceName: string;
+	agentName?: string | null;
+	table: string;
+	timePredicate: string;
+	escape: (value: string) => string;
+}): string {
+	const service = `ServiceName = '${params.escape(params.serviceName)}'`;
+	const name = (params.agentName || "").trim();
+	if (!name) return service;
+	const n = params.escape(name);
+	return `(${service} AND (
+		ResourceAttributes['gen_ai.agent.name'] = '${n}'
+		OR TraceId IN (
+			SELECT TraceId FROM ${params.table}
+			WHERE ${service}
+				AND ${params.timePredicate}
+				AND SpanAttributes['gen_ai.agent.name'] = '${n}'
+		)
+	))`;
 }

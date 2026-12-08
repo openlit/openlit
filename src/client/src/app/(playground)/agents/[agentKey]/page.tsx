@@ -303,10 +303,11 @@ export default function AgentDetailPage() {
 	useDynamicBreadcrumbs(
 		{
 			title:
+				agent?.agent_name ||
 				agent?.service_name ||
 				getMessage().AGENTS_SERVICE_DETAIL_DEFAULT_TITLE,
 		},
-		[agent?.service_name]
+		[agent?.agent_name, agent?.service_name]
 	);
 
 	if (loading && !agent) {
