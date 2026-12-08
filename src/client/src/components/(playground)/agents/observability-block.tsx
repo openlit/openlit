@@ -8,6 +8,7 @@ import { useRootStore } from "@/store";
 import {
 	getClearAgentIntent,
 	getSetAgentIntent,
+	agentIntentKeys,
 } from "@/selectors/agents-instrumentation";
 import type { PodSummary } from "@/lib/platform/agents/observability-view";
 
@@ -93,7 +94,10 @@ export default function ObservabilityBlock({
 		const direction: "enabling" | "disabling" = enabled
 			? "disabling"
 			: "enabling";
-		setIntent(agentKey, kind, direction);
+		agentIntentKeys({
+			agent_key: agentKey,
+			controller_service_id: controllerServiceId,
+		}).forEach((key) => setIntent(key, kind, direction));
 		await fireRequest({
 			requestType: method,
 			url: `/api/controller/catalog/${controllerServiceId}/${path}`,
@@ -111,7 +115,10 @@ export default function ObservabilityBlock({
 				onChange?.();
 			},
 			failureCb: (err: any) => {
-				clearIntent(agentKey, kind);
+				agentIntentKeys({
+					agent_key: agentKey,
+					controller_service_id: controllerServiceId,
+				}).forEach((key) => clearIntent(key, kind));
 				toast.error(getMessage().AGENTS_SERVICE_FAILED(err));
 			},
 		});
