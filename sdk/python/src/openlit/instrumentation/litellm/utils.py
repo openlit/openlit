@@ -89,6 +89,21 @@ LITELLM_PROVIDER_HOSTS = {
 }
 
 
+# Leading positional parameters of litellm.completion/acompletion and
+# litellm.embedding/aembedding, in signature order.
+CHAT_POSITIONAL_PARAMS = ("model", "messages")
+EMBEDDING_POSITIONAL_PARAMS = ("model", "input")
+
+
+def merge_positional_args(args, kwargs, param_names):
+    """
+    Return the call's keyword arguments with leading positional arguments
+    mapped to their parameter names, e.g. ``completion(model, messages)``.
+    Explicit keyword arguments take precedence. The inputs are not modified.
+    """
+    return {**dict(zip(param_names, args)), **kwargs}
+
+
 def get_litellm_server_address(instance, kwargs):
     """
     Resolve server address and port for LiteLLM calls.
@@ -401,21 +416,20 @@ def process_chunk(scope, chunk):
                 scope._tools.extend([{}] * (idx + 1 - len(scope._tools)))
 
                 if tool.get("id"):  # New tool (id exists)
-                    func = tool.get("function", {})
+                    func = tool.get("function") or {}
                     scope._tools[idx] = {
                         "id": tool["id"],
                         "function": {
-                            "name": func.get("name", ""),
-                            "arguments": func.get("arguments", ""),
+                            "name": func.get("name") or "",
+                            "arguments": func.get("arguments") or "",
                         },
                         "type": tool.get("type", "function"),
                     }
                 elif (
                     scope._tools[idx] and "function" in tool
                 ):  # Append args (id is None)
-                    scope._tools[idx]["function"]["arguments"] += tool["function"].get(
-                        "arguments", ""
-                    )
+                    new_args = (tool["function"] or {}).get("arguments") or ""
+                    scope._tools[idx]["function"]["arguments"] += new_args
 
     scope._response_id = chunked.get("id") or scope._response_id
     scope._response_model = chunked.get("model") or scope._response_model
@@ -705,7 +719,11 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # OK is sticky in the OTel SDK: a later set_status(ERROR) is ignored.
+    # Stream failures set scope._stream_error before this runs, then
+    # handle_exception records ERROR once these attributes are written.
+    if getattr(scope, "_stream_error", None) is None:
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Span status and metrics
     if not disable_metrics:
@@ -798,7 +816,7 @@ def process_chat_response(
         (choice.get("message", {}).get("content") or "")
         for choice in response_dict.get("choices", [])
     )
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._output_tokens = usage.get("completion_tokens", 0)
@@ -871,7 +889,7 @@ def process_embedding_response(
     scope._start_time = start_time
     scope._end_time = time.time()
     scope._span = span
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    scope._input_tokens = (response_dict.get("usage") or {}).get("prompt_tokens", 0)
     scope._response_model = response_dict.get("model") or ""
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs

@@ -602,7 +602,12 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # OK is sticky in the OTel SDK: a later set_status(ERROR) is ignored.
+    # Stream failures set scope._stream_error before this runs, then
+    # handle_exception records ERROR once these attributes are written.
+    # Non-streaming scopes never set _stream_error, so they still record OK.
+    if getattr(scope, "_stream_error", None) is None:
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Record metrics
     if not disable_metrics:
@@ -699,11 +704,14 @@ def process_chat_response(
         scope._start_time = start_time
         scope._end_time = time.time()
         scope._span = span
-        scope._llmresponse = (
-            response_dict.get("output", {})
-            .get("message", {})
-            .get("content", [{}])[0]
-            .get("text", "")
+        # Join every text block: reasoning models return a reasoningContent block first.
+        content_blocks = (
+            response_dict.get("output", {}).get("message", {}).get("content", []) or []
+        )
+        scope._llmresponse = "".join(
+            block.get("text", "")
+            for block in content_blocks
+            if isinstance(block, dict) and block.get("text")
         )
         scope._response_role = (
             response_dict.get("output", {}).get("message", {}).get("role", "assistant")
