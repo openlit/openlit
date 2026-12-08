@@ -163,7 +163,10 @@ describe("ClickHouseAdapter", () => {
 		await adapter.getSpansBySession("sess-1");
 		for (const [args] of mockDataCollector.mock.calls) {
 			const sql = (args as { query: string }).query;
-			expect(sql).toMatch(/ORDER BY Timestamp ASC\s+LIMIT 1 BY TraceId, SpanId\s+LIMIT 5000/);
+			// The richest copy wins; rows without a SpanId are all kept.
+			expect(sql).toMatch(
+				/ORDER BY Timestamp ASC, length\(SpanAttributes\) DESC, \(StatusCode IN [^)]+\)\) DESC, Duration DESC, cityHash64\([^)]+\) DESC\s+LIMIT 1 BY TraceId, if\(empty\(SpanId\), toString\(generateUUIDv4\(\)\), SpanId\)\s+LIMIT 5000/
+			);
 		}
 	});
 
