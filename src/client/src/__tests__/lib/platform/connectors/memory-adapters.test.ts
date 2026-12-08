@@ -3635,7 +3635,7 @@ describe("Letta adapter", () => {
 			search: true,
 			get: false,
 			list: true,
-			update: false,
+			update: true,
 			delete: true,
 			feedback: false,
 		});
@@ -3657,8 +3657,8 @@ describe("Letta adapter", () => {
 		const adapter = new LettaAdapter(descriptor("letta"));
 		const capabilities = adapter.capabilities();
 		expect(capabilities).toEqual(lettaAdapterFactory.describe().capabilities);
-		capabilities.update = true;
-		expect(adapter.capabilities().update).toBe(false);
+		capabilities.get = true;
+		expect(adapter.capabilities().get).toBe(false);
 	});
 
 	it("returns nothing when the server answers with a non-list payload", async () => {
@@ -4039,6 +4039,96 @@ describe("Letta adapter", () => {
 		expect(options.retry).toBe(false);
 	});
 
+	it("updates a passage by deleting it and adding the new text", async () => {
+		// Letta has no route that edits one passage, so an edit deletes the
+		// old passage and adds the new text as a fresh passage with a new id.
+		mockSafeFetch
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce([{ id: "passage-6", text: "User likes coffee" }]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("agent-1:passage-5", {
+				content: "User likes coffee",
+				metadata: { tags: ["drink"], source: "chat" },
+			})
+		).resolves.toEqual(
+			expect.objectContaining({ id: "agent-1:passage-6", content: "User likes coffee" })
+		);
+		expect(mockSafeFetch).toHaveBeenCalledTimes(2);
+		const [deleteUrl, deleteOptions] = mockSafeFetch.mock.calls[0];
+		expect(String(deleteUrl)).toBe(
+			"https://api.letta.com/v1/agents/agent-1/archival-memory/passage-5"
+		);
+		expect(deleteOptions.method).toBe("DELETE");
+		// A retry after a timeout could delete a passage that was already re-added.
+		expect(deleteOptions.retry).toBe(false);
+		const [createUrl, createOptions] = mockSafeFetch.mock.calls[1];
+		expect(String(createUrl)).toBe(
+			"https://api.letta.com/v1/agents/agent-1/archival-memory"
+		);
+		expect(createOptions.method).toBe("POST");
+		// Only tags survive: any other metadata key is dropped, like on add.
+		expect(JSON.parse(createOptions.body)).toEqual({
+			text: "User likes coffee",
+			tags: ["drink"],
+		});
+		// A retry after a timeout could store the new text twice.
+		expect(createOptions.retry).toBe(false);
+	});
+
+	it("reads an update answered with a bare passage, not only a list", async () => {
+		mockSafeFetch
+			.mockResolvedValueOnce(undefined)
+			.mockResolvedValueOnce({ id: "passage-7", text: "User likes coffee" });
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("agent-1:passage-5", { content: "User likes coffee" })
+		).resolves.toEqual(
+			expect.objectContaining({ id: "agent-1:passage-7", content: "User likes coffee" })
+		);
+	});
+
+	it("does not re-add a passage whose delete failed", async () => {
+		mockSafeFetch.mockRejectedValue(
+			new SourceResponseError(404, "Data source responded 404: not found")
+		);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("agent-1:passage-5", { content: "new" })
+		).rejects.toMatchObject({ status: 404 });
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+	});
+
+	it("surfaces a failed re-add after the delete", async () => {
+		mockSafeFetch
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(new Error("letta down"));
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("agent-1:passage-5", { content: "new" })
+		).rejects.toThrow("letta down");
+		expect(mockSafeFetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("refuses to update an id that carries no agent or no passage", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("passage-5", { content: "new" })
+		).rejects.toThrow(/could not be found/i);
+		await expect(
+			adapter.update("agent-1:", { content: "new" })
+		).rejects.toThrow(/could not be found/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("requires content before updating", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("agent-1:passage-5", { content: "   " })
+		).rejects.toThrow(/content or messages/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
 	it("keeps retrying reads", async () => {
 		mockSafeFetch.mockResolvedValue([]);
 		const adapter = new LettaAdapter(descriptor("letta"));
@@ -4085,14 +4175,11 @@ describe("Letta adapter", () => {
 		});
 	});
 
-	it("keeps get and update unsupported", async () => {
+	it("keeps get and feedback unsupported", async () => {
 		const adapter = new LettaAdapter(descriptor("letta"));
 		await expect(adapter.get("agent-1:passage-1")).rejects.toThrow(
 			/not supported by memory connector "letta"/i
 		);
-		await expect(
-			adapter.update("agent-1:passage-1", { content: "new" })
-		).rejects.toThrow(/not supported by memory connector "letta"/i);
 		await expect(
 			adapter.feedback("agent-1:passage-1", { rating: "positive" })
 		).rejects.toThrow(/not supported by memory connector "letta"/i);
