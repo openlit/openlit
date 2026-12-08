@@ -4121,6 +4121,23 @@ describe("Letta adapter", () => {
 		expect(mockSafeFetch).not.toHaveBeenCalled();
 	});
 
+	it("refuses to update a dot-segment agent or passage id", async () => {
+		// `encodeURIComponent("..")` stays "..", and URL normalization would
+		// collapse `archival-memory/..` onto the agent itself — a crafted id
+		// could delete the agent instead of a passage.
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.update("agent-1:..", { content: "new" })
+		).rejects.toThrow(/could not be found/i);
+		await expect(
+			adapter.update("..:passage-1", { content: "new" })
+		).rejects.toThrow(/could not be found/i);
+		await expect(
+			adapter.update("agent-1:.", { content: "new" })
+		).rejects.toThrow(/could not be found/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
 	it("requires content before updating", async () => {
 		const adapter = new LettaAdapter(descriptor("letta"));
 		await expect(
@@ -4142,6 +4159,14 @@ describe("Letta adapter", () => {
 		await expect(adapter.delete(":passage-5")).rejects.toThrow(/could not be found/i);
 		await expect(adapter.delete("agent-1:")).rejects.toThrow(/could not be found/i);
 		await expect(adapter.delete("   ")).rejects.toThrow(/could not be found/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("refuses to delete a dot-segment agent or passage id", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.delete("agent-1:..")).rejects.toThrow(/could not be found/i);
+		await expect(adapter.delete("..:passage-1")).rejects.toThrow(/could not be found/i);
+		await expect(adapter.delete("agent-1:.")).rejects.toThrow(/could not be found/i);
 		expect(mockSafeFetch).not.toHaveBeenCalled();
 	});
 
