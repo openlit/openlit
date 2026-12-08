@@ -221,6 +221,10 @@ The integration is compatible with:
     - `gen_ai.client.operation.time_to_first_chunk` - client-side TTFT
     - `gen_ai.client.operation.time_per_output_chunk` - per-chunk latency
     - `gen_ai.server.request.duration` - estimated server processing time
+
+    <Note>
+      Python SDK: when the provider omits usage for a field, OpenLIT estimates that token count from the request and response text. `gen_ai.usage.input_tokens.reported` and `gen_ai.usage.output_tokens.reported` are `true` when the count came from provider usage and `false` when it was estimated; each field is flagged independently. `gen_ai.usage.cost.reported` is `true` only when both token counts were reported. The same flags are recorded on the inference event and on the corresponding metric points, so dashboards can separate billed usage from estimates.
+    </Note>
   </Tab>
 </Tabs>
 
