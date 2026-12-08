@@ -263,6 +263,7 @@ class BedrockWrapper extends BaseWrapper {
     let outputTokens = 0;
     let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
+    let streamErrorType: string | undefined;
     const timestamps: number[] = [];
 
     const originalStream: AsyncIterable<any> = response.stream;
@@ -285,39 +286,54 @@ class BedrockWrapper extends BaseWrapper {
 
           yield event;
         }
+      } catch (e: any) {
+        OpenLitHelper.handleException(span, e);
+        streamErrorType = e?.constructor?.name || '_OTHER';
+        throw e;
       } finally {
         try {
-          const ttft = timestamps.length > 0 ? (timestamps[0] - startTime) / 1000 : 0;
-          let tbt = 0;
-          if (timestamps.length > 1) {
-            const timeDiffs = timestamps.slice(1).map((t, i) => t - timestamps[i]);
-            tbt = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length / 1000;
+          if (streamErrorType) {
+            BaseWrapper.recordMetrics(span, {
+              genAIEndpoint,
+              model: modelId,
+              aiSystem: BedrockWrapper.aiSystem,
+              serverAddress: BedrockWrapper.serverAddress,
+              serverPort: BedrockWrapper.serverPort,
+              errorType: streamErrorType,
+            });
+          } else {
+            const ttft = timestamps.length > 0 ? (timestamps[0] - startTime) / 1000 : 0;
+            let tbt = 0;
+            if (timestamps.length > 1) {
+              const timeDiffs = timestamps.slice(1).map((t, i) => t - timestamps[i]);
+              tbt = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length / 1000;
+            }
+
+            const result = {
+              output: { message: { content: [{ text: llmResponse }] } },
+              stopReason: finishReason,
+              usage: {
+                inputTokens,
+                outputTokens,
+                cacheReadInputTokens: cacheReadTokens,
+                cacheWriteInputTokens: cacheWriteTokens,
+              },
+              $metadata: response.$metadata,
+            };
+
+            const metricParams = BedrockWrapper._converseCommonSetter({
+              input,
+              genAIEndpoint,
+              result,
+              span,
+              modelId,
+              isStream: true,
+              ttft,
+              tbt,
+            });
+
+            BaseWrapper.recordMetrics(span, metricParams);
           }
-
-          const result = {
-            output: { message: { content: [{ text: llmResponse }] } },
-            stopReason: finishReason,
-            usage: {
-              inputTokens,
-              outputTokens,
-              cacheReadInputTokens: cacheReadTokens,
-              cacheWriteInputTokens: cacheWriteTokens,
-            },
-            $metadata: response.$metadata,
-          };
-
-          const metricParams = BedrockWrapper._converseCommonSetter({
-            input,
-            genAIEndpoint,
-            result,
-            span,
-            modelId,
-            isStream: true,
-            ttft,
-            tbt,
-          });
-
-          BaseWrapper.recordMetrics(span, metricParams);
         } catch { /* ignore telemetry errors in finally */ } finally {
           span.end();
         }
