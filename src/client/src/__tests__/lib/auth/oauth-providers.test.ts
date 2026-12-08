@@ -1,10 +1,12 @@
 jest.mock("@/lib/instance-env/public-host", () => ({ resolvesToPublicHost: jest.fn() }));
 
+import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import fixtures from "@/__tests__/fixtures/entra-certificate.json";
+import fixtures from "@/__tests__/fixtures/entra-certificate";
 import { resolvesToPublicHost } from "@/lib/instance-env/public-host";
+import { resetEntraCertificateCache } from "@/lib/auth/entra-certificate";
 import {
 	buildOAuthProviders,
 	emailFromProfile,
@@ -153,6 +155,7 @@ describe("oauth providers", () => {
 	describe("microsoft certificate credentials", () => {
 		let errorSpy: jest.SpyInstance;
 		beforeEach(() => {
+			resetEntraCertificateCache();
 			errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 			process.env.AZURE_AD_CLIENT_ID = "azure-client";
 			process.env.AZURE_AD_TENANT_ID = "contoso.onmicrosoft.com";
@@ -189,15 +192,77 @@ describe("oauth providers", () => {
 			expect(options.client).toEqual({ token_endpoint_auth_method: "none" });
 		});
 
-		it("reads the certificate and key from mounted files", async () => {
+		function mount(files: Record<string, string>) {
 			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "entra-"));
-			fs.writeFileSync(path.join(dir, "cert.pem"), fixtures.certificate);
-			fs.writeFileSync(path.join(dir, "key.pem"), fixtures.privateKey);
+			for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+			return dir;
+		}
+
+		it("signs with the certificate and key from mounted files", async () => {
+			const dir = mount({ "cert.pem": fixtures.certificate, "key.pem": fixtures.privateKey });
 			process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH = path.join(dir, "cert.pem");
 			process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH = path.join(dir, "key.pem");
 			const options = azureOptions(await buildOAuthProviders({}));
-			expect(typeof options?.token?.request).toBe("function");
 			fs.rmSync(dir, { recursive: true, force: true });
+
+			const callback = jest.fn().mockResolvedValue({ access_token: "at" });
+			await options.token.request({
+				provider: { callbackUrl: "https://openlit.example/api/auth/callback/azure-ad" },
+				params: { code: "c" },
+				checks: {},
+				client: { issuer: { metadata: { token_endpoint: "https://login.example/token" } }, callback },
+			});
+			const assertion: string = callback.mock.calls[0][3].exchangeBody.client_assertion;
+			const [header, payload, signature] = assertion.split(".");
+			const certificate = new crypto.X509Certificate(fixtures.certificate);
+			// x5t is the SHA-1 certificate thumbprint defined by RFC 7515; Entra requires it.
+			expect(JSON.parse(Buffer.from(header, "base64url").toString()).x5t).toBe(
+				crypto.createHash("sha1").update(certificate.raw).digest("base64url")
+			);
+			expect(
+				crypto.verify(
+					"sha256",
+					Buffer.from(`${header}.${payload}`),
+					certificate.publicKey,
+					Buffer.from(signature, "base64url")
+				)
+			).toBe(true);
+		});
+
+		it("never falls back to a mounted pair when an inline value is invalid", async () => {
+			const dir = mount({ "cert.pem": fixtures.certificate, "key.pem": fixtures.privateKey });
+			process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH = path.join(dir, "cert.pem");
+			process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH = path.join(dir, "key.pem");
+			process.env.AZURE_AD_CLIENT_SECRET = "azure-secret";
+
+			process.env.AZURE_AD_CLIENT_CERTIFICATE = "not a certificate";
+			expect(providerById(await buildOAuthProviders({}), "azure-ad")).toBeUndefined();
+			delete process.env.AZURE_AD_CLIENT_CERTIFICATE;
+
+			expect(
+				providerById(await buildOAuthProviders({ AZURE_AD_CLIENT_PRIVATE_KEY: "not a key" }), "azure-ad")
+			).toBeUndefined();
+			expect(String(errorSpy.mock.calls[0][0])).toContain("invalid_certificate");
+			expect(String(errorSpy.mock.calls[1][0])).toContain("invalid_private_key");
+			fs.rmSync(dir, { recursive: true, force: true });
+		});
+
+		it("turns Microsoft off when a single configured half is unusable", async () => {
+			process.env.AZURE_AD_CLIENT_SECRET = "azure-secret";
+			expect(
+				providerById(await buildOAuthProviders({ AZURE_AD_CLIENT_CERTIFICATE: "garbage" }), "azure-ad")
+			).toBeUndefined();
+
+			process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH = path.join(os.tmpdir(), "openlit-missing-key.pem");
+			expect(providerById(await buildOAuthProviders({}), "azure-ad")).toBeUndefined();
+			expect(String(errorSpy.mock.calls[1][0])).toContain("unreadable_private_key");
+		});
+
+		it("doesn't read certificate files until Microsoft has a client ID", async () => {
+			delete process.env.AZURE_AD_CLIENT_ID;
+			process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH = path.join(os.tmpdir(), "openlit-missing-cert.pem");
+			expect(providerById(await buildOAuthProviders({}), "azure-ad")).toBeUndefined();
+			expect(errorSpy).not.toHaveBeenCalled();
 		});
 
 		it("turns Microsoft off instead of falling back when the pair does not match", async () => {

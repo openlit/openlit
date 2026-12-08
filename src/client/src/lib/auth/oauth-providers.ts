@@ -3,7 +3,7 @@ import AzureADProvider from "next-auth/providers/azure-ad";
 import GithubProvider from "next-auth/providers/github";
 import GoogleProvider from "next-auth/providers/google";
 import OktaProvider from "next-auth/providers/okta";
-import { type InstanceEnvKey } from "@/lib/instance-env/catalog";
+import { INSTANCE_ENV_FILE_KEYS, type InstanceEnvKey } from "@/lib/instance-env/catalog";
 import { loadInstanceEnvOverrides } from "@/lib/instance-env/store";
 import {
 	normalizeAzureTenant,
@@ -14,12 +14,9 @@ import {
 import { resolvesToPublicHost } from "@/lib/instance-env/public-host";
 import {
 	entraCertificateTokenRequest,
-	normalizeCertificatePem,
-	normalizePrivateKeyPem,
-	parseEntraCertificate,
-	readPemFile,
+	resolveEntraCertificate,
+	type PemSource,
 } from "@/lib/auth/entra-certificate";
-import getMessage from "@/constants/messages";
 
 export const OAUTH_LINK_PROVIDERS = new Set(["google", "github", "azure-ad", "okta"]);
 
@@ -109,41 +106,42 @@ function azureProfile(profile: Record<string, unknown>, emailTrusted: boolean) {
 }
 
 /**
- * Microsoft credentials: a certificate and private key (inline or from a
- * `*_PATH` file) take precedence over the client secret. An invalid
- * certificate pair turns Microsoft sign-in off rather than falling back to a
- * secret the operator meant to replace.
+ * The first configured source for one half of the certificate pair: a saved
+ * instance override, then the inline environment variable, then the mounted
+ * `*_PATH` file. Only that source is validated; an invalid value never falls
+ * back to a lower-priority source.
  */
-function resolveAzureCredentials(overrides: Partial<Record<InstanceEnvKey, string>>) {
-	const certificate =
-		configuredValue(overrides, "AZURE_AD_CLIENT_CERTIFICATE", normalizeCertificatePem) ??
-		normalizeCertificatePem(readPemFile(process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH) || "");
-	const privateKey =
-		configuredValue(overrides, "AZURE_AD_CLIENT_PRIVATE_KEY", normalizePrivateKeyPem) ??
-		normalizePrivateKeyPem(readPemFile(process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH) || "");
-	const certificateConfigured =
-		hasConfiguredValue(overrides, "AZURE_AD_CLIENT_CERTIFICATE") ||
-		Boolean((process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH || "").trim());
-	const privateKeyConfigured =
-		hasConfiguredValue(overrides, "AZURE_AD_CLIENT_PRIVATE_KEY") ||
-		Boolean((process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH || "").trim());
+function certificateSource(
+	overrides: Partial<Record<InstanceEnvKey, string>>,
+	key: InstanceEnvKey
+): PemSource {
+	const override = overrides[key];
+	if (typeof override === "string" && override.trim()) return { kind: "value", value: override };
+	const fromEnv = (process.env[key] || "").trim();
+	if (fromEnv) return { kind: "value", value: fromEnv };
+	const fileKey = INSTANCE_ENV_FILE_KEYS[key];
+	const path = fileKey ? (process.env[fileKey] || "").trim() : "";
+	return path ? { kind: "file", path } : { kind: "absent" };
+}
 
-	if (certificateConfigured || privateKeyConfigured) {
-		const parsed =
-			certificate && privateKey ? parseEntraCertificate(certificate, privateKey) : null;
-		if (parsed?.ok) return { kind: "certificate" as const, credentials: parsed.credentials };
-		if (certificateConfigured && privateKeyConfigured) {
-			console.error(getMessage().AUTH_ENTRA_CERTIFICATE_INVALID);
-			return null;
-		}
-	}
+/**
+ * Microsoft credentials: a certificate and private key (inline or from a
+ * `*_PATH` file) take precedence over the client secret. Any configured but
+ * unusable half (malformed, unreadable, not RSA, or not matching) turns
+ * Microsoft sign-in off rather than falling back to a secret the operator
+ * meant to replace. Only while one half is valid and the other is not set yet
+ * does the client secret keep working.
+ */
+async function resolveAzureCredentials(overrides: Partial<Record<InstanceEnvKey, string>>) {
+	const certificate = await resolveEntraCertificate(
+		certificateSource(overrides, "AZURE_AD_CLIENT_CERTIFICATE"),
+		certificateSource(overrides, "AZURE_AD_CLIENT_PRIVATE_KEY")
+	);
+	if (certificate.status === "ready") return { kind: "certificate" as const, credentials: certificate.credentials };
+	if (certificate.status === "invalid") return null;
 
 	const secret = configuredValue(overrides, "AZURE_AD_CLIENT_SECRET", normalizeSecret);
 	return secret ? { kind: "secret" as const, secret } : null;
-}
-
-function hasConfiguredValue(overrides: Partial<Record<InstanceEnvKey, string>>, key: InstanceEnvKey) {
-	return Boolean(overrides[key]?.trim() || (process.env[key] || "").trim());
 }
 
 export async function buildOAuthProviders(
@@ -176,7 +174,8 @@ export async function buildOAuthProviders(
 	const savedTenant = resolved.AZURE_AD_TENANT_ID?.trim();
 	const tenantRaw = savedTenant || (process.env.AZURE_AD_TENANT_ID || "").trim();
 	const tenant = tenantRaw ? normalizeAzureTenant(tenantRaw) : "common";
-	const azureCredentials = resolveAzureCredentials(resolved);
+	// Only read certificate files once Microsoft has a usable client and tenant.
+	const azureCredentials = azureId && tenant ? await resolveAzureCredentials(resolved) : null;
 	if (azureId && tenant && azureCredentials) {
 		const profile = (claims: unknown) =>
 			azureProfile(claims as Record<string, unknown>, !MULTI_TENANT_AZURE.has(tenant));

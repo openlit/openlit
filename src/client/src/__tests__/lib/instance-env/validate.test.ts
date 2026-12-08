@@ -1,4 +1,4 @@
-import fixtures from "@/__tests__/fixtures/entra-certificate.json";
+import fixtures from "@/__tests__/fixtures/entra-certificate";
 import { parseInstanceEnvUpdates } from "@/lib/instance-env/validate";
 import { normalizeOktaIssuer } from "@/lib/instance-env/values";
 

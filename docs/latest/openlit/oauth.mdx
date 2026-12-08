@@ -192,7 +192,7 @@ Many organisations don't allow client secrets on app registrations. OpenLIT can 
       -subj "/CN=openlit-signin" \
       -keyout openlit-entra.key -out openlit-entra.crt
     ```
-    The key must be an unencrypted RSA private key in PEM format (`-----BEGIN PRIVATE KEY-----` or `-----BEGIN RSA PRIVATE KEY-----`).
+    The key must be an unencrypted RSA private key in PEM format (PKCS#8 or PKCS#1). A certificate file that holds the full chain is fine: OpenLIT uses the first certificate in the file, which must be the one you upload to Entra. Text outside the PEM blocks, such as openssl "Bag Attributes", is ignored.
   </Step>
 
   <Step title="Upload the certificate to Entra">
@@ -200,16 +200,28 @@ Many organisations don't allow client secrets on app registrations. OpenLIT can 
   </Step>
 
   <Step title="Give OpenLIT the certificate and key">
-    Set both values as PEM text, or mount the files and point OpenLIT at them:
+    Set both values as PEM text, or mount the files and point OpenLIT at them. For each of the two, OpenLIT uses the first one that's set: the value saved on **Instance admin → Auth** (Enterprise), then `AZURE_AD_CLIENT_CERTIFICATE` / `AZURE_AD_CLIENT_PRIVATE_KEY`, then the `*_PATH` file.
     ```bash
-    # Inline PEM (newlines may be written as \n)
-    AZURE_AD_CLIENT_CERTIFICATE="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
-    AZURE_AD_CLIENT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+    # Inline PEM (newlines may also be written as \n)
+    AZURE_AD_CLIENT_CERTIFICATE="$(cat openlit-entra.crt)"
+    AZURE_AD_CLIENT_PRIVATE_KEY="$(cat openlit-entra.key)"
 
-    # Or mounted files
+    # Or paths to mounted files, as seen inside the OpenLIT container
     AZURE_AD_CLIENT_CERTIFICATE_PATH=/run/secrets/openlit-entra.crt
     AZURE_AD_CLIENT_PRIVATE_KEY_PATH=/run/secrets/openlit-entra.key
     ```
+    With Docker Compose, mount the files read-only next to the bundled `docker-compose.yml`, for example in a `docker-compose.override.yml`. The left side of each volume is the file on the host, the right side is the path inside the container that the `*_PATH` variables point at:
+    ```yaml
+    services:
+      openlit:
+        environment:
+          AZURE_AD_CLIENT_CERTIFICATE_PATH: /run/secrets/openlit-entra.crt
+          AZURE_AD_CLIENT_PRIVATE_KEY_PATH: /run/secrets/openlit-entra.key
+        volumes:
+          - ./certs/openlit-entra.crt:/run/secrets/openlit-entra.crt:ro
+          - ./certs/openlit-entra.key:/run/secrets/openlit-entra.key:ro
+    ```
+    On Kubernetes, mount a Secret as a volume and set the same two variables to the mounted paths. OpenLIT notices when the files change, so a rotated certificate is picked up without a restart.
   </Step>
 
   <Step title="Remove the client secret">
@@ -218,7 +230,7 @@ Many organisations don't allow client secrets on app registrations. OpenLIT can 
 </Steps>
 
 <Note>
-If the certificate or key can't be read, isn't RSA, or the two don't match, Microsoft sign-in is turned off and OpenLIT logs an error. It doesn't fall back to the client secret. Entra also rejects expired certificates, so renew the certificate before it expires and upload the new one.
+If the certificate or the key is set but can't be read, isn't valid PEM, isn't RSA, or the two don't match, Microsoft sign-in is turned off and OpenLIT logs an error with the reason. It doesn't fall back to the client secret or to a lower-priority source. The client secret is only used while neither is set, or while one is set (and valid) and the other isn't set yet, so you can add them one at a time. Entra rejects expired certificates: OpenLIT logs a warning when the certificate expires within 30 days, and an error once it has expired.
 </Note>
 
 <Warning>
