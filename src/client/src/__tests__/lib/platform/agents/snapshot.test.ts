@@ -712,3 +712,95 @@ describe("deriveSnapshot / upsertVersion error paths", () => {
 		await expect(upsertVersion(baseSnapshot)).rejects.toEqual("insert failed");
 	});
 });
+
+describe("named agents inside one service", () => {
+	it("scopes the snapshot to the agent's traces and keys it by agent name", async () => {
+		mockedDataCollector
+			.mockResolvedValueOnce({
+				data: [
+					{
+						system_prompt: "You triage tickets",
+						tool_definitions_json: "",
+						tools_fallback: [],
+						primary_model: "gpt-4o",
+						models: ["gpt-4o"],
+						providers: ["openai"],
+						temperature: null,
+						top_p: null,
+						max_tokens: null,
+						request_count: 5,
+						first_seen: "2026-12-08 10:00:00",
+						last_seen: "2026-12-08 10:10:00",
+					},
+				],
+			})
+			// logs fallback for tool definitions
+			.mockResolvedValueOnce({ data: [{ tool_definitions_json: "" }] });
+
+		const result = await deriveSnapshot({
+			serviceName: "support-bot",
+			agentName: "triage",
+			environment: "production",
+		});
+
+		const traceQuery = (mockedDataCollector.mock.calls[0][0] as any).query as string;
+		expect(traceQuery).toContain("ServiceName = 'support-bot'");
+		// Span-level names win over the process-wide resource name.
+		expect(traceQuery).toContain("trimBoth(SpanAttributes['gen_ai.agent.name'])");
+		expect(traceQuery).toContain("trimBoth(ResourceAttributes['gen_ai.agent.name'])");
+		expect(traceQuery).toContain("HAVING has(");
+		expect(traceQuery).toContain("'triage')");
+		expect(traceQuery).toContain("TraceId IN");
+		// Named agents are scoped to their own deployment.
+		expect(traceQuery).toContain("ResourceAttributes['deployment.environment'] = 'production'");
+		expect(traceQuery).toContain("ResourceAttributes['k8s.cluster.name']");
+
+		const logsQuery = (mockedDataCollector.mock.calls[1][0] as any).query as string;
+		expect(logsQuery).toContain("FROM otel_logs");
+		expect(logsQuery).toContain("TraceId IN");
+		expect(logsQuery).toContain("ResourceAttributes['deployment.environment'] = 'production'");
+
+		const { computeAgentKey } = await import("@/lib/platform/agents/agent-key");
+		expect(result?.agent_name).toBe("triage");
+		expect(result?.agent_key).toBe(
+			computeAgentKey("default", "production", "support-bot", "triage")
+		);
+	});
+
+	it("keeps the plain ServiceName scope for service-level agents", async () => {
+		mockedDataCollector.mockResolvedValueOnce({ data: [{ request_count: 0 }] });
+		await deriveSnapshot({ serviceName: "support-bot" });
+		const traceQuery = (mockedDataCollector.mock.calls[0][0] as any).query as string;
+		expect(traceQuery).toContain("ServiceName = 'support-bot'");
+		expect(traceQuery).not.toContain("gen_ai.agent.name");
+	});
+
+	it("scopes the version timeline to the named agent", async () => {
+		mockedDataCollector
+			.mockResolvedValueOnce({
+				data: [
+					{
+						service_name: "support-bot",
+						agent_name: "writer",
+						environment: "default",
+						cluster_id: "default",
+					},
+				],
+			})
+			.mockResolvedValueOnce({ data: [] })
+			.mockResolvedValueOnce({ data: [] });
+
+		await getVersionTimeline("agentkey", { windowHours: 24 });
+
+		const timelineQuery = (mockedDataCollector.mock.calls[2][0] as any).query as string;
+		expect(timelineQuery).toContain("has(");
+		expect(timelineQuery).toContain("'writer')");
+	});
+
+	it("escapes agent names in the scope predicate", async () => {
+		mockedDataCollector.mockResolvedValueOnce({ data: [{ request_count: 0 }] });
+		await deriveSnapshot({ serviceName: "svc", agentName: "o'brien" });
+		const traceQuery = (mockedDataCollector.mock.calls[0][0] as any).query as string;
+		expect(traceQuery).not.toContain("= 'o'brien'");
+	});
+});

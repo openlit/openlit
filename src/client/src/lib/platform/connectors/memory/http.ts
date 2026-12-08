@@ -39,6 +39,11 @@ export async function memoryRequest<T>(
 		body?: unknown;
 		authHeaders: (secret: ResolvedSecret) => Record<string, string>;
 		timeoutMs?: number;
+		/**
+		 * Retry transient failures. Defaults to true; pass false for writes that
+		 * are not idempotent, where a retry after a timeout can apply them twice.
+		 */
+		retry?: boolean;
 	}
 ): Promise<T> {
 	const secret = await resolveSourceSecret(
@@ -63,6 +68,6 @@ export async function memoryRequest<T>(
 		allowPrivateNetwork: network.allowPrivateNetwork,
 		redactValues: redactableSecretValues(secret),
 		concurrencyKey: descriptor.id,
-		retry: true,
+		retry: opts.retry ?? true,
 	});
 }

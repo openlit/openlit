@@ -2,6 +2,7 @@
 before instrumentation (openlit#1704)."""
 
 import json
+import types
 
 import httpx
 import anthropic
@@ -85,6 +86,22 @@ ANTHROPIC_KWARGS = {
 }
 
 
+def _raw(method):
+    """The SDK method without any instrumentation applied earlier in the session.
+
+    Other tests call ``openlit.init()``, which wraps the provider SDKs
+    process-wide; these tests must wrap the SDK's own stream, not an
+    already-instrumented one.
+    """
+    # type(), not isinstance(): wrapt proxies report the wrapped object's __class__.
+    while (
+        type(method) is not types.MethodType  # pylint: disable=unidiomatic-typecheck
+        and hasattr(method, "__wrapped__")
+    ):
+        method = method.__wrapped__
+    return method
+
+
 def _tracer_and_exporter():
     OpenlitConfig.reset_to_defaults()
     exporter = InMemorySpanExporter()
@@ -143,7 +160,7 @@ def test_openai_chat_stream_is_instance_of_sdk_stream():
     wrapper = chat_completions(**_wrapper_kwargs(tracer))
 
     traced = wrapper(
-        client.chat.completions.create, client.chat.completions, (), dict(OPENAI_CHAT_KWARGS)
+        _raw(client.chat.completions.create), client.chat.completions, (), dict(OPENAI_CHAT_KWARGS)
     )
 
     assert isinstance(traced, openai.Stream)
@@ -158,6 +175,25 @@ def test_openai_chat_stream_is_instance_of_sdk_stream():
     assert output[0]["parts"] == [{"type": "text", "content": "Hello"}]
 
 
+def test_nested_instrumentation_still_reports_sdk_stream():
+    """A stream wrapped by two OpenLIT layers (e.g. openlit.init() plus a manual
+    wrapper) must still report the SDK class, not the inner wrapper's class."""
+
+    tracer, _ = _tracer_and_exporter()
+    client = _sync_client(openai.OpenAI, OPENAI_CHAT_SSE)
+    inner = chat_completions(**_wrapper_kwargs(tracer))
+    outer = chat_completions(**_wrapper_kwargs(tracer))
+    create = _raw(client.chat.completions.create)
+
+    def instrumented_create(*args, **kwargs):
+        return inner(create, client.chat.completions, args, kwargs)
+
+    traced = outer(instrumented_create, client.chat.completions, (), dict(OPENAI_CHAT_KWARGS))
+
+    assert isinstance(traced, openai.Stream)
+    assert [chunk.choices[0].delta.content for chunk in traced] == ["Hello", None]
+
+
 @pytest.mark.asyncio
 async def test_openai_async_chat_stream_is_instance_of_sdk_stream():
     """Async twin: the wrapped stream must still be an openai.AsyncStream."""
@@ -167,7 +203,7 @@ async def test_openai_async_chat_stream_is_instance_of_sdk_stream():
     wrapper = async_chat_completions(**_wrapper_kwargs(tracer))
 
     traced = await wrapper(
-        client.chat.completions.create, client.chat.completions, (), dict(OPENAI_CHAT_KWARGS)
+        _raw(client.chat.completions.create), client.chat.completions, (), dict(OPENAI_CHAT_KWARGS)
     )
 
     assert isinstance(traced, openai.AsyncStream)
@@ -184,7 +220,7 @@ def test_openai_responses_stream_is_instance_of_sdk_stream():
     client = _sync_client(openai.OpenAI, OPENAI_RESPONSES_SSE)
     wrapper = responses(**_wrapper_kwargs(tracer))
 
-    traced = wrapper(client.responses.create, client.responses, (), dict(OPENAI_RESPONSES_KWARGS))
+    traced = wrapper(_raw(client.responses.create), client.responses, (), dict(OPENAI_RESPONSES_KWARGS))
 
     assert isinstance(traced, openai.Stream)
     assert "_span" not in vars(traced.__wrapped__)
@@ -199,7 +235,7 @@ async def test_openai_async_responses_stream_is_instance_of_sdk_stream():
     wrapper = async_responses(**_wrapper_kwargs(tracer))
 
     traced = await wrapper(
-        client.responses.create, client.responses, (), dict(OPENAI_RESPONSES_KWARGS)
+        _raw(client.responses.create), client.responses, (), dict(OPENAI_RESPONSES_KWARGS)
     )
 
     assert isinstance(traced, openai.AsyncStream)
@@ -214,7 +250,7 @@ def test_anthropic_message_stream_is_instance_of_sdk_class():
     wrapper = messages_stream(**_wrapper_kwargs(tracer))
     kwargs = {key: value for key, value in ANTHROPIC_KWARGS.items() if key != "stream"}
 
-    manager = wrapper(client.messages.stream, client.messages, (), kwargs)
+    manager = wrapper(_raw(client.messages.stream), client.messages, (), kwargs)
 
     assert isinstance(manager, MessageStreamManager)
     with manager as stream:
@@ -234,7 +270,7 @@ async def test_anthropic_async_message_stream_is_instance_of_sdk_class():
     wrapper = async_messages_stream(**_wrapper_kwargs(tracer))
     kwargs = {key: value for key, value in ANTHROPIC_KWARGS.items() if key != "stream"}
 
-    manager = wrapper(client.messages.stream, client.messages, (), kwargs)
+    manager = wrapper(_raw(client.messages.stream), client.messages, (), kwargs)
 
     assert isinstance(manager, AsyncMessageStreamManager)
     async with manager as stream:
@@ -259,7 +295,7 @@ def test_anthropic_create_stream_reports_wrapped_class():
     client = _sync_client(anthropic.Anthropic, ANTHROPIC_SSE)
     wrapper = messages(**_wrapper_kwargs(tracer))
 
-    traced = wrapper(client.messages.create, client.messages, (), dict(ANTHROPIC_KWARGS))
+    traced = wrapper(_raw(client.messages.create), client.messages, (), dict(ANTHROPIC_KWARGS))
 
     assert traced.__class__ is anthropic.Stream
     assert "_span" not in vars(traced.__wrapped__)
@@ -274,7 +310,7 @@ async def test_anthropic_async_create_stream_reports_wrapped_class():
     wrapper = async_messages(**_wrapper_kwargs(tracer))
 
     traced = await wrapper(
-        client.messages.create, client.messages, (), dict(ANTHROPIC_KWARGS)
+        _raw(client.messages.create), client.messages, (), dict(ANTHROPIC_KWARGS)
     )
 
     assert traced.__class__ is anthropic.AsyncStream

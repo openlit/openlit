@@ -1,5 +1,5 @@
 # Stage 1: Build the eBPF programs and Go binary
-FROM golang:1.25-bookworm AS builder
+FROM golang:1.26-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     clang \

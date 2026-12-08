@@ -212,10 +212,23 @@ Below are the parameters for use with the SDK for OpenLIT Prompt Hub for prompt 
 | `api_key`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
 | `name`            | Sets the name to fetch a unique prompt. Use this or `prompt_id`.                                                                    |
 | `prompt_id`       | Sets the ID to fetch a unique prompt. Use this or `name`. Optional                                                                 |
-| `version`         | Set to `True` to get the prompt with variable substitution.. Optional                                                              |
+| `version`         | Selects the prompt version to retrieve. Optional                                                                                  |
 | `should_compile`       | Boolean value that compiles the prompt using the provided variables. Optional                                                      |
 | `variables`       | Sets the variables for prompt compilation. Optional                                                                                |
 | `meta_properties` | Sets the meta-properties for storing in the prompt's access history metadata. Optional                                             |
+
+Use `should_compile=True` to substitute variables; `version` selects the version to fetch. With `OPENLIT_URL` and `OPENLIT_API_KEY` configured, retrieve version `1.0.0` of an existing `greeting` prompt and fill its `name` variable:
+
+```python
+import openlit
+
+prompt = openlit.get_prompt(
+    name="greeting",
+    version="1.0.0",
+    should_compile=True,
+    variables={"name": "Ada"},
+)
+```
 
 ### OpenLIT Vault - `openlit.get_secrets()`
 

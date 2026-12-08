@@ -1,3 +1,4 @@
+# pylint: disable=missing-class-docstring, missing-function-docstring
 """Tests for openlit.__helpers.general_tokens."""
 
 from openlit.__helpers import general_tokens

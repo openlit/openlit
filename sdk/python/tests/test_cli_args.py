@@ -1,3 +1,4 @@
+# pylint: disable=missing-class-docstring, missing-function-docstring
 """Tests for openlit-instrument CLI boolean flag parsing and env propagation."""
 
 import os

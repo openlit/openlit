@@ -620,6 +620,14 @@ def process_chunk(scope, chunk):
         delta = chunked.get("delta") or {}
         scope._output_tokens = usage.get("output_tokens", 0) or 0
         scope._finish_reason = delta.get("stop_reason") or scope._finish_reason
+        # Anthropic sends updated cumulative input_tokens on message_delta when
+        # server tools are invoked. Like message_start's value, it excludes cache
+        # tokens; those are added back when the span is finalized. Only a positive
+        # value replaces the message_start count, so a proxy that sends an
+        # explicit 0 does not wipe it.
+        input_tokens = usage.get("input_tokens")
+        if input_tokens and input_tokens > 0:
+            scope._input_tokens = input_tokens
         # message_delta carries final usage; update cache token counts when
         # present. The comment always said "when present" and the code did not:
         # a message_delta carrying only output_tokens reset both counters to
@@ -678,6 +686,15 @@ def common_chat_logic(
         cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0),
     )
 
+    # OTel GenAI semconv: gen_ai.usage.input_tokens includes the cache read
+    # and creation counts. The cost call keeps its own raw/cache split, and
+    # the cache attributes are reported separately below.
+    semconv_input_tokens = (
+        input_tokens
+        + getattr(scope, "_cache_read_input_tokens", 0)
+        + getattr(scope, "_cache_creation_input_tokens", 0)
+    )
+
     # Common Span Attributes
     common_span_attributes(
         scope,
@@ -696,24 +713,18 @@ def common_chat_logic(
     )
 
     # Span Attributes for Request parameters
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        scope._kwargs.get("max_tokens", -1),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-        scope._kwargs.get("stop_sequences", []),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
-        scope._kwargs.get("temperature", 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_K, scope._kwargs.get("top_k", 1.0)
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P, scope._kwargs.get("top_p", 1.0)
-    )
+    # Only record parameters the caller actually set; the provider applies its
+    # own defaults, so inventing one here would misreport the request.
+    for attr, key in (
+        (SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, "max_tokens"),
+        (SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES, "stop_sequences"),
+        (SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, "temperature"),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_K, "top_k"),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_P, "top_p"),
+    ):
+        value = _given(scope._kwargs, key)
+        if value is not None:
+            scope._span.set_attribute(attr, value)
 
     # Span Attributes for Response parameters
     if scope._response_id:
@@ -774,14 +785,14 @@ def common_chat_logic(
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, semconv_input_tokens
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
-        input_tokens + output_tokens,
+        semconv_input_tokens + output_tokens,
     )
     scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
 
@@ -808,9 +819,9 @@ def common_chat_logic(
         tool_definitions=tool_defs,
         primary_model=scope._response_model or request_model,
         runtime_config={
-            "temperature": scope._kwargs.get("temperature"),
-            "top_p": scope._kwargs.get("top_p"),
-            "max_tokens": scope._kwargs.get("max_tokens"),
+            "temperature": _given(scope._kwargs, "temperature"),
+            "top_p": _given(scope._kwargs, "top_p"),
+            "max_tokens": _given(scope._kwargs, "max_tokens"),
             "provider": SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
         },
         providers=[SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC],
@@ -846,12 +857,15 @@ def common_chat_logic(
                 "response_id": scope._response_id,
                 "finish_reasons": [scope._finish_reason],
                 "output_type": output_type,
-                "temperature": scope._kwargs.get("temperature"),
-                "max_tokens": scope._kwargs.get("max_tokens"),
-                "top_p": scope._kwargs.get("top_p"),
-                "top_k": scope._kwargs.get("top_k"),
-                "stop_sequences": scope._kwargs.get("stop_sequences"),
-                "input_tokens": input_tokens,
+                "temperature": _given(scope._kwargs, "temperature"),
+                "max_tokens": _given(scope._kwargs, "max_tokens"),
+                "top_p": _given(scope._kwargs, "top_p"),
+                "top_k": _given(scope._kwargs, "top_k"),
+                "stop_sequences": _given(scope._kwargs, "stop_sequences"),
+                # Event `gen_ai.usage.input_tokens` reports the cache-inclusive
+                # semconv total to match the span; the raw count stays
+                # recoverable from the two cache keys below.
+                "input_tokens": semconv_input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
                     scope, "_cache_read_input_tokens", 0
@@ -901,7 +915,7 @@ def common_chat_logic(
             application_name,
             scope._start_time,
             scope._end_time,
-            input_tokens,
+            semconv_input_tokens,
             output_tokens,
             cost,
             scope._tbt,
