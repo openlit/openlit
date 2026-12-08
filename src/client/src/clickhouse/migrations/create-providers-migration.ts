@@ -17,14 +17,14 @@ import { consoleLog } from "@/utils/log";
 const MIGRATION_ID = "create-providers-and-provider-models-tables";
 
 /**
- * Names of the legacy openground tables that exist in this database. Fresh
- * installs never had them, so copying blindly makes ClickHouse log an
- * UNKNOWN_TABLE error on every first startup. Returns null when the lookup
- * itself fails, so callers keep the old try-and-ignore copy rather than
- * silently dropping an upgraded install's data.
+ * Names of the legacy openground tables that exist in this database. Installs
+ * that never had them would otherwise make ClickHouse log an UNKNOWN_TABLE
+ * error on startup. Returns null when the lookup fails (or rejects), so the
+ * caller falls back to attempting both copies rather than silently dropping
+ * an upgraded install's data.
  */
 async function existingLegacyTables(databaseConfigId: string): Promise<Set<string> | null> {
-	const { data, err } = await intelligenceDataCollector(
+	const [lookupErr, lookup] = await asaw(intelligenceDataCollector(
 		{
 			query: `
 				SELECT name
@@ -35,13 +35,22 @@ async function existingLegacyTables(databaseConfigId: string): Promise<Set<strin
 		},
 		"query",
 		databaseConfigId
-	);
-	if (err || !Array.isArray(data)) return null;
+	));
+	const data = lookup?.data;
+	if (lookupErr || lookup?.err || !Array.isArray(data)) return null;
 	return new Set(
 		data
 			.map((row) => String((row as { name?: unknown })?.name ?? ""))
 			.filter(Boolean)
 	);
+}
+
+function isUnknownTableError(err: unknown): boolean {
+	const e = err as { type?: unknown; code?: unknown; message?: unknown } | null;
+	if (e && typeof e === "object") {
+		if (e.type === "UNKNOWN_TABLE" || String(e.code) === "60") return true;
+	}
+	return /UNKNOWN_TABLE/.test(String(e?.message ?? err ?? ""));
 }
 
 /**
@@ -135,8 +144,13 @@ export default async function CreateProvidersMigration(databaseConfigId?: string
 		return { err: getMessage().OPERATION_FAILED };
 	}
 
-	// 3 + 4. Copy rows from the legacy openground tables, but only when they
-	// exist. Pre-providers installs have them; fresh installs never did.
+	// 3 + 4. Copy rows from the legacy openground tables that exist. Upgraded
+	// installs have both; on a fresh install the openground migration still
+	// creates the (empty) config table, but never the custom-models table.
+	// The legacy tables are dropped right after this migration is recorded, so
+	// a failed copy must fail the migration and be retried on the next start.
+	// Rows already copied by an earlier attempt are skipped, which keeps the
+	// retry (or a concurrent run) from duplicating them.
 	const legacyTables = await existingLegacyTables(dbConfig.id);
 	const legacyCopies = [
 		{
@@ -146,6 +160,7 @@ export default async function CreateProvidersMigration(databaseConfigId?: string
 					(id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at)
 				SELECT id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at
 				FROM ${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}
+				WHERE id NOT IN (SELECT id FROM ${OPENLIT_PROVIDERS_TABLE_NAME})
 			`,
 		},
 		{
@@ -163,6 +178,7 @@ export default async function CreateProvidersMigration(databaseConfigId?: string
 					false as is_default,
 					created_by_user_id, created_at, updated_at
 				FROM ${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}
+				WHERE id NOT IN (SELECT id FROM ${OPENLIT_PROVIDER_MODELS_TABLE_NAME})
 			`,
 		},
 	];
@@ -171,9 +187,15 @@ export default async function CreateProvidersMigration(databaseConfigId?: string
 		const [copyErr, copyResult] = await asaw(
 			dataCollector({ query }, "exec", dbConfig.id)
 		);
-		if (copyErr || copyResult?.err) {
-			consoleLog(`Legacy ${table} could not be copied — skipping`);
+		const err = copyErr || copyResult?.err;
+		if (!err) continue;
+		// Without a table list, a missing legacy table is expected; skip it.
+		if (!legacyTables && isUnknownTableError(err)) {
+			consoleLog(`Legacy ${table} does not exist — skipping copy`);
+			continue;
 		}
+		console.error(`Providers migration could not copy ${table}:`, err);
+		return { err: getMessage().OPERATION_FAILED };
 	}
 
 	// 5. Seed default models from the static registry.
