@@ -542,4 +542,60 @@ describe('Vertex AI Cross-Language Trace Comparison', () => {
       );
     });
   });
+
+  describe('Parallel function calls', () => {
+    const parts = [
+      { functionCall: { name: 'get_weather', args: { location: 'NYC' } } },
+      { functionCall: { name: 'get_time', args: { zone: 'EST' } } },
+    ];
+
+    it.each([true, false])('should record every function call (stream: %s)', async (isStream) => {
+      const args = [{ contents: 'Weather and time?' }];
+      const response = {
+        candidates: [{ content: { parts, role: 'model' }, finishReason: 'STOP' }],
+      };
+
+      if (isStream) {
+        // one call per chunk, as the API streams them
+        async function* chunks() {
+          for (const part of parts) {
+            yield { candidates: [{ content: { parts: [part], role: 'model' } }] };
+          }
+        }
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        for await (const _chunk of VertexAIWrapper._streamGenerator({
+          args,
+          genAIEndpoint: 'vertexai.generative_models.generate_content',
+          stream: chunks(),
+          span: mockSpan,
+          requestModel: 'gemini-2.0-flash',
+          serverAddress: 'us-central1-aiplatform.googleapis.com',
+        })) {
+          // consume
+        }
+      } else {
+        await VertexAIWrapper._processResponse({
+          args,
+          genAIEndpoint: 'vertexai.generative_models.generate_content',
+          response: { response },
+          span: mockSpan,
+          requestModel: 'gemini-2.0-flash',
+          serverAddress: 'us-central1-aiplatform.googleapis.com',
+        });
+      }
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_NAME,
+        'get_weather, get_time'
+      );
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"location":"NYC"}, {"zone":"EST"}'
+      );
+      expect(OpenLitHelper.buildOutputMessages).toHaveBeenCalledWith('', expect.any(String), [
+        { name: 'get_weather', arguments: { location: 'NYC' } },
+        { name: 'get_time', arguments: { zone: 'EST' } },
+      ]);
+    });
+  });
 });
