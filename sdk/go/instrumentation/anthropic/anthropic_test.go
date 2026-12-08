@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	openlit "github.com/openlit/openlit/sdk/go"
 	"github.com/openlit/openlit/sdk/go/semconv"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -522,6 +524,108 @@ func setupSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
 	return sr
 }
 
+func assertStreamFailureSpan(t *testing.T, sr *tracetest.SpanRecorder, wantErrType string) {
+	t.Helper()
+	ended := sr.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("want 1 ended span, got %d", len(ended))
+	}
+	span := ended[0]
+	if span.Status().Code != codes.Error {
+		t.Errorf("want span status Error, got %v", span.Status().Code)
+	}
+	hasException := false
+	for _, ev := range span.Events() {
+		if ev.Name == "exception" {
+			hasException = true
+		}
+	}
+	if !hasException {
+		t.Errorf("want an exception event on the span, got %d events", len(span.Events()))
+	}
+	if got := attrString(span, semconv.ErrorType); got != wantErrType {
+		t.Errorf("error.type: want %q, got %q", wantErrType, got)
+	}
+}
+
+func TestCreateMessage_Streaming_Error_SpanStatus(t *testing.T) {
+	t.Run("non-200 response", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Invalid API key"}}`)
+		}))
+		defer srv.Close()
+
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("bad-key", WithBaseURL(srv.URL))
+
+		_, err := client.CreateMessageStream(context.Background(), MessageRequest{
+			Model:     "claude-3-haiku-20240307",
+			MaxTokens: 40,
+			Messages:  []Message{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "401")
+	})
+
+	t.Run("transport error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		url := srv.URL
+		srv.Close()
+
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("key", WithBaseURL(url))
+
+		_, err := client.CreateMessageStream(context.Background(), MessageRequest{
+			Model:     "claude-3-haiku-20240307",
+			MaxTokens: 40,
+			Messages:  []Message{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
+	})
+
+	t.Run("marshal error", func(t *testing.T) {
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("key", WithBaseURL("http://127.0.0.1:1"))
+
+		_, err := client.CreateMessageStream(context.Background(), MessageRequest{
+			Model:       "claude-3-haiku-20240307",
+			MaxTokens:   40,
+			Temperature: math.NaN(),
+			Messages:    []Message{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
+	})
+
+	t.Run("invalid base URL", func(t *testing.T) {
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("key", WithBaseURL("http://bad\x7f"))
+
+		_, err := client.CreateMessageStream(context.Background(), MessageRequest{
+			Model:       "claude-3-haiku-20240307",
+			MaxTokens:   40,
+			Temperature: 0,
+			Messages:    []Message{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
+	})
+}
+
 func attrInt(span sdktrace.ReadOnlySpan, key string) int64 {
 	for _, a := range span.Attributes() {
 		if string(a.Key) == key {
@@ -621,6 +725,57 @@ func TestCreateMessage_Streaming_CacheTokenAttributes(t *testing.T) {
 	if got := attrInt(span, semconv.GenAIUsagePromptTokensDetailsCacheRead); got != 5678 {
 		t.Errorf("cache_read: want 5678, got %d", got)
 	}
+	if got := attrInt(span, "gen_ai.usage.cache_creation.input_tokens"); got != 1234 {
+		t.Errorf("cache_creation.input_tokens: want 1234, got %d", got)
+	}
+	if got := attrInt(span, "gen_ai.usage.cache_read.input_tokens"); got != 5678 {
+		t.Errorf("cache_read.input_tokens: want 5678, got %d", got)
+	}
+}
+
+func TestCreateMessage_CacheTokenAttributes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := MessageResponse{
+			ID:         "msg-cache",
+			Type:       "message",
+			Role:       "assistant",
+			Content:    []ContentBlock{{Type: "text", Text: "ok"}},
+			Model:      "claude-3-5-sonnet-20241022",
+			StopReason: "end_turn",
+			Usage:      &Usage{InputTokens: 10, OutputTokens: 2, CacheCreationInputTokens: 1234, CacheReadInputTokens: 5678},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp) //nolint:errcheck
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+	client := NewClient("sk-ant-test", WithBaseURL(srv.URL))
+
+	if _, err := client.CreateMessage(context.Background(), MessageRequest{
+		Model:     "claude-3-5-sonnet-20241022",
+		MaxTokens: 10,
+		Messages:  []Message{{Role: "user", Content: "Hi"}},
+	}); err != nil {
+		t.Fatalf("CreateMessage: %v", err)
+	}
+
+	span := waitForEndedSpan(t, sr)
+	checks := map[string]int64{
+		"gen_ai.usage.cache_creation.input_tokens":      1234,
+		"gen_ai.usage.cache_read.input_tokens":          5678,
+		semconv.GenAIUsagePromptTokensDetailsCacheWrite: 1234,
+		semconv.GenAIUsagePromptTokensDetailsCacheRead:  5678,
+	}
+	for key, want := range checks {
+		if !hasAttr(span, key) {
+			t.Errorf("%s: attribute missing", key)
+			continue
+		}
+		if got := attrInt(span, key); got != want {
+			t.Errorf("%s: want %d, got %d", key, want, got)
+		}
+	}
 }
 
 func TestCreateMessage_Streaming_CacheOnlySpan(t *testing.T) {
@@ -655,5 +810,68 @@ func TestCreateMessage_Streaming_CacheOnlySpan(t *testing.T) {
 	}
 	if got := attrInt(span, semconv.GenAIUsageTotalTokens); got != 0 {
 		t.Errorf("total_tokens: want 0, got %d", got)
+	}
+}
+
+func attrString(span sdktrace.ReadOnlySpan, key string) string {
+	for _, a := range span.Attributes() {
+		if string(a.Key) == key {
+			return a.Value.AsString()
+		}
+	}
+	return ""
+}
+
+func TestSpanErrorType_NonStreamingFailure(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"rate limit", http.StatusTooManyRequests, "429"},
+		{"server error", http.StatusInternalServerError, "500"},
+		{"transport error", 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, `{"error":{"message":"failed"}}`)
+			}))
+			if tc.status == 0 {
+				srv.Close()
+			} else {
+				defer srv.Close()
+			}
+
+			sr := setupSpanRecorder(t)
+			client := NewClient("sk-ant-test", WithBaseURL(srv.URL))
+			_, err := client.CreateMessage(context.Background(), MessageRequest{Model: "claude-3-5-sonnet-20241022", MaxTokens: 100, Messages: []Message{{Role: "user", Content: "Hello"}}})
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+
+			span := waitForEndedSpan(t, sr)
+			if span.Status().Code != codes.Error {
+				t.Errorf("status: want Error, got %v", span.Status().Code)
+			}
+			exceptions := 0
+			for _, ev := range span.Events() {
+				if ev.Name == "exception" {
+					exceptions++
+				}
+			}
+			if exceptions != 1 {
+				t.Errorf("exception events: want 1, got %d", exceptions)
+			}
+			got := attrString(span, semconv.ErrorType)
+			if tc.want == "" {
+				if want := fmt.Sprintf("%T", err); got != want {
+					t.Errorf("error.type: want %q, got %q", want, got)
+				}
+			} else if got != tc.want {
+				t.Errorf("error.type: want %q, got %q", tc.want, got)
+			}
+		})
 	}
 }

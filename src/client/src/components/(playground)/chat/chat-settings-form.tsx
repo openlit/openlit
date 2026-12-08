@@ -19,6 +19,11 @@ import {
 import getMessage from "@/constants/messages";
 import SecretForm from "@/components/(playground)/vault/form";
 import FeaturePageHeader from "@/components/(playground)/feature-page-header";
+import {
+	isChatProvider,
+	OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "@/constants/chat-providers";
+import { isChatModel } from "@/lib/platform/providers/model-type";
 
 interface ModelMetadata {
 	id: string;
@@ -26,11 +31,13 @@ interface ModelMetadata {
 	contextWindow?: number;
 	inputPricePerMToken?: number;
 	outputPricePerMToken?: number;
+	modelType?: string;
 }
 
 interface ProviderMetadata {
 	providerId: string;
 	displayName: string;
+	baseUrl?: string;
 	supportedModels: ModelMetadata[];
 }
 
@@ -64,9 +71,9 @@ export default function ChatSettingsForm() {
 					setHasExistingConfig(true);
 				}
 				if (Array.isArray(providersRes)) {
-					setProviders(providersRes);
+					setProviders(providersRes.filter((p: ProviderMetadata) => isChatProvider(p.providerId)));
 				} else if (providersRes?.data && Array.isArray(providersRes.data)) {
-					setProviders(providersRes.data);
+					setProviders(providersRes.data.filter((p: ProviderMetadata) => isChatProvider(p.providerId)));
 				}
 				if (Array.isArray(vaultRes)) {
 					setVaultSecrets(vaultRes);
@@ -83,21 +90,23 @@ export default function ChatSettingsForm() {
 	const availableModels = useMemo(() => {
 		if (!provider) return [];
 		const p = providers.find((pr) => pr.providerId === provider);
-		return p?.supportedModels || [];
+		return (p?.supportedModels || []).filter(isChatModel);
 	}, [provider, providers]);
 
 	const handleProviderChange = (newProvider: string) => {
 		setProvider(newProvider);
 		const p = providers.find((pr) => pr.providerId === newProvider);
-		const models = p?.supportedModels || [];
+		const models = (p?.supportedModels || []).filter(isChatModel);
 		const currentModelExists = models.some((md) => md.id === model);
 		if (!currentModelExists) {
 			setModel("");
 		}
 	};
 
+	const keyRequired = provider !== OPENAI_COMPATIBLE_PROVIDER_ID;
+
 	const handleSave = async () => {
-		if (!provider || !model || !vaultId) {
+		if (!provider || !model || (keyRequired && !vaultId)) {
 			toast.error(m.CHAT_SETTINGS_FILL_ALL);
 			return;
 		}
@@ -259,6 +268,14 @@ export default function ChatSettingsForm() {
 								))}
 							</SelectContent>
 						</Select>
+						{!keyRequired && (
+							<p className="text-xs text-stone-500 dark:text-stone-400">
+								{m.PROVIDER_API_KEY_OPTIONAL_HINT}{" "}
+								{m.OPENAI_COMPATIBLE_ENDPOINT_HINT(
+									providers.find((p) => p.providerId === provider)?.baseUrl
+								)}
+							</p>
+						)}
 						<div className="flex flex-wrap items-center gap-1 text-xs text-stone-500 dark:text-stone-400">
 							{m.CHAT_SETTINGS_API_KEY_HINT_PREFIX}{" "}
 							<a

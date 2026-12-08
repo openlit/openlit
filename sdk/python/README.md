@@ -59,11 +59,17 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ Prem AI](https://docs.openlit.io/latest/sdk/integrations/premai)                     |                                                                          |                                                |               |
 | [✅ Assembly AI](https://docs.openlit.io/latest/sdk/integrations/assemblyai)             |                                                                          |                                                |               |
 | [✅ Together](https://docs.openlit.io/latest/sdk/integrations/together)                  |                                                                          |                                                |               |
+| [✅ TypeSafe Jev](https://docs.openlit.io/latest/sdk/integrations/typesafe)            |                                                                          |                                                |               |
 | [✅ DeepSeek](https://docs.openlit.io/latest/sdk/integrations/deepseek)                                                                     |                                                                          |                                                |               |
 | [✅ DigitalOcean (pydo)](https://docs.openlit.io/latest/sdk/integrations/digitalocean)                                                  |                                                                          |                                                |               |
 | [✅ DigitalOcean Gradient](https://docs.openlit.io/latest/sdk/integrations/digitalocean-gradient)                                       |                                                                          |                                                |               |
 
+For Qdrant, positional and keyword calls to operations such as `upsert` and
+`query_points` record the same collection name and request attributes for both
+synchronous and asynchronous clients.
+
 ## Supported Destinations
+
 - [✅ OpenTelemetry Collector](https://docs.openlit.io/latest/sdk/destinations/otelcol)
 - [✅ Prometheus + Tempo](https://docs.openlit.io/latest/sdk/destinations/prometheus-tempo)
 - [✅ Prometheus + Jaeger](https://docs.openlit.io/latest/sdk/destinations/prometheus-jaeger)
@@ -184,17 +190,17 @@ Below is a detailed overview of the configuration options available, allowing yo
 |-------------------------|-----------------------------------------------------------------------------------------------|----------------|----------|
 | `environment`           | The deployment environment of the application.                                                | `"default"`    |    Yes   |
 | `application_name`      | Identifies the name of your application.                                                      | `"default"`    |    Yes   |
-| `tracer`                | An instance of OpenTelemetry Tracer for tracing operations.                                   | `None`         |    No    |
-| `meter`                 | An OpenTelemetry Metrics instance for capturing metrics.                                      | `None`         |    No    |
 | `otlp_endpoint`         | Specifies the OTLP endpoint for transmitting telemetry data.                                  | `None`         |    No    |
 | `otlp_headers`          | Defines headers for the OTLP exporter, useful for backends requiring authentication.          | `None`         |    No    |
 | `disable_batch`         | A flag to disable batch span processing, favoring immediate dispatch.                         | `False`        |    No    |
 | `capture_message_content`         | Enables tracing of content for deeper insights.                                               | `True`         |    No    |
 | `disabled_instrumentors`| List of instrumentors to disable. | `None` |    No    |
 | `disable_metrics`       | If set, disables the collection of metrics.                                                   | `False`        |    No    |
-| `pricing_json`          | URL or file path of the pricing JSON file.                                             | `https://github.com/openlit/openlit/blob/main/assets/pricing.json`        |    No    |
+| `pricing_json`          | URL or file path of the pricing JSON file. Chat models it does not list cost 0, unless you install the optional offline fallback with `pip install "openlit[pricing]"`. | `https://github.com/openlit/openlit/blob/main/assets/pricing.json`        |    No    |
 | `collect_gpu_stats`          | Flag to enable or disable GPU metrics collection.                                         | `False`        |    No    |
 | `custom_metrics_attributes`  | Custom key-value attributes applied to every metric recording. Useful for grouping metrics by custom tags (e.g., client ID, team, project). | `None` |    No    |
+
+OpenLIT does not accept `tracer` / `meter` arguments. If your application already configures an OpenTelemetry SDK `TracerProvider` or `MeterProvider` globally, `openlit.init()` detects and reuses it.
 
 ### OpenLIT Prompt Hub - `openlit.get_prompt()`
 
@@ -206,10 +212,23 @@ Below are the parameters for use with the SDK for OpenLIT Prompt Hub for prompt 
 | `api_key`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
 | `name`            | Sets the name to fetch a unique prompt. Use this or `prompt_id`.                                                                    |
 | `prompt_id`       | Sets the ID to fetch a unique prompt. Use this or `name`. Optional                                                                 |
-| `version`         | Set to `True` to get the prompt with variable substitution.. Optional                                                              |
-| `shouldCompile`        | Boolean value that compiles the prompt using the provided variables. Optional                                                      |
+| `version`         | Selects the prompt version to retrieve. Optional                                                                                  |
+| `should_compile`       | Boolean value that compiles the prompt using the provided variables. Optional                                                      |
 | `variables`       | Sets the variables for prompt compilation. Optional                                                                                |
 | `meta_properties` | Sets the meta-properties for storing in the prompt's access history metadata. Optional                                             |
+
+Use `should_compile=True` to substitute variables; `version` selects the version to fetch. With `OPENLIT_URL` and `OPENLIT_API_KEY` configured, retrieve version `1.0.0` of an existing `greeting` prompt and fill its `name` variable:
+
+```python
+import openlit
+
+prompt = openlit.get_prompt(
+    name="greeting",
+    version="1.0.0",
+    should_compile=True,
+    variables={"name": "Ada"},
+)
+```
 
 ### OpenLIT Vault - `openlit.get_secrets()`
 
@@ -291,6 +310,11 @@ openlit.log_score("quality", 0.85, metadata={"reviewer": "human"})
 # Categorical label
 openlit.log_score("category", "accurate")
 ```
+
+## Manual tracing
+
+See [Manual tracing](https://docs.openlit.io/latest/sdk/features/tracing#manual-tracing)
+for synchronous and asynchronous examples and content-capture settings.
 
 ## 🛣️ Roadmap
 

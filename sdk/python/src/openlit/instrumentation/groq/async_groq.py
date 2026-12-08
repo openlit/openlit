@@ -74,6 +74,7 @@ def async_chat(
             self._server_address = server_address
             self._server_port = server_port
             self._streaming_response_processed = False
+            self._streaming_failed = False
 
         async def __aenter__(self):
             await self.__wrapped__.__aenter__()
@@ -108,19 +109,27 @@ def async_chat(
             except StopAsyncIteration:
                 self._finalize_streaming_span()
                 raise
+            except BaseException as e:
+                # A read error or Ctrl-C mid-stream never reaches
+                # StopAsyncIteration; end the span with the error instead of leaking it.
+                self._finalize_streaming_span(e)
+                raise
 
-        def _finalize_streaming_span(self):
+        def _finalize_streaming_span(self, error=None):
             """Complete and end the span exactly once.
 
-            Called on stream exhaustion and again from aclose()/manager exit;
+            Called on stream exhaustion and again from close()/manager exit;
             the flag keeps the double call a no-op so early exits that never
             see StopAsyncIteration still export the span instead of leaking it.
             """
             if self._streaming_response_processed:
                 return
             self._streaming_response_processed = True
+            self._streaming_failed = error is not None
             try:
                 with self._span:
+                    if error is not None:
+                        handle_exception(self._span, error)
                     process_streaming_chat_response(
                         self,
                         pricing_info=pricing_info,
@@ -134,12 +143,20 @@ def async_chat(
                     )
 
             except Exception as e:
-                handle_exception(self._span, e)
+                if error is None:
+                    handle_exception(self._span, e)
 
-        async def aclose(self):
-            """Close the wrapped stream and finalize the span if not ended."""
+        async def close(self):
+            """Close the wrapped stream and finalize the span if not ended.
+
+            groq names this `close`, not `aclose`: `AsyncStream.close` is a
+            coroutine and `__aexit__` is `await self.close()`, on every released
+            version. An `aclose` override is unreachable — the real call falls
+            through `__getattr__` to the wrapped stream, the span is never
+            finalized, and an early close exports nothing.
+            """
             try:
-                await self.__wrapped__.aclose()
+                await self.__wrapped__.close()
             finally:
                 self._finalize_streaming_span()
 

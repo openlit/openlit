@@ -202,13 +202,54 @@ describe('opengroundStoreSlice', () => {
 
   describe('loadAvailableProviders', () => {
     it('updates availableProviders when fetch succeeds', async () => {
-      const providers = [{ name: 'openai' }, { name: 'anthropic' }];
+      const providers = [
+        { providerId: 'openai', name: 'openai' },
+        { providerId: 'anthropic', name: 'anthropic' },
+      ];
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,
         json: jest.fn().mockResolvedValue(providers),
       });
       await store.getState().openground.loadAvailableProviders();
       expect(store.getState().openground.availableProviders).toEqual(providers);
+    });
+
+    it('excludes evaluation-only providers such as typesafe', async () => {
+      const providers = [
+        { providerId: 'openai', name: 'OpenAI' },
+        { providerId: 'typesafe', name: 'TypeSafe' },
+      ];
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue(providers),
+      });
+      await store.getState().openground.loadAvailableProviders();
+      expect(store.getState().openground.availableProviders).toEqual([providers[0]]);
+    });
+
+    it('offers only chat models, so image and video models never become the default', async () => {
+      const providers = [
+        {
+          providerId: 'google',
+          name: 'Google AI',
+          supportedModels: [
+            { id: 'imagen-4.0-generate-001', modelType: 'images' },
+            { id: 'veo-3.1-generate-001', modelType: 'videos' },
+            { id: 'gemini-2.5-flash', modelType: 'chat' },
+            { id: 'legacy-untyped-model' },
+          ],
+        },
+      ];
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue(providers),
+      });
+      await store.getState().openground.loadAvailableProviders();
+      const [google] = store.getState().openground.availableProviders;
+      expect(google.supportedModels.map((m: { id: string }) => m.id)).toEqual([
+        'gemini-2.5-flash',
+        'legacy-untyped-model',
+      ]);
     });
 
     it('does not update availableProviders when fetch returns ok=false', async () => {

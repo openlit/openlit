@@ -4,6 +4,7 @@ jest.mock('@/lib/prisma', () => ({
     databaseConfig: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -58,6 +59,7 @@ jest.mock('@/constants/messages', () => ({
   __esModule: true,
   default: jest.fn(() => ({
     UNAUTHORIZED_USER: 'Unauthorized',
+    DB_CONFIG_INVALID_PORT: 'Port must be a number between 1 and 65535',
     DB_CONFIG_NOT_IN_CURRENT_PROJECT: "Database config doesn't exist in current project",
     CURRENT_DB_CONFIG_SET_SUCCESS: 'Current DB config set successfully!',
   })),
@@ -81,7 +83,7 @@ import {
   getDBConfigByIdInternal,
   getDBConfigByIdForUser,
   getDBConfigByIdForBackground,
-  getFirstDBConfig,
+  getAllDBConfigsInternal,
   upsertDBConfig,
   deleteDBConfig,
   setCurrentDBConfig,
@@ -298,20 +300,15 @@ describe('getDBConfigByIdForUser', () => {
   });
 });
 
-describe('getFirstDBConfig', () => {
-  it('returns the earliest-created database config', async () => {
-    (prisma.databaseConfig.findFirst as jest.Mock).mockResolvedValue(mockDbConfig);
-    const result = await getFirstDBConfig();
-    expect(result).toEqual(mockDbConfig);
-    expect(prisma.databaseConfig.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { createdAt: 'asc' } })
-    );
-  });
-
-  it('returns null when no configs exist', async () => {
-    (prisma.databaseConfig.findFirst as jest.Mock).mockResolvedValue(null);
-    const result = await getFirstDBConfig();
-    expect(result).toBeNull();
+describe('getAllDBConfigsInternal', () => {
+  it('returns every database config id across organisations, oldest first', async () => {
+    (prisma.databaseConfig.findMany as jest.Mock).mockResolvedValue([{ id: 'db-org1' }, { id: 'db-org2' }]);
+    const result = await getAllDBConfigsInternal();
+    expect(result).toEqual([{ id: 'db-org1' }, { id: 'db-org2' }]);
+    expect(prisma.databaseConfig.findMany).toHaveBeenCalledWith({
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
   });
 });
 
@@ -347,6 +344,15 @@ describe('upsertDBConfig', () => {
       upsertDBConfig({ name: 'a', username: 'b', host: 'c', database: 'd' })
     ).rejects.toThrow('No port provided');
   });
+
+  it.each(['99999', '0', 'abc', '1e3', ' 8123'])(
+    'rejects the unusable port %j',
+    async (port) => {
+      await expect(upsertDBConfig({ ...validConfig, port })).rejects.toThrow(
+        'Port must be a number between 1 and 65535'
+      );
+    }
+  );
 
   it('throws when database is missing', async () => {
     await expect(

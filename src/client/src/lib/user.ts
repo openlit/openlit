@@ -184,3 +184,14 @@ export const doesPasswordMatches = async (
 ): Promise<boolean> => {
 	return await compare(password, userPassword);
 };
+
+// A valid bcrypt hash computed once per process (the bcrypt salt is random, so
+// the digest differs per process). The login flow compares against this when
+// the submitted email has no account, so a non-existent user still incurs the
+// full bcrypt cost and cannot be distinguished by response timing (defends
+// against user enumeration). The plaintext is a fixed sentinel — it need not be
+// secret: authorize() returns null whenever the user is absent regardless of
+// whether the submitted password happens to equal it.
+export const DUMMY_PASSWORD_HASH = getHashedPassword(
+	"openlit:no-such-account:timing-equalizer:do-not-use-as-a-password"
+);
