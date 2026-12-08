@@ -34,6 +34,10 @@ import {
 } from "@/lib/platform/observability";
 import { getFilterWhereCondition } from "@/helpers/server/platform";
 import {
+	limitOneBySpanSql,
+	spanCopyOrderSql,
+} from "@/lib/platform/traces/span-copies";
+import {
 	aiSelectorToClickHouse,
 	AI_SELECTOR_MARKERS,
 } from "../ai-selector";
@@ -98,6 +102,16 @@ function timeRangeClause(range: QueryTimeRange, column = "Timestamp"): string {
 	return `${column} >= '${chDateTime(range.start)}' AND ${column} <= '${chDateTime(
 		range.end
 	)}'`;
+}
+
+/**
+ * Partition bound for a read anchored on one span. Spans past it are silently
+ * missing from the result, so it is wide on purpose, and a read that must be
+ * complete, like the trace tree, does not use it.
+ */
+function traceWindowClause(spanTimestamp: string): string {
+	const anchor = `parseDateTimeBestEffort('${escapeCH(spanTimestamp)}')`;
+	return `Timestamp >= ${anchor} - INTERVAL 7 DAY AND Timestamp <= ${anchor} + INTERVAL 7 DAY`;
 }
 
 /**
@@ -191,6 +205,7 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 			distinctValues: true,
 			crossTraceSession: true,
 			rawQuery: true,
+			contentSearch: true,
 		};
 	}
 
@@ -251,11 +266,16 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 			: null;
 	}
 
-	async getTraceSpans(traceId: string): Promise<NormalizedSpan[]> {
+	async getTraceSpans(
+		traceId: string,
+		spanTimestamp?: string
+	): Promise<NormalizedSpan[]> {
 		const tracesTable = await resolveTracesTableRef(this.dbConfigId);
 		const query = `SELECT * FROM ${tracesTable}
 			WHERE TraceId = '${escapeCH(traceId)}'
-			ORDER BY Timestamp ASC
+			${spanTimestamp ? `AND ${traceWindowClause(spanTimestamp)}` : ""}
+			ORDER BY Timestamp ASC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 5000`;
 		const result = await queryConnectorTraces(query, this.dbConfigId);
 		assertLegacyReadSucceeded(result);
@@ -263,14 +283,19 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 		return ((data as Record<string, unknown>[]) || []).map(normalizeSpanRow);
 	}
 
-	async getSpansBySession(sessionId: string): Promise<NormalizedSpan[]> {
+	async getSpansBySession(
+		sessionId: string,
+		spanTimestamp?: string
+	): Promise<NormalizedSpan[]> {
 		const tracesTable = await resolveTracesTableRef(this.dbConfigId);
 		const s = escapeCH(sessionId);
 		const query = `SELECT * FROM ${tracesTable}
-			WHERE SpanAttributes['${AI_SELECTOR_MARKERS.codingSessionId}'] = '${s}'
+			WHERE (SpanAttributes['${AI_SELECTOR_MARKERS.codingSessionId}'] = '${s}'
 				OR ResourceAttributes['coding_agent.agent.parent_id'] = '${s}'
-				OR SpanAttributes['coding_agent.agent.parent_id'] = '${s}'
-			ORDER BY Timestamp ASC
+				OR SpanAttributes['coding_agent.agent.parent_id'] = '${s}')
+			${spanTimestamp ? `AND ${traceWindowClause(spanTimestamp)}` : ""}
+			ORDER BY Timestamp ASC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 5000`;
 		const result = await queryConnectorTraces(query, this.dbConfigId);
 		assertLegacyReadSucceeded(result);
@@ -657,6 +682,7 @@ export const clickHouseAdapterFactory = {
 			distinctValues: true,
 			crossTraceSession: true,
 			rawQuery: true,
+			contentSearch: true,
 		},
 		correlation: {
 			crossSignal: true,

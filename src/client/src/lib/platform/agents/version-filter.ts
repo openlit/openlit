@@ -25,6 +25,7 @@ import { swr, POLICY_VERSIONS } from "./cache";
 import { agentsLogger } from "./logger";
 import { getVersion } from "./snapshot";
 import { getAgent, deploymentEnvironmentSqlPredicate } from "./index";
+import { agentScopeSqlPredicate } from "./agent-key";
 // Re-export the pure SQL builder so existing callers that import it from
 // `./version-filter` keep working. The actual implementation lives in
 // `version-where.ts` (zero side-effect imports) so leaf consumers don't
@@ -48,6 +49,8 @@ function toClickHouseDateTime(value: string | Date): string {
 
 interface AttributeProbeParams {
 	serviceName: string;
+	agentName?: string;
+	clusterId?: string;
 	environment: string;
 	versionHash: string;
 	firstSeen: string;
@@ -125,7 +128,16 @@ async function probeAttributeStamping(
 	const query = `
 		SELECT 1 AS stamped
 		FROM ${OTEL_TRACES_TABLE_NAME}
-		WHERE ServiceName = '${escape(params.serviceName)}'
+		WHERE ${agentScopeSqlPredicate({
+			serviceName: params.serviceName,
+			agentName: params.agentName,
+			...(params.agentName
+				? { environment: params.environment, clusterId: params.clusterId }
+				: {}),
+			table: OTEL_TRACES_TABLE_NAME,
+			timePredicate: `Timestamp BETWEEN parseDateTimeBestEffort('${first}') AND parseDateTimeBestEffort('${last}')`,
+			escape,
+		})}
 			AND ${envPredicate}
 			AND SpanAttributes['openlit.agent.version_hash'] = '${escape(params.versionHash)}'
 			AND Timestamp BETWEEN parseDateTimeBestEffort('${first}') AND parseDateTimeBestEffort('${last}')
@@ -166,6 +178,8 @@ export async function getVersionWindow(
 		const hasAttributeSpans = agent
 			? await probeAttributeStamping({
 					serviceName: agent.service_name,
+					agentName: agent.agent_name,
+					clusterId: agent.cluster_id,
 					environment: agent.environment,
 					versionHash,
 					firstSeen: version.first_seen,

@@ -215,6 +215,7 @@ export const OPENAPI_SPEC_CONTEXT_HEADERS_HINT =
 	"org / project / environment headers required for signal routing";
 export const REQUEST_CURL_EXAMPLE = "Request Curl Example";
 export const COPY_SNIPPET = "Copy Snippet";
+export const COPY_CODE = "Copy code";
 export const COPIED = "Copied";
 export const REQUEST_PAYLOAD_JSON = "Request Payload (JSON)";
 export const RESPONSE_BODY_JSON = "Response Body (JSON)";
@@ -239,6 +240,8 @@ export const SECRET_SAVED = "Secret saved successfully!";
 export const SECRET_NOT_SAVED = "Secret cannot be saved";
 export const SECRET_DELETED = "Secret deleted successfully!";
 export const SECRET_NOT_DELETED = "Error deleting secret!";
+export const VAULT_SECRET_NOT_OWNED =
+	"Select a Vault secret that you created.";
 
 // Evaluations
 export const EVALUATION_CONFIG_NOT_FOUND = "Evaluation config not set!";
@@ -298,6 +301,24 @@ export const EVALUATION_ERROR_TYPESAFE_INVALID_JSON =
 	"TypeSafe System One returned invalid JSON";
 export const PROVIDER_EVALUATION_ONLY_ERROR =
 	"This provider is evaluation-only and cannot be used here";
+export const PROVIDER_API_KEY_OPTIONAL_HINT =
+	"Optional for OpenAI-compatible endpoints. Leave empty if your server does not need a key.";
+export const OPENAI_COMPATIBLE_BASE_URL_REQUIRED =
+	"Set a base URL for the OpenAI-compatible provider under Manage Models.";
+export const OPENAI_COMPATIBLE_ENDPOINT_HINT = (baseUrl?: string) =>
+	baseUrl
+		? `Requests and the selected API key go to ${baseUrl}.`
+		: "No base URL is set for this provider yet.";
+export const MODEL_ENDPOINT_ADMIN_REQUIRED =
+	"Only an organisation owner or admin who can edit this database configuration can change the base URL.";
+export const MODEL_ENDPOINT_DELETE_ADMIN_REQUIRED =
+	"Only an organisation owner or admin who can edit this database configuration can remove the OpenAI-compatible provider.";
+export const MODEL_ENDPOINT_KEY_CLEARED =
+	"The base URL changed while this request was starting, so its API key was not sent. Select the API key again.";
+export const MODEL_ENDPOINT_TIMED_OUT =
+	"The model endpoint stopped responding, so the request was cancelled. Raise OPENLIT_MODEL_ENDPOINT_TIMEOUT_MS for slow models.";
+export const MODEL_ENDPOINT_NOT_ALLOWED =
+	"This base URL cannot be used. It must be a resolvable http(s) address without embedded credentials. Private and localhost addresses need OPENLIT_ALLOW_PRIVATE_MODEL_ENDPOINTS=true on the server, and cloud metadata addresses are always blocked.";
 export const EVALUATION_ENGINE_LABEL = "Engine";
 export const EVALUATION_CONFIG_SECTION = "Configuration";
 export const EVALUATION_PROVIDER_LABEL = "Provider";
@@ -384,6 +405,68 @@ export const EVALUATION_TABLE_PASS_RATE = "Pass rate";
 export const EVALUATION_TABLE_PASS_RATE_TREND = "Pass rate trend";
 export const EVALUATION_TABLE_EMPTY = "No evaluation results in this time range.";
 export const EVALUATION_TABLE_EVALUATORS_TITLE = "Evaluators";
+// Evaluation type create/detail pages
+export const EVALUATION_TYPE_CREATE_TITLE = "Create Custom Evaluation Type";
+export const EVALUATION_TYPE_CREATE_ACTION = "Create Evaluation Type";
+export const EVALUATION_TYPE_DETAILS_TITLE = "Type Details";
+export const EVALUATION_TYPE_ID_LABEL = "Type ID";
+export const EVALUATION_TYPE_ID_PLACEHOLDER = "e.g. domain_accuracy";
+export const EVALUATION_TYPE_ID_HELP =
+	"Lowercase letters, numbers, and underscores only. Used as the internal identifier.";
+export const EVALUATION_TYPE_LABEL_LABEL = "Label";
+export const EVALUATION_TYPE_LABEL_PLACEHOLDER = "e.g. Domain Accuracy";
+export const EVALUATION_TYPE_DESCRIPTION_PLACEHOLDER =
+	"e.g. Evaluates responses against domain-specific knowledge";
+export const EVALUATION_TYPE_PROMPT_TITLE = "Evaluation Prompt";
+export const EVALUATION_TYPE_PROMPT_HELP =
+	"The LLM judge uses this prompt to evaluate each trace. Start with a [Label evaluation context] header.";
+export const EVALUATION_TYPE_PROMPT_PLACEHOLDER =
+	"[Domain Accuracy evaluation context]\nConsider: whether the response aligns with domain-specific knowledge and terminology.\nLook for incorrect use of domain terms, inaccurate domain-specific claims, and deviations from established domain practices.";
+export const EVALUATION_TYPE_CUSTOM_DEFAULT_DESCRIPTION = "Custom evaluation type";
+export const EVALUATION_TYPE_HOW_IT_WORKS_TITLE = "How it works";
+export const EVALUATION_TYPE_HOW_IT_WORKS_BUILT_IN =
+	"Custom types run alongside built-in evaluations (hallucination, bias, toxicity, etc.). The LLM judge produces a score, classification, and explanation for each type.";
+export const EVALUATION_TYPE_HOW_IT_WORKS_RULES =
+	"After creating, you can link Rule Engine rules to conditionally apply this evaluation based on trace attributes.";
+export const EVALUATION_TYPE_ID_REQUIRED = "Type ID is required";
+export const EVALUATION_TYPE_LABEL_REQUIRED = "Label is required";
+export const EVALUATION_TYPE_PROMPT_REQUIRED = "Evaluation prompt is required";
+export const EVALUATION_TYPE_ID_EXISTS =
+	"An evaluation type with this ID already exists";
+export const EVALUATION_TYPE_CREATED = (label: string) =>
+	`Custom evaluation type "${label}" created`;
+export const EVALUATION_TYPE_CREATE_FAILED = "Failed to create custom type";
+export const EVALUATION_TYPE_LOAD_EXISTING_FAILED = "Failed to load existing types";
+export const EVALUATION_TYPE_UPDATED = "Evaluation type updated";
+export const EVALUATION_TYPE_SAVE_FAILED = "Failed to save";
+export const EVALUATION_TYPE_DELETED = "Custom evaluation type deleted";
+export const EVALUATION_TYPE_DELETE_FAILED = "Failed to delete";
+export const EVALUATION_TYPE_DELETE_CUSTOM = "Delete Custom Type";
+export const EVALUATION_TYPE_DELETING = "Deleting...";
+export const EVALUATION_TYPE_DELETE_CONFIRM = (label: string) =>
+	`Delete custom evaluation type "${label}"? This cannot be undone.`;
+export const EVALUATION_TYPE_PURPOSE_TITLE = "Purpose";
+export const EVALUATION_TYPE_PROMPT_CONTEXT_TITLE = "Prompt / Context";
+export const EVALUATION_TYPE_PROMPT_CONTEXT_HELP =
+	"Appended to rule-engine context when evaluating. Override the default to customize.";
+export const EVALUATION_TYPE_PROMPT_CONTEXT_PLACEHOLDER =
+	"Custom prompt for this evaluation type...";
+export const EVALUATION_TYPE_ENABLED_HELP =
+	"When enabled, this type runs in auto and manual evaluations.";
+export const EVALUATION_TYPE_RULES_TITLE = "Rules (priority order)";
+export const EVALUATION_TYPE_ADD_RULE = "Add rule";
+export const EVALUATION_TYPE_REMOVE_RULE = "Remove rule";
+export const EVALUATION_TYPE_NO_RULES =
+	"No rules. Add rules to provide context for evaluation.";
+export const EVALUATION_TYPE_SELECT_RULE = "Select rule";
+export const EVALUATION_TYPE_PRIORITY_OPTION = (priority: number) =>
+	`P${priority}`;
+export const EVALUATION_TYPE_LINKED_RULES_TITLE = "Linked from rules";
+export const EVALUATION_TYPE_LINKED_RULES_DESCRIPTION =
+	"Rules that link to this type from the rule engine detail page";
+export const EVALUATION_TYPES_MORE_RULES = (count: number) => `+${count} more`;
+export const EVALUATION_MODEL_PRICE_PER_M_TOKENS = (price: number | string) =>
+	`$${price}/M`;
 export const EVALUATION_DETAIL_CONFIGURE = "Configure";
 export const EVALUATION_DETAIL_ENABLED = "Enabled";
 export const EVALUATION_DETAIL_DISABLED = "Disabled";
@@ -391,6 +474,8 @@ export const EVALUATION_DETAIL_RESULTS = "Results";
 export const EVALUATION_DETAIL_RESULTS_DESCRIPTION =
 	"Evaluation results for this evaluator, including pass rates and recent runs.";
 export const EVALUATION_DETAIL_NO_RESULTS = "No recent results for this evaluator.";
+export const EVALUATION_DETAIL_RECENT_RESULTS = "Recent results";
+export const EVALUATION_ANALYTICS_LOAD_FAILED = "Could not load evaluation results.";
 export const EVALUATION_DETAIL_PASS_RATE_BY_EVALUATOR = "Pass rate";
 export const EVALUATION_DETAIL_SAMPLE_META = "sample";
 export const EVALUATION_DETAIL_PASS = "Pass";
@@ -434,6 +519,7 @@ export const OBSERVABILITY_TITLE = "Telemetry";
 export const OBSERVABILITY_TRACE_LOADING = "Loading trace...";
 export const OBSERVABILITY_LOADING = "Loading...";
 export const OBSERVABILITY_TRACE_DETAILS = "Trace Details";
+export const OBSERVABILITY_SPAN_LOAD_FAILED = "Could not load this span";
 export const OBSERVABILITY_TRACES = "Traces";
 export const OBSERVABILITY_EXCEPTIONS = "Exceptions";
 export const OBSERVABILITY_METRICS = "Metrics";
@@ -489,6 +575,15 @@ export const OBSERVABILITY_COPY_UNSUPPORTED =
 export const OBSERVABILITY_LINK_COPIED = "Link copied to clipboard";
 export const OBSERVABILITY_LINK_COPY_FAILED = "Could not copy link";
 export const OBSERVABILITY_COPY_SHARE_LINK = "Copy shareable link";
+export const OBSERVABILITY_SPAN_SEARCH_PLACEHOLDER = "Search span content";
+export const OBSERVABILITY_SPAN_SEARCH_INFO_LABEL = "What span search covers";
+export const OBSERVABILITY_SPAN_SEARCH_INFO_MATCHING =
+	"Every word must appear, in any order, ignoring case. Wrap words in double quotes to match an exact phrase.";
+export const OBSERVABILITY_SPAN_SEARCH_INFO_SPAN_ATTRIBUTES = "Span attributes";
+export const OBSERVABILITY_SPAN_SEARCH_INFO_EVENT_ATTRIBUTES = "Span event attributes";
+export const OBSERVABILITY_SPAN_SEARCH_INFO_STATUS = "Span status message";
+export const OBSERVABILITY_SPAN_SEARCH_RANGE_TOO_WIDE = (days: number) =>
+	`Span content search covers up to ${days} days. Narrow the time range and search again.`;
 export const GENERATION_HEALTH_TRUNCATED = "Truncated";
 export const GENERATION_HEALTH_FILTERED = "Filtered";
 export const GENERATION_HEALTH_EMPTY = "Empty";
@@ -564,6 +659,7 @@ export const OBSERVABILITY_LOG_ATTRS = "Log Attrs";
 export const OBSERVABILITY_RESOURCE = "Resource";
 export const OBSERVABILITY_SCOPE = "Scope";
 export const OBSERVABILITY_RAW = "Raw";
+export const OBSERVABILITY_FORMATTED = "Formatted";
 export const OBSERVABILITY_AUTO = "Auto";
 export const OBSERVABILITY_METRIC_POINTS = "Metric points";
 export const OBSERVABILITY_LOG_EVENTS = "Log events";
@@ -735,6 +831,13 @@ export const OPENGROUND_EVALUATION_SUCCESS = "Evaluation completed successfully!
 export const OPENGROUND_EVALUATION_FAILED = "Evaluation failed";
 export const OPENGROUND_RESET_SUCCESS = "Reset complete. Ready for a new evaluation.";
 export const OPENGROUND_EVALUATION_LOADED = "Evaluation loaded. Configure providers and run again.";
+export const OPENGROUND_LIST_BEST_COST = "Best Cost";
+export const OPENGROUND_LIST_BEST_SPEED = "Best Speed";
+export const OPENGROUND_LIST_TOKENS_SUFFIX = "tokens";
+export const OPENGROUND_LIST_VIEW_RUN = "View run";
+export const OPENGROUND_LIST_RERUN = "Run again";
+export const OPENGROUND_LIST_SUCCEEDED_PROVIDERS = "Succeeded";
+export const OPENGROUND_LIST_FAILED_PROVIDERS = "Failed";
 export const OPENGROUND_SELECT_PROVIDERS_BEGIN = "Select providers above to begin";
 export const OPENGROUND_EVALUATION_COMPLETE = "Evaluation complete";
 export const OPENGROUND_READY_TO_EVALUATE = "Ready to evaluate";
@@ -804,6 +907,7 @@ export const OPENGROUND_MODEL_ID = "Model ID";
 export const OPENGROUND_MODEL_DISPLAY_NAME = "Display Name";
 export const OPENGROUND_CONTEXT_WINDOW = "Context Window";
 export const OPENGROUND_INPUT_PRICE_PER_M_TOKENS = "Input Price (per 1M tokens)";
+export const OPENGROUND_MODEL_TYPE_VIDEOS = "Videos";
 export const OPENGROUND_OUTPUT_PRICE_PER_M_TOKENS = "Output Price (per 1M tokens)";
 export const OPENGROUND_CACHE_READ_PRICE_PER_M_TOKENS =
 	"Cache Read Price (per 1M tokens)";
@@ -860,6 +964,8 @@ export const MANAGE_PROVIDERS_DELETE_CONFIRM =
 export const MANAGE_PROVIDERS_SAVED = "Provider saved";
 export const MANAGE_PROVIDERS_DELETED = "Provider deleted";
 export const MANAGE_PROVIDERS_SAVE_FAILED = "Failed to save provider";
+export const MANAGE_PROVIDERS_ID_TAKEN =
+	"A provider with this ID already exists. Edit it instead.";
 export const MANAGE_PROVIDERS_DELETE_FAILED = "Failed to delete provider";
 export const MANAGE_PROVIDERS_ID_LABEL = "Provider ID";
 export const MANAGE_PROVIDERS_ID_HINT =
@@ -867,6 +973,10 @@ export const MANAGE_PROVIDERS_ID_HINT =
 export const MANAGE_PROVIDERS_DISPLAY_NAME = "Display Name";
 export const MANAGE_PROVIDERS_DESCRIPTION = "Description";
 export const MANAGE_PROVIDERS_REQUIRES_VAULT = "Requires API Key (Vault)";
+export const MANAGE_PROVIDERS_BASE_URL = "Base URL";
+export const MANAGE_PROVIDERS_BASE_URL_PLACEHOLDER = "http://vllm.internal:8000/v1";
+export const MANAGE_PROVIDERS_BASE_URL_HINT =
+	"Used by every user's Chat, OpenGround and Evaluations. Changing it clears the API keys selected for this provider. When OpenLIT runs in a container, localhost means the container, not your machine.";
 
 // Costs
 export const COSTS_TITLE = "Costs";
@@ -1014,7 +1124,11 @@ export const AGENTS_ADD_CONTROLLER = "Add Controller";
 export const AGENTS_ADD_CODING_AGENT = "Add Coding Agent";
 export const AGENTS_CODING_VENDOR_OPENCODE_LABEL = "OpenCode";
 export const AGENTS_CODING_VENDOR_OPENCODE_RESTART = "Restart OpenCode.";
-export const AGENTS_NO_CODING_AGENTS_DESCRIPTION = "Pick a tool to see the install snippet. The OpenLit CLI hooks into the agent and ships every session, tool call, and LLM turn to this stack — no SDK or code changes required.";
+export const AGENTS_CODING_VENDOR_HERMES_LABEL = "Hermes Agent";
+export const AGENTS_CODING_VENDOR_HERMES_RESTART = "Run `hermes gateway stop`. Your next Hermes chat starts the gateway again with the plugin and settings. If you run the gateway as a service (`hermes gateway install`), run `hermes gateway restart` instead.";
+export const AGENTS_CODING_VENDOR_HERMES_WHERE = "Hermes turns appear on the Applications tab and the Traces page as `hermes-agent`, not in Coding Agents sessions.";
+export const AGENTS_CODING_VENDOR_HERMES_GUIDE = "Hermes Agent guide";
+export const AGENTS_NO_CODING_AGENTS_DESCRIPTION = "Pick a tool to see the install snippet. The OpenLit CLI or plugin hooks into the agent and ships every session, tool call, and LLM turn to this stack — no SDK or code changes required.";
 
 // Trace-detail content-capture banner. Surfaces a one-liner the user
 // can run when prompts / responses are missing from a coding-agent
@@ -1066,6 +1180,9 @@ export const AGENTS_AGENT_DISABLING_FOR = (serviceName: string) => `Disabling Ag
 export const AGENTS_PODS_ACK_PROGRESS = (ack: number, total: number) =>
 	`Pods: ${ack}/${total} acknowledged`;
 export const AGENTS_COLUMN_SERVICE = "Name";
+export const AGENTS_AGENT_IN_SERVICE = (serviceName: string) => `Service: ${serviceName}`;
+export const AGENTS_SERVICE_WIDE_SCOPE_NOTE = (serviceName: string) =>
+	`Shows all traffic for the ${serviceName} service, including its other agents.`;
 export const AGENTS_COLUMN_SYSTEM = "System";
 export const AGENTS_COLUMN_RUNTIME = "Runtime";
 export const AGENTS_COLUMN_PROVIDERS = "Providers";
@@ -1478,6 +1595,11 @@ export const GET_STARTED_WITH_TRACING_FEATURE_DETAILS = [
 
 // Generic texts
 export const LOADING = "Loading";
+export const LOADING_ELLIPSIS = "Loading...";
+export const NO_DATA_TO_DISPLAY = "No data to display";
+export const RETRY = "Retry";
+export const CONFIRMATION_CANCEL = "No, cancel";
+export const CONFIRMATION_CONFIRM = "Yes, I'm sure";
 export const CREATED_AT = "Created At";
 export const VARIABLES = "Variables";
 export const PROMPT = "Prompt";
@@ -1493,6 +1615,29 @@ export const SAVING = "Saving...";
 export const UPDATING = "Updating...";
 export const CONFIGURATION_STORED_SECURELY = "Configuration stored securely";
 export const BEST_EFFICIENCY = "Best Efficiency";
+export const OPENGROUND_READY_TO_EVALUATE_PROVIDERS = (count: number) =>
+	`Ready to evaluate ${count} ${count === 1 ? "provider" : "providers"}`;
+export const OPENGROUND_PROVIDERS_SELECTED = (count: number) =>
+	`${count} ${count === 1 ? "provider" : "providers"} selected`;
+export const OPENGROUND_MODEL_COUNT = (count: number) =>
+	`${count} ${count === 1 ? "model" : "models"}`;
+export const OPENGROUND_CONTEXT_TOKENS = (count: string) => `${count} tokens`;
+export const OPENGROUND_PRICE_PER_M_INPUT = (price: number | string) => `$${price}/M in`;
+export const OPENGROUND_PRICE_PER_M_OUTPUT = (price: number | string) => `$${price}/M out`;
+export const OPENGROUND_PRICE_PER_M = (price: number | string) => `$${price}/M`;
+export const OPENGROUND_REMOVE_PROVIDER = "Remove provider";
+export const OPENGROUND_EDIT_PROVIDER_CONFIG = "Edit provider configuration";
+export const OPENGROUND_MODEL_ID_AND_NAME_REQUIRED = "Model ID and Display Name are required";
+export const OPENGROUND_MODEL_ID_PLACEHOLDER = "gpt-4o-custom";
+export const OPENGROUND_MODEL_DISPLAY_NAME_PLACEHOLDER = "GPT-4o Custom";
+export const OPENGROUND_MODEL_CAPABILITIES_PLACEHOLDER = "function-calling, vision, streaming";
+export const OPENGROUND_RUN_NOT_FOUND = "Run not found";
+export const OPENGROUND_RUN_LOAD_FAILED = "Could not load this run";
+export const OPENGROUND_RUN_NOT_FOUND_DESCRIPTION =
+	"This Openground run does not exist in the current project, or it may have been deleted.";
+export const OPENGROUND_BACK_TO_LIST = "Back to Openground";
+export const OPENGROUND_OPEN_IN_PROMPT_HUB = "Open in Prompt Hub";
+export const OPENGROUND_PROMPT_VERSION = (version: number | string) => `v${version}`;
 export const SOME_ERROR_OCCURRED = "Some error occurred while performing the operation";
 export const RESET = "Reset";
 export const ERROR = "Error";
@@ -1542,6 +1687,7 @@ export const DB_CONFIG_FIELD_USERNAME = "Username";
 export const DB_CONFIG_FIELD_PASSWORD = "Password";
 export const DB_CONFIG_FIELD_HOST = "Host";
 export const DB_CONFIG_FIELD_PORT = "Port";
+export const DB_CONFIG_INVALID_PORT = "Port must be a number between 1 and 65535";
 export const DB_CONFIG_FIELD_DATABASE = "Database";
 export const DB_CONFIG_FIELD_QUERY_PARAMS = "Query params";
 export const UPDATE_DB_CONFIG = "Update Database config";
@@ -1676,6 +1822,11 @@ export const DANGER_ZONE = "Danger Zone";
 export const DANGER_ZONE_DESCRIPTION = "Irreversible actions for this organisation";
 export const GENERAL = "General";
 export const DETAILS = "Details";
+export const ORGANISATION_OVERVIEW = "Overview";
+export const ORGANISATION_OVERVIEW_LICENSE_TITLE =
+	"Organisation overview is an enterprise feature";
+export const ORGANISATION_OVERVIEW_LICENSE_DESCRIPTION =
+	"See requests, cost, latency, errors, and tokens across every project in this organisation. Apply an enterprise license to open it.";
 export const PENDING = "Pending";
 export const NAME = "Name";
 export const EMAIL = "Email";
@@ -1905,6 +2056,15 @@ export const TALK_TO_FOUNDER_HINT = "Schedule a 30-minute call";
 export const AUTH_SIGNING_IN = "Signing in...";
 export const AUTH_CONTINUE_WITH_GOOGLE = "Continue with Google";
 export const AUTH_CONTINUE_WITH_GITHUB = "Continue with Github";
+export const AUTH_CONTINUE_WITH_MICROSOFT = "Continue with Microsoft";
+export const AUTH_CONTINUE_WITH_OKTA = "Continue with Okta";
+export const AUTH_ENTRA_TOKEN_ENDPOINT_MISSING = "Microsoft sign-in metadata has no token endpoint.";
+export const AUTH_ENTRA_CERTIFICATE_INVALID = (reason: string) =>
+	`Microsoft sign-in is off: the client certificate credentials can't be used (${reason}).`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRED = (date: string) =>
+	`The Microsoft sign-in certificate expired on ${date}. Microsoft Entra ID rejects sign-ins until a renewed certificate is uploaded and configured.`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRING = (date: string) =>
+	`The Microsoft sign-in certificate expires on ${date}. Upload a renewed certificate to the app registration and configure it before then.`;
 export const AUTH_OR = "Or";
 export const AUTH_EMAIL = "Email";
 export const AUTH_EMAIL_PLACEHOLDER = "user@openlit.io";
@@ -1926,6 +2086,8 @@ export const AUTH_ERROR_CONFIGURATION = "There is a problem with the server conf
 export const AUTH_ERROR_DEFAULT = "Unable to sign in.";
 export const AUTH_ERROR_GOOGLE = "Failed to sign in with Google";
 export const AUTH_ERROR_GITHUB = "Failed to sign in with Github";
+export const AUTH_ERROR_MICROSOFT = "Failed to sign in with Microsoft";
+export const AUTH_ERROR_OKTA = "Failed to sign in with Okta";
 
 // Founder call sidebar card
 export const FOUNDER_CARD_BADGE = "From the founder";
@@ -2702,6 +2864,8 @@ export const MEMORY_CONNECTOR_CONTENT_REQUIRED =
 export const MEMORY_CONNECTOR_QUERY_REQUIRED = "A memory search query is required.";
 export const MEMORY_CONNECTOR_SESSION_REQUIRED =
 	"A session id is required for this memory connector.";
+export const MEMORY_CONNECTOR_AGENT_REQUIRED =
+	"An agent id is required for this memory connector.";
 export const MEMORY_CONNECTOR_FILTER_REQUIRED =
 	"A user, agent, or session is required to list memories.";
 export const MEMORY_CONNECTOR_INLINE_SECRET_REQUIRED =
@@ -2945,6 +3109,8 @@ export const SCANNER_LAST_REF = "Last scanned ref";
 export const SCANNER_LAST_DURATION = "Last job duration";
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
+export const MEMORY_CONNECTOR_LETTA_DESCRIPTION =
+	"Browse and search agent archival memory stored in Letta.";
 export const MEMORY_CONNECTOR_MEM0_DESCRIPTION =
 	"Store and search long-term agent memories with Mem0.";
 export const MEMORY_CONNECTOR_MEMCODE_DESCRIPTION =
@@ -2956,6 +3122,8 @@ export const MEMORY_CONNECTOR_FIELD_PROJECT_ID = "Mem0 project ID";
 export const MEMORY_CONNECTOR_FIELD_STORE_ID = "Memory store";
 export const MEMORY_CONNECTOR_AUTH_HELP_CLAUDE =
 	"Use an Anthropic API key. Memory store calls send x-api-key with the agent-memory beta header.";
+export const MEMORY_CONNECTOR_AUTH_HELP_LETTA =
+	"Use a Letta Cloud API key. A self-hosted Letta server uses its server password with the same Bearer authentication.";
 export const MEMORY_CONNECTOR_AUTH_HELP_MEM0 =
 	"Use a Mem0 Platform API key. Self-hosted Mem0 can use a custom endpoint with the same Token authentication.";
 export const MEMORY_CONNECTOR_MEMCODE_NO_TEST_ROUTE =
@@ -3277,6 +3445,11 @@ export const DATA_SOURCE_SETUP_GUIDES: Record<string, { summary: string; steps: 
 		steps: ["Create an Anthropic API key with access to Memory Stores.", "Paste the API key into the credentials field.", "Save the connector, then pick a memory store when browsing or adding memories."],
 		docsUrl: "https://platform.claude.com/docs/en/managed-agents/memory",
 	},
+	letta: {
+		summary: "Connect OpenLIT to Letta for agent archival memory.",
+		steps: ["Create a Letta Cloud API key, or point the endpoint at a self-hosted Letta server and use its server password.", "Paste the key into the credentials field.", "Save the connector, then pick an agent on the Memory page — Letta scopes archival passages per agent."],
+		docsUrl: "https://docs.letta.com/api-reference",
+	},
 	mem0: {
 		summary: "Connect OpenLIT to Mem0 for long-term agent memory.",
 		steps: ["Create a Mem0 Platform API key, or point the endpoint at a self-hosted Mem0 service.", "Paste the API key into the credentials field. It is stored in the OpenLIT vault.", "Optionally set organization and project IDs for a Mem0 Platform workspace, then test the connection."],
@@ -3339,6 +3512,8 @@ export const DATA_SOURCE_FIELD_MAX_TIME_RANGE_DAYS = "Maximum query window (days
 export const DATA_SOURCE_FIELD_MAX_TIME_RANGE_DAYS_PLACEHOLDER = "30";
 export const DATA_SOURCE_MAX_TIME_RANGE_HINT = (days: number) =>
 	`Maximum ${days} day${days === 1 ? "" : "s"} for the selected data source.`;
+export const DATE_RANGE_START_TIME = "Start time";
+export const DATE_RANGE_END_TIME = "End time";
 export const DATA_SOURCE_SECRET_UNAVAILABLE =
 	"The connector credentials could not be loaded from the OpenLIT vault. Check the selected ClickHouse connection and try again.";
 export const DATA_SOURCE_SECRET_NOT_FOUND =
@@ -3379,6 +3554,26 @@ export const DATA_SOURCE_BINDING_FAILED = "Failed to update signal routing.";
 export const DATA_SOURCE_LOAD_FAILED = "Failed to load data sources.";
 export const DATA_SOURCE_RETRY = "Try again";
 
+export const INGESTION_VERIFY_TITLE = "Verify trace ingestion";
+export const INGESTION_VERIFY_DESCRIPTION = "After setting up your project and environment, run one sample trace from a terminal that can reach your OTLP receiver. An HTTP success means the receiver accepted it; use Verify to check that it was stored in this environment.";
+export const INGESTION_VERIFY_ENDPOINTS = "Use the receiver on this host or replace the HTTP endpoint in the command. The gRPC endpoint is shown for SDK configuration; this sample sends over HTTP.";
+export const INGESTION_VERIFY_HTTP_LABEL = "HTTP:";
+export const INGESTION_VERIFY_GRPC_LABEL = "gRPC:";
+export const INGESTION_VERIFY_ENVIRONMENT = "Environment name";
+export const INGESTION_VERIFY_COMMAND = "Copy and run this Python snippet, then verify the trace below. It does not contain your API key.";
+export const INGESTION_VERIFY_RECEIVER_NOTE = "If the receiver rejects the trace, the command prints its HTTP status and error. Check its endpoint and API key before verifying here.";
+export const INGESTION_VERIFY_BUTTON = "Verify stored trace";
+export const INGESTION_VERIFY_CHECKING = "Checking this environment for the trace...";
+export const INGESTION_VERIFY_MISSING = "No stored trace found yet. Confirm the receiver accepted it, check the environment, then try again.";
+export const INGESTION_VERIFY_ERROR = "Could not check this environment's telemetry source. Check the data source connection and try again.";
+export const INGESTION_VERIFY_FOUND = "Stored trace found.";
+export const INGESTION_VERIFY_LAST_SEEN = "Last ingested trace time:";
+export const INGESTION_VERIFY_OPEN_TRACE = "Open the trace";
+export const GETTING_STARTED_CONTENT_CAPTURE_TITLE = "Check what your traces include.";
+export const GETTING_STARTED_CONTENT_CAPTURE_WARNING =
+	"The Python SDK captures full prompts and responses by default (capture_message_content=True). If this application sends sensitive content, switch capture off before running it.";
+export const GETTING_STARTED_CONTENT_CAPTURE_OPTIONS =
+	"For shorter captured content, set max_content_length. The PII guard can redact prompts before export, but it does not guarantee response content is redacted in stored traces.";
 export const API_KEY_FULL_ACCESS = "Full access";
 export const API_KEY_ACCESS_SELECT_FEATURE = "Select at least one feature.";
 export const API_KEY_FEATURE_ACCESS_DENIED =
@@ -3389,3 +3584,14 @@ export const API_KEY_FULL_ACCESS_DESCRIPTION =
 	"Can use every feature that accepts API keys.";
 export const API_KEY_DELETE = "Delete API key";
 export const API_KEY_INVALID_JSON = "Request body must be valid JSON.";
+
+// Instance admin
+export const INSTANCE_ADMIN_TITLE = "Instance admin";
+export const INSTANCE_ADMIN_REQUIRED =
+	"Only the instance admin can manage instance settings.";
+export const INSTANCE_ADMIN_BACK_TO_APP = "Back to app";
+export const INSTANCE_ADMIN_SIGNED_IN_AS = "Signed in as";
+export const INSTANCE_ADMIN_NAVIGATION = "Instance settings";
+export const INSTANCE_ADMIN_EMPTY_TITLE = "No instance settings yet";
+export const INSTANCE_ADMIN_EMPTY_DESCRIPTION =
+	"Instance settings are not available in this edition.";

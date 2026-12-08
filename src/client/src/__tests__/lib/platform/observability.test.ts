@@ -150,6 +150,18 @@ describe("observability platform queries", () => {
 		expect(query).toContain("uniqExact(TraceId)");
 	});
 
+	it("counts, costs and sums tokens once per span when a span is stored twice", async () => {
+		await getSignalSummary(params as any, "traces");
+
+		const query = (dataCollector as jest.Mock).mock.calls[0][0].query;
+		// One row per span (rows without a SpanId stay separate) before COUNT and SUM.
+		expect(query).toMatch(/GROUP BY TraceId, if\(empty\(SpanId\), toString\(generateUUIDv4\(\)\), SpanId\)\)/);
+		expect(query).toContain("argMax(toFloat64OrZero(SpanAttributes['gen_ai.usage.cost']), tuple(length(SpanAttributes)");
+		expect(query).toContain("argMax(toInt64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])");
+		expect(query).toContain("CAST(SUM(SpanTokens) AS INTEGER) AS tokens");
+		expect(query).not.toMatch(/SUM\(toInt64OrZero/);
+	});
+
 	it("sanitizes log row ids before lookup", async () => {
 		await getLogByRowId("abc123 OR 1=1");
 

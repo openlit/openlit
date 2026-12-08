@@ -1,4 +1,8 @@
-import { SUPPORTED_EVALUATION_OPERATIONS, TraceMapping } from "@/constants/traces";
+import {
+	SUPPORTED_EVALUATION_OPERATIONS,
+	TraceMapping,
+	USAGE_WRAPPER_OPERATIONS,
+} from "@/constants/traces";
 import {
 	TraceMappingPathType,
 	TraceMappingKeyType,
@@ -6,6 +10,7 @@ import {
 	TraceRow,
 	TraceHeirarchySpan,
 } from "@/types/trace";
+import { extractTextMessages } from "@/helpers/client/span-messages";
 import { objectKeys } from "@/utils/object";
 import { format } from "date-fns";
 import { find, get, round } from "lodash";
@@ -42,27 +47,12 @@ export const integerParser = (value: string, offset?: number) =>
 export const floatParser = (value: string, offset?: number) =>
 	parseFloat((value || "0") as string) * (offset || 1);
 
-/** Extract readable text from gen_ai.input.messages / gen_ai.output.messages JSON */
-function extractTextFromMessages(raw: unknown): string | undefined {
-	if (raw == null) return undefined;
-	let arr: Array<{ role?: string; parts?: Array<{ type?: string; content?: string }> }>;
-	try {
-		arr = typeof raw === "string" ? JSON.parse(raw) : raw;
-	} catch {
-		return undefined;
-	}
-	if (!Array.isArray(arr)) return undefined;
-	const texts: string[] = [];
-	for (const msg of arr) {
-		const parts = msg?.parts;
-		if (!Array.isArray(parts)) continue;
-		for (const p of parts) {
-			if (p?.type === "text" && typeof p.content === "string") {
-				texts.push(p.content);
-			}
-		}
-	}
-	return texts.length > 0 ? texts.join("\n\n") : undefined;
+/** Extract readable text from gen_ai.input.messages / gen_ai.output.messages */
+function extractMessageText(raw: unknown): string | undefined {
+	const text = extractTextMessages(raw)
+		.map((message) => message.content)
+		.join("\n\n");
+	return text || undefined;
 }
 
 export const getNormalizedTraceAttribute = (
@@ -120,12 +110,12 @@ export const normalizeTrace = (item: TraceRow): TransformedTraceRow => {
 					value =
 						spanAttrs["gen_ai.content.prompt"] ??
 						spanAttrs["gen_ai.request.input"] ??
-						extractTextFromMessages(spanAttrs["gen_ai.input.messages"]);
+						extractMessageText(spanAttrs["gen_ai.input.messages"]);
 				} else if (value == null && traceKey === "response") {
 					value =
 						spanAttrs["gen_ai.content.completion"] ??
 						spanAttrs["gen_ai.response.output"] ??
-						extractTextFromMessages(spanAttrs["gen_ai.output.messages"]);
+						extractMessageText(spanAttrs["gen_ai.output.messages"]);
 				} else if (value == null && traceKey === "revisedPrompt") {
 					value = spanAttrs["gen_ai.content.revised_prompt"];
 				}
@@ -359,6 +349,70 @@ export function getSpanCostFormatted(
 ): string | null {
 	if (span.Cost == null || span.Cost <= 0) return null;
 	return `$${Number(span.Cost).toFixed(precision)}`;
+}
+
+export interface HierarchyUsageTotals {
+	tokens: number;
+	cost: number;
+}
+
+/** First positive value among a token key's mapped attributes, else 0. */
+function getSpanTokenValue(
+	span: TraceHeirarchySpan,
+	key: "totalTokens" | "promptTokens" | "completionTokens"
+): number {
+	for (const path of getTraceMappingKeyFullPaths(key) as string[]) {
+		const value = getNumberOrNull(get(span.SpanAttributes ?? {}, path));
+		if (value !== null && value > 0) return value;
+	}
+	return 0;
+}
+
+function sumUsage(spans: TraceHeirarchySpan[]): HierarchyUsageTotals {
+	return spans.reduce(
+		(acc, span) => {
+			const total = getSpanTokenValue(span, "totalTokens");
+			acc.tokens +=
+				total > 0
+					? total
+					: getSpanTokenValue(span, "promptTokens") +
+						getSpanTokenValue(span, "completionTokens");
+			acc.cost += span.Cost != null && span.Cost > 0 ? span.Cost : 0;
+			return acc;
+		},
+		{ tokens: 0, cost: 0 }
+	);
+}
+
+/**
+ * Tokens and cost over a span and all its descendants, matching the trace
+ * list's TraceTokens: a span's tokens are its total, else prompt plus
+ * completion, and wrapper spans (agents, workflows, tasks, tools), which can
+ * repeat their children's usage, count only when no other span reports any.
+ */
+export function getHierarchyUsageTotals(
+	span: TraceHeirarchySpan
+): HierarchyUsageTotals {
+	const spans: TraceHeirarchySpan[] = [];
+	const collect = (node: TraceHeirarchySpan) => {
+		spans.push(node);
+		(node.children || []).forEach(collect);
+	};
+	collect(span);
+	const all = sumUsage(spans);
+	const calls = sumUsage(
+		spans.filter((node) => {
+			const operation = getTraceMappingValue(
+				{ SpanAttributes: node.SpanAttributes },
+				"type"
+			);
+			return !USAGE_WRAPPER_OPERATIONS.includes(String(operation ?? ""));
+		})
+	);
+	return {
+		tokens: calls.tokens > 0 ? calls.tokens : all.tokens,
+		cost: calls.cost > 0 ? calls.cost : all.cost,
+	};
 }
 
 /**
