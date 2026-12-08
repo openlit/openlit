@@ -417,6 +417,31 @@ def extract_context_info(args, kwargs) -> Dict[str, Any]:
     return info
 
 
+def _cache_tokens(usage_obj):
+    """
+    Return ``(cache_read_tokens, cache_write_tokens)`` from a Pydantic AI usage.
+
+    Current Pydantic AI exposes ``cache_read_tokens`` / ``cache_write_tokens``
+    on ``RunUsage`` and ``RequestUsage``. Older releases (``Usage``) only kept
+    the provider's raw counts in ``usage.details``.
+    """
+
+    def _as_int(value):
+        return value if isinstance(value, int) and value > 0 else 0
+
+    cache_read = _as_int(getattr(usage_obj, "cache_read_tokens", 0))
+    cache_write = _as_int(getattr(usage_obj, "cache_write_tokens", 0))
+    details = getattr(usage_obj, "details", None)
+    if isinstance(details, dict):
+        if not cache_read:
+            cache_read = _as_int(details.get("cache_read_input_tokens")) or _as_int(
+                details.get("cached_tokens")
+            )
+        if not cache_write:
+            cache_write = _as_int(details.get("cache_creation_input_tokens"))
+    return cache_read, cache_write
+
+
 def add_business_intelligence_attributes(
     span, model_name: str, response, pricing_info, capture_message_content: bool
 ):
@@ -444,6 +469,12 @@ def add_business_intelligence_attributes(
             usage_info["total_tokens"] = (
                 usage_info["input_tokens"] + usage_info["output_tokens"]
             )
+            cache_read, cache_write = _cache_tokens(usage_obj)
+            usage_info["cache_read_tokens"] = cache_read
+            usage_info["cache_write_tokens"] = cache_write
+
+        cache_read_tokens = usage_info.get("cache_read_tokens", 0)
+        cache_write_tokens = usage_info.get("cache_write_tokens", 0)
 
         # Set usage attributes
         if usage_info["input_tokens"] > 0:
@@ -459,8 +490,20 @@ def add_business_intelligence_attributes(
             span.set_attribute(
                 SemanticConvention.GEN_AI_USAGE_TOTAL_TOKENS, usage_info["total_tokens"]
             )
+        if cache_read_tokens > 0:
+            span.set_attribute(
+                SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+                cache_read_tokens,
+            )
+        if cache_write_tokens > 0:
+            span.set_attribute(
+                SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
+                cache_write_tokens,
+            )
 
-        # Calculate cost
+        # Calculate cost. Pydantic AI's input token count already includes
+        # cache reads and writes, so the cache tokens are taken out of the
+        # prompt-priced base and billed at their own rates.
         if (
             ENHANCED_HELPERS_AVAILABLE
             and pricing_info
@@ -472,6 +515,9 @@ def add_business_intelligence_attributes(
                     pricing_info,
                     usage_info["input_tokens"],
                     usage_info["output_tokens"],
+                    cache_read_tokens=cache_read_tokens,
+                    cache_creation_tokens=cache_write_tokens,
+                    prompt_tokens_include_cache=True,
                 )
                 if cost > 0:
                     span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
