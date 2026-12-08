@@ -1092,9 +1092,7 @@ class OpenAIWrapper extends BaseWrapper {
             cache_creation_tokens: 0,
             cache_write_tokens: 0,
           },
-          output_tokens_details: {
-            reasoning_tokens: 0,
-          },
+          output_tokens_details: {} as { reasoning_tokens?: number },
         },
       };
       
@@ -1142,8 +1140,10 @@ class OpenAIWrapper extends BaseWrapper {
             ...(result.usage.input_tokens_details || {}),
             ...(usage.input_tokens_details || {}),
           };
-          result.usage.output_tokens_details.reasoning_tokens = 
-            usage.output_tokens_details?.reasoning_tokens || 0;
+          result.usage.output_tokens_details = {
+            ...(result.usage.output_tokens_details || {}),
+            ...(usage.output_tokens_details || {}),
+          };
         }
 
         yield chunk;
