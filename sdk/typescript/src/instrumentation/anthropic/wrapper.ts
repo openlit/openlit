@@ -148,9 +148,7 @@ export default class AnthropicWrapper extends BaseWrapper {
       };
 
       let llmResponse = '';
-      let toolId = '';
-      let toolName = '';
-      let toolArguments = '';
+      const toolBlocks = new Map<number, { id: string; name: string; args: string }>();
 
       for await (const chunk of response) {
         timestamps.push(Date.now());
@@ -172,9 +170,11 @@ export default class AnthropicWrapper extends BaseWrapper {
 
           case 'content_block_start':
             if (chunk.content_block?.type === 'tool_use') {
-              toolId = chunk.content_block.id || '';
-              toolName = chunk.content_block.name || '';
-              toolArguments = '';
+              toolBlocks.set(chunk.index, {
+                id: chunk.content_block.id || '',
+                name: chunk.content_block.name || '',
+                args: '',
+              });
             }
             break;
 
@@ -183,7 +183,8 @@ export default class AnthropicWrapper extends BaseWrapper {
               llmResponse += chunk.delta.text;
             }
             if (chunk.delta?.partial_json) {
-              toolArguments += chunk.delta.partial_json;
+              const block = toolBlocks.get(chunk.index);
+              if (block) block.args += chunk.delta.partial_json;
             }
             break;
 
@@ -219,13 +220,13 @@ export default class AnthropicWrapper extends BaseWrapper {
       if (llmResponse) {
         result.content.push({ type: 'text', text: llmResponse });
       }
-      if (toolId) {
+      for (const block of toolBlocks.values()) {
         let parsedInput = {};
-        try { parsedInput = JSON.parse(toolArguments); } catch { /* keep empty */ }
+        try { parsedInput = JSON.parse(block.args); } catch { /* keep empty */ }
         result.content.push({
           type: 'tool_use',
-          id: toolId,
-          name: toolName,
+          id: block.id,
+          name: block.name,
           input: parsedInput,
         });
       }
