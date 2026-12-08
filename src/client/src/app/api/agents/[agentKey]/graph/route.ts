@@ -4,22 +4,7 @@ import { getAggregateGraph } from "@/lib/platform/agents/aggregate-graph";
 import { getVersionWindow } from "@/lib/platform/agents/version-filter";
 import { withCacheHeaders } from "../../_cache";
 import { withRouteAccess } from "@/lib/access/route-access";
-import { getVerifiedApiKeyDatabaseConfigId } from "@/helpers/server/api-key-binding";
-import { getDBConfigByUser } from "@/lib/db-config";
-import asaw from "@/utils/asaw";
-
-/**
- * Database config the request reads from. Agent keys are derived from
- * service / environment / cluster / agent name only, so two projects running
- * the same agent share a key; the in-process graph cache must be scoped by
- * the config too or one project could be served another's cached graph.
- */
-async function requestDbConfigId(request: Request): Promise<string | null> {
-	const apiKeyConfigId = await getVerifiedApiKeyDatabaseConfigId(request);
-	if (apiKeyConfigId) return apiKeyConfigId;
-	const [, dbConfig] = await asaw(getDBConfigByUser(true));
-	return (dbConfig as { id?: string } | undefined)?.id || null;
-}
+import { requestDbConfigId } from "../../_db-config";
 
 /**
  * GET /api/agents/[agentKey]/graph?versionHash=...

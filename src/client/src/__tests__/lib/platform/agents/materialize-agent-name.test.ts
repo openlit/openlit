@@ -357,6 +357,32 @@ describe("materializeAgents — agent name grouping", () => {
 		expect(deletion).toContain("agent_name = ''");
 	});
 
+	it("removes a service-level row a stale run writes after the service was split", async () => {
+		// An older run saw the service before it split and still writes the
+		// service-level row. Its own purge reads the split from the summary
+		// table (where the newer run's named rows already are) and removes it.
+		const serviceKey = computeAgentKey("default", "production", "support-bot");
+		const h = setup({
+			sdkRows: [
+				sdkRow({
+					agent_names: ["triage"],
+					agent_first_seen: ["2026-12-08 10:01:00"],
+					agent_last_seen: ["2026-12-08 10:02:00"],
+					agent_name_total: 1,
+				}),
+			],
+			supersededKeys: [serviceKey],
+		});
+
+		await materializeAgents();
+
+		expect(h.inserted.map((r) => r.agent_key)).toEqual([serviceKey]);
+		const deletion = h.queries.find(
+			(q) => q.includes("ALTER TABLE") && q.includes("agent_key IN")
+		);
+		expect(deletion).toContain(`'${serviceKey}'`);
+	});
+
 	it("does not remove the service-level row when the insert fails", async () => {
 		const h = setup({
 			sdkRows: [twoAgents()],
