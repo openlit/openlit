@@ -465,14 +465,42 @@ def _apply_postflight(
     extract_output: Extractor,
 ) -> Any:
     """Run postflight guards on the response. Applies REDACT to response content."""
+    # Keep aggregate DENY (a guard may match across blocks), then evaluate every
+    # Anthropic text block on its own: the joined text is truncated by the scan
+    # limit, so a long first block could otherwise hide a later one.
     output_text = extract_output(response)
     if not output_text:
         return response
 
     result = pipeline.evaluate(output_text, phase="postflight")
-
     if result.action == GuardAction.DENY:
         raise GuardDeniedError(result)
+
+    content = getattr(response, "content", None)
+    blocks = (
+        [block for block in content if getattr(block, "text", None) is not None]
+        if isinstance(content, list)
+        else []
+    )
+    if blocks:
+        # Guard errors from evaluate() propagate per the pipeline's fail_open
+        # contract and a per-block DENY always raises; only the in-place
+        # assignment is protected, for response objects that reject it.
+        for block in blocks:
+            block_result = pipeline.evaluate(block.text, phase="postflight")
+            if block_result.action == GuardAction.DENY:
+                raise GuardDeniedError(block_result)
+            if (
+                block_result.action == GuardAction.REDACT
+                and block_result.transformed_text is not None
+            ):
+                try:
+                    block.text = block_result.transformed_text
+                except Exception:
+                    logger.warning(
+                        "Postflight redaction could not be applied", exc_info=True
+                    )
+        return response
 
     if result.action == GuardAction.REDACT and result.transformed_text is not None:
         try:
@@ -482,15 +510,8 @@ def _apply_postflight(
                     msg = getattr(choice, "message", None)
                     if msg and hasattr(msg, "content"):
                         msg.content = result.transformed_text
-            else:
-                content = getattr(response, "content", None)
-                if isinstance(content, list) and content:
-                    for block in content:
-                        if hasattr(block, "text"):
-                            block.text = result.transformed_text
-                            break
-                elif hasattr(response, "text"):
-                    response.text = result.transformed_text
+            elif hasattr(response, "text"):
+                response.text = result.transformed_text
         except Exception:
             pass
 

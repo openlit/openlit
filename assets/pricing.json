@@ -109,7 +109,82 @@
                 "512x512": 0.01,
                 "1024x1024": 0.012
             }
+        },
+        "imagen-4.0-generate-001": {
+            "standard": {
+                "1024x1024": 0.04,
+                "896x1280": 0.04,
+                "1280x896": 0.04,
+                "768x1408": 0.04,
+                "1408x768": 0.04,
+                "2048x2048": 0.04,
+                "1792x2560": 0.04,
+                "2560x1792": 0.04,
+                "1536x2816": 0.04,
+                "2816x1536": 0.04
+            }
+        },
+        "imagen-4.0-ultra-generate-001": {
+            "standard": {
+                "1024x1024": 0.06,
+                "896x1280": 0.06,
+                "1280x896": 0.06,
+                "768x1408": 0.06,
+                "1408x768": 0.06,
+                "2048x2048": 0.06,
+                "1792x2560": 0.06,
+                "2560x1792": 0.06,
+                "1536x2816": 0.06,
+                "2816x1536": 0.06
+            }
+        },
+        "imagen-4.0-fast-generate-001": {
+            "standard": {
+                "1024x1024": 0.02,
+                "896x1280": 0.02,
+                "1280x896": 0.02,
+                "768x1408": 0.02,
+                "1408x768": 0.02
+            }
+        },
+        "imagen-3.0-generate-002": {
+            "standard": {
+                "1024x1024": 0.04,
+                "896x1280": 0.04,
+                "1280x896": 0.04,
+                "768x1408": 0.04,
+                "1408x768": 0.04
+            }
+        },
+        "imagen-3.0-generate-001": {
+            "standard": {
+                "1024x1024": 0.04,
+                "896x1280": 0.04,
+                "1280x896": 0.04,
+                "768x1408": 0.04,
+                "1408x768": 0.04
+            }
+        },
+        "imagen-3.0-fast-generate-001": {
+            "standard": {
+                "1024x1024": 0.02,
+                "896x1280": 0.02,
+                "1280x896": 0.02,
+                "768x1408": 0.02,
+                "1408x768": 0.02
+            }
         }
+    },
+    "videos": {
+        "veo-2.0-generate-001": 0.5,
+        "veo-3.0-generate-001": 0.4,
+        "veo-3.0-generate-preview": 0.4,
+        "veo-3.0-fast-generate-001": 0.1,
+        "veo-3.0-fast-generate-preview": 0.1,
+        "veo-3.1-generate-001": 0.4,
+        "veo-3.1-generate-preview": 0.4,
+        "veo-3.1-fast-generate-001": 0.1,
+        "veo-3.1-fast-generate-preview": 0.1
     },
     "audio": {
         "tts-1": 0.015,
@@ -724,6 +799,14 @@
             "completionPrice": 0.0025,
             "cacheReadPrice": 3e-05,
             "cacheCreationPrice": 0.0003
+        },
+        "gemini-2.5-flash-image": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.03
+        },
+        "gemini-2.5-flash-image-preview": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.03
         },
         "gemini-2.5-flash-lite": {
             "promptPrice": 0.0001,

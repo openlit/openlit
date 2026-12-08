@@ -25,6 +25,7 @@ const MODEL_TYPES = [
 	{ value: "embeddings", label: "Embeddings" },
 	{ value: "images", label: "Images" },
 	{ value: "audio", label: "Audio" },
+	{ value: "videos", label: getMessage().OPENGROUND_MODEL_TYPE_VIDEOS },
 ];
 
 interface ModelEditorPanelProps {
