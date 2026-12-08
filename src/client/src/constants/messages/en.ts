@@ -2057,6 +2057,13 @@ export const AUTH_CONTINUE_WITH_GOOGLE = "Continue with Google";
 export const AUTH_CONTINUE_WITH_GITHUB = "Continue with Github";
 export const AUTH_CONTINUE_WITH_MICROSOFT = "Continue with Microsoft";
 export const AUTH_CONTINUE_WITH_OKTA = "Continue with Okta";
+export const AUTH_ENTRA_TOKEN_ENDPOINT_MISSING = "Microsoft sign-in metadata has no token endpoint.";
+export const AUTH_ENTRA_CERTIFICATE_INVALID = (reason: string) =>
+	`Microsoft sign-in is off: the client certificate credentials can't be used (${reason}).`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRED = (date: string) =>
+	`The Microsoft sign-in certificate expired on ${date}. Microsoft Entra ID rejects sign-ins until a renewed certificate is uploaded and configured.`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRING = (date: string) =>
+	`The Microsoft sign-in certificate expires on ${date}. Upload a renewed certificate to the app registration and configure it before then.`;
 export const AUTH_OR = "Or";
 export const AUTH_EMAIL = "Email";
 export const AUTH_EMAIL_PLACEHOLDER = "user@openlit.io";
