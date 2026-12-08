@@ -455,8 +455,11 @@ def test_sync_exception_through_with_block_still_ends_span():
     time.sleep(0.1)
     spans = exporter.get_finished_spans()
     assert len(spans) == 1, "an exception through the with-block must still end and export the span"
+    assert spans[0].status.status_code == StatusCode.ERROR
+    assert spans[0].attributes.get("error.type") == "RuntimeError"
 
 
+@pytest.mark.asyncio
 async def test_async_exception_through_with_block_still_ends_span():
     """The async twin: an exception through the async with-block must still
     end and export the span."""
@@ -475,3 +478,5 @@ async def test_async_exception_through_with_block_still_ends_span():
     time.sleep(0.1)
     spans = exporter.get_finished_spans()
     assert len(spans) == 1, "an exception through the async with-block must still end and export the span"
+    assert spans[0].status.status_code == StatusCode.ERROR
+    assert spans[0].attributes.get("error.type") == "RuntimeError"

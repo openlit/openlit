@@ -89,8 +89,9 @@ def async_messages(
             finally:
                 # Finalize on every exit: breaking out of the async loop, or
                 # an exception propagating through the async with-block,
-                # never hits StopAsyncIteration, so the span would leak.
-                self._finalize_streaming_span()
+                # never hits StopAsyncIteration, so the span would leak. Pass
+                # the exception so the span records ERROR status and error.type.
+                self._finalize_streaming_span(exc_value if exc_type else None)
 
         def __aiter__(self):
             return self

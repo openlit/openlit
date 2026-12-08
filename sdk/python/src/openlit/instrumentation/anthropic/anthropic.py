@@ -88,8 +88,9 @@ def messages(
             finally:
                 # Finalize on every exit: a break before exhaustion, or an
                 # exception propagating through the with-block, never hits
-                # StopIteration, so the span would leak otherwise.
-                self._finalize_streaming_span()
+                # StopIteration, so the span would leak otherwise. Pass the
+                # exception so the span records ERROR status and error.type.
+                self._finalize_streaming_span(exc_value if exc_type else None)
 
         def __iter__(self):
             return self
