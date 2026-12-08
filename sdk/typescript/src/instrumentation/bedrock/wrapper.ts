@@ -263,6 +263,7 @@ class BedrockWrapper extends BaseWrapper {
     let outputTokens = 0;
     let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
+    const toolBlocks = new Map<number, { id: string; name: string; args: string }>();
     const timestamps: number[] = [];
 
     const originalStream: AsyncIterable<any> = response.stream;
@@ -274,6 +275,19 @@ class BedrockWrapper extends BaseWrapper {
 
           if (event.contentBlockDelta?.delta?.text)
             llmResponse += event.contentBlockDelta.delta.text;
+          const toolStart = event.contentBlockStart?.start?.toolUse;
+          if (toolStart) {
+            toolBlocks.set(event.contentBlockStart.contentBlockIndex, {
+              id: toolStart.toolUseId || '',
+              name: toolStart.name || '',
+              args: '',
+            });
+          }
+          const toolDelta = event.contentBlockDelta?.delta?.toolUse;
+          if (toolDelta?.input) {
+            const block = toolBlocks.get(event.contentBlockDelta.contentBlockIndex);
+            if (block) block.args += toolDelta.input;
+          }
           if (event.messageStop?.stopReason)
             finishReason = mapFinishReason(event.messageStop.stopReason);
           if (event.metadata?.usage) {
@@ -294,8 +308,14 @@ class BedrockWrapper extends BaseWrapper {
             tbt = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length / 1000;
           }
 
+          const toolUseContent = Array.from(toolBlocks.values()).map((block) => {
+            let parsedInput = {};
+            try { parsedInput = JSON.parse(block.args); } catch { parsedInput = {}; }
+            return { toolUse: { toolUseId: block.id, name: block.name, input: parsedInput } };
+          });
+
           const result = {
-            output: { message: { content: [{ text: llmResponse }] } },
+            output: { message: { content: [{ text: llmResponse }, ...toolUseContent] } },
             stopReason: finishReason,
             usage: {
               inputTokens,
