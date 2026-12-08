@@ -157,6 +157,16 @@ describe("ClickHouseAdapter", () => {
 		expect(dbId).toBe("db-1");
 	});
 
+	it("getTraceSpans and getSpansBySession return each span once", async () => {
+		mockDataCollector.mockResolvedValue({ data: [] });
+		await adapter.getTraceSpans("t1");
+		await adapter.getSpansBySession("sess-1");
+		for (const [args] of mockDataCollector.mock.calls) {
+			const sql = (args as { query: string }).query;
+			expect(sql).toMatch(/ORDER BY Timestamp ASC\s+LIMIT 1 BY TraceId, SpanId\s+LIMIT 5000/);
+		}
+	});
+
 	it("getTraceSpans stays unbounded when the trace time is unknown", async () => {
 		mockDataCollector.mockResolvedValue({ data: [] });
 		await adapter.getTraceSpans("t1");

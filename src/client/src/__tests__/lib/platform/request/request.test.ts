@@ -225,7 +225,7 @@ describe('getRequests', () => {
     expect(listQuery).toContain('LIMIT 1 BY TraceId');
   });
 
-  it('keeps span-level counts when generation-health chips are off', async () => {
+  it('keeps span-level counts, one per distinct span, when generation-health chips are off', async () => {
     (dataCollector as jest.Mock)
       .mockResolvedValueOnce({ data: [{ total: 3 }], err: null })
       .mockResolvedValueOnce({ data: [], err: null });
@@ -234,8 +234,11 @@ describe('getRequests', () => {
 
     const countQuery = (dataCollector as jest.Mock).mock.calls[0][0].query as string;
     const listQuery = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
-    expect(countQuery).toContain('COUNT(*)');
-    expect(listQuery).not.toContain('LIMIT 1 BY TraceId');
+    expect(countQuery).toContain('uniqExact(TraceId, SpanId)');
+    expect(countQuery).not.toContain('COUNT(*)');
+    // Both the id page and the row read collapse duplicate exports of a span.
+    expect(listQuery.match(/LIMIT 1 BY TraceId, SpanId/g)).toHaveLength(2);
+    expect(listQuery).not.toMatch(/LIMIT 1 BY TraceId\s*\n/);
   });
 });
 
@@ -256,25 +259,34 @@ describe('getRequests id paging', () => {
     expect(query.match(/LIMIT 10/g)).toHaveLength(1);
   });
 
-  it('shows every row when a duplicate span straddles a page boundary', async () => {
+  it('shows every span exactly once when a span was exported twice', async () => {
     const pageSize = 3;
-    // Sorted result set: positions 2 and 3 are one span exported twice.
+    // Sorted stored rows: positions 2 and 3 are one span exported twice.
     const ids = ['a', 'b', 'dup', 'dup', 'c', 'd', 'e'];
+    const unique = (rows: string[]) => rows.filter((id, i) => rows.indexOf(id) === i);
+    // Simulates ClickHouse: LIMIT 1 BY collapses repeats before LIMIT/OFFSET.
     (dataCollector as jest.Mock).mockImplementation(async ({ query }) => {
-      if (!query.includes('OFFSET')) return { data: [{ total: ids.length }], err: null };
+      const limitBy = query.includes('LIMIT 1 BY TraceId, SpanId');
+      if (!query.includes('OFFSET')) {
+        const total = query.includes('uniqExact(TraceId, SpanId)') ? unique(ids).length : ids.length;
+        return { data: [{ total }], err: null };
+      }
       const offset = Number(query.match(/OFFSET (\d+)/)[1]);
-      const page = new Set(ids.slice(offset, offset + pageSize));
+      const sorted = limitBy ? unique(ids) : ids;
+      const page = new Set(sorted.slice(offset, offset + pageSize));
       const rows = ids.filter((id) => page.has(id));
-      const rowLimit = query.split('OFFSET')[1].match(/LIMIT (\d+)/);
-      return { data: rowLimit ? rows.slice(0, Number(rowLimit[1])) : rows, err: null };
+      return { data: limitBy ? unique(rows) : rows, err: null };
     });
 
-    const shown = new Set<string>();
-    for (let offset = 0; offset < ids.length; offset += pageSize) {
-      const { records } = await getRequests({ ...baseParams, limit: pageSize, offset });
-      (records as string[]).forEach((id) => shown.add(id));
+    const shown: string[] = [];
+    let total = 0;
+    for (let offset = 0; offset === 0 || offset < total; offset += pageSize) {
+      const result = await getRequests({ ...baseParams, limit: pageSize, offset });
+      total = result.total;
+      shown.push(...(result.records as string[]));
     }
-    expect(Array.from(shown)).toEqual(['a', 'b', 'dup', 'c', 'd', 'e']);
+    expect(total).toBe(6);
+    expect(shown).toEqual(['a', 'b', 'dup', 'c', 'd', 'e']);
   });
 
   it('applies the filter to the id page, not to the row read', async () => {
@@ -331,7 +343,12 @@ describe('getTraceSummaries', () => {
     expect(listQuery).toContain('t.Timestamp >= parseDateTimeBestEffort');
     expect(listQuery).toContain('LIMIT 10');
     expect(listQuery).toContain('OFFSET 0');
-    expect(listQuery.match(/LIMIT/g)).toHaveLength(1);
+    // One page LIMIT, plus the LIMIT 1 BY that drops duplicate span rows
+    // before span, error and token totals are aggregated.
+    expect(listQuery.match(/LIMIT \d+\n/g)).toHaveLength(1);
+    expect(listQuery).toContain('LIMIT 1 BY t.TraceId, t.SpanId');
+    expect(listQuery).toMatch(/LIMIT 1 BY t\.TraceId, t\.SpanId\s*\) AS t\s*GROUP BY t\.TraceId/);
+    expect(listQuery).not.toMatch(/SELECT \*\s+FROM \S+ AS t/);
     expect(listQuery).not.toContain('argMin(Events');
     expect(listQuery).not.toContain('argMin(Links');
     expect(listQuery).toContain('AS SpanCount');
@@ -486,6 +503,45 @@ describe('getHeirarchyViaSpanId', () => {
     (dataCollector as jest.Mock).mockResolvedValue({ data: [], err: null });
     const result = await getHeirarchyViaSpanId('span-1');
     expect(result.err).toBe('Span not found');
+  });
+
+  it('collapses duplicate span rows in the trace query and the tree', async () => {
+    const rootSpan = { SpanId: 'root-span', ParentSpanId: '', TraceId: 't1' };
+    const childSpan = { SpanId: 'child-span', ParentSpanId: 'root-span', TraceId: 't1' };
+
+    (dataCollector as jest.Mock)
+      .mockResolvedValueOnce({ data: [{ TraceId: 't1' }], err: null })
+      .mockResolvedValueOnce({ data: [rootSpan, childSpan, { ...childSpan }, { ...rootSpan }], err: null });
+
+    const result = await getHeirarchyViaSpanId('child-span');
+    const allSpansQuery = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    expect(allSpansQuery).toMatch(/ORDER BY Timestamp ASC\s+LIMIT 1 BY TraceId, SpanId\s+LIMIT 5000/);
+    const record = result.record as any;
+    expect(record.SpanId).toBe('root-span');
+    expect(record.children.map((c: any) => c.SpanId)).toEqual(['child-span']);
+  });
+
+  it('collapses duplicate spans in coding-agent sessions', async () => {
+    const tool = {
+      SpanId: 'tool',
+      ParentSpanId: 'root',
+      TraceId: 't1',
+      SpanName: 'coding_agent.tool.call',
+      SpanAttributes: { 'coding_agent.session.id': 'chat-1' },
+      Timestamp: 2,
+    };
+    (dataCollector as jest.Mock)
+      .mockResolvedValueOnce({
+        data: [{ TraceId: 't1', CodingSessionId: 'chat-1', CodingParentId: '' }],
+        err: null,
+      })
+      .mockResolvedValueOnce({ data: [tool, { ...tool }], err: null });
+
+    const result = await getHeirarchyViaSpanId('tool');
+    const allSpansQuery = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    // Both halves of the union drop repeats before their window LIMIT.
+    expect(allSpansQuery.match(/LIMIT 1 BY TraceId, SpanId/g)).toHaveLength(2);
+    expect((result.record as any).children.map((c: any) => c.SpanId)).toEqual(['tool']);
   });
 
   it('fetches all spans by traceId and builds hierarchy', async () => {

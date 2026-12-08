@@ -271,6 +271,7 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 			WHERE TraceId = '${escapeCH(traceId)}'
 			${spanTimestamp ? `AND ${traceWindowClause(spanTimestamp)}` : ""}
 			ORDER BY Timestamp ASC
+			LIMIT 1 BY TraceId, SpanId
 			LIMIT 5000`;
 		const result = await queryConnectorTraces(query, this.dbConfigId);
 		assertLegacyReadSucceeded(result);
@@ -290,6 +291,7 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 				OR SpanAttributes['coding_agent.agent.parent_id'] = '${s}')
 			${spanTimestamp ? `AND ${traceWindowClause(spanTimestamp)}` : ""}
 			ORDER BY Timestamp ASC
+			LIMIT 1 BY TraceId, SpanId
 			LIMIT 5000`;
 		const result = await queryConnectorTraces(query, this.dbConfigId);
 		assertLegacyReadSucceeded(result);

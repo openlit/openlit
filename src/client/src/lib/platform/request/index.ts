@@ -196,9 +196,10 @@ export async function getRequests(params: MetricParams) {
 	const oneRowPerTrace =
 		hasGenerationHealthFilter(params.selectedConfig?.generationHealth) ||
 		hasAgentLoopFilter(params.selectedConfig?.agentLoop);
+	// Count distinct spans, not rows: a span exported twice is one span.
 	const totalExpr = oneRowPerTrace
 		? "CAST(uniqExact(TraceId) AS INTEGER)"
-		: "CAST(COUNT(*) AS INTEGER)";
+		: "CAST(uniqExact(TraceId, SpanId) AS INTEGER)";
 
 	const countQuery = `SELECT ${totalExpr} AS total	FROM ${table}
 		WHERE ${where}`;
@@ -217,12 +218,12 @@ export async function getRequests(params: MetricParams) {
 		params.sorting && params.sorting.type && params.sorting.direction
 			? buildRequestsOrderByClause(params.sorting.type, params.sorting.direction)
 			: `ORDER BY Timestamp desc `;
-	const limitBy = oneRowPerTrace ? "LIMIT 1 BY TraceId" : "";
+	const limitBy = oneRowPerTrace ? "LIMIT 1 BY TraceId" : "LIMIT 1 BY TraceId, SpanId";
 
 	// Page on span identity first so the sort only touches the sort column,
 	// then read full rows (heavy map columns) for that page alone. The row read
-	// takes no LIMIT: the ids already bound it, and exact duplicate spans match
-	// the same id, so a LIMIT would push the page's last row off every page.
+	// takes no LIMIT: the ids already bound it. Duplicate exports of a span
+	// match the same id, so both reads collapse them with LIMIT 1 BY.
 	const query = `SELECT *	FROM ${table}
 		WHERE ${getTimeRangeWhereCondition(params) || "1"}
 		AND (Timestamp, TraceId, SpanId) IN (
@@ -331,8 +332,15 @@ export async function getTraceSummaries(params: MetricParams) {
 		CAST(count() AS INTEGER) AS SpanCount,
 		CAST(countIf(t.StatusCode IN ${TRACE_ERROR_STATUS}) AS INTEGER) AS ErrorCount,
 		${traceTokensSql()} AS TraceTokens
-	FROM ${table} AS t
-	WHERE ${timeWhere} AND t.TraceId IN (SELECT arrayJoin(page_ids))
+	FROM (
+		SELECT
+			TraceId, SpanId, ParentSpanId, TraceState, SpanName, SpanKind,
+			ServiceName, ResourceAttributes, ScopeName, ScopeVersion,
+			SpanAttributes, Timestamp, Duration, StatusCode, StatusMessage
+		FROM ${table} AS t
+		WHERE ${timeWhere} AND t.TraceId IN (SELECT arrayJoin(page_ids))
+		LIMIT 1 BY t.TraceId, t.SpanId
+	) AS t
 	GROUP BY t.TraceId
 	ORDER BY indexOf(page_ids, t.TraceId)`;
 
@@ -518,6 +526,7 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 			FROM ${table}
 			WHERE ${filterClause}
 			ORDER BY Timestamp DESC
+			LIMIT 1 BY TraceId, SpanId
 			LIMIT 8000
 		)
 		UNION DISTINCT
@@ -531,6 +540,7 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 				OR SpanAttributes['coding_agent.llm.turn.kind'] IN ('prompt', 'response', 'thought', 'user_prompt', 'assistant_only')
 			  )
 			ORDER BY Timestamp DESC
+			LIMIT 1 BY TraceId, SpanId
 			LIMIT 2000
 		)
 		`
@@ -539,6 +549,7 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 		FROM ${table}
 		WHERE ${filterClause}
 		ORDER BY Timestamp ASC
+		LIMIT 1 BY TraceId, SpanId
 		LIMIT 5000`;
 
 	const { data: allSpansRaw, err: allSpansErr } = await queryTracesSql(
@@ -587,6 +598,19 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 	return { err: null, record: heirarchy };
 }
 
+/** First row per (TraceId, SpanId); duplicate exports of a span collapse. */
+export function uniqueSpans<T extends { TraceId?: unknown; SpanId?: unknown }>(
+	rows: T[]
+): T[] {
+	const seen = new Set<string>();
+	return rows.filter((row) => {
+		const key = `${row?.TraceId ?? ""}:${row?.SpanId ?? ""}`;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
+
 /**
  * Coding-agent sessions span ≥ 1 trace because each hook invocation
  * historically produced its own trace. The session-detail UI needs a
@@ -599,7 +623,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
  * chat view flattens the tree anyway, and the timeline / tree views
  * still get a clean chronological list.
  */
-function buildCodingSessionHierarchy(spans: any[], sessionId: string) {
+function buildCodingSessionHierarchy(rows: any[], sessionId: string) {
+	const spans = uniqueSpans(rows);
 	if (spans.length === 0) return null;
 	const sessionSpan = spans.find(
 		(s) => s.SpanName === "coding_agent.session"
