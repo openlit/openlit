@@ -1,4 +1,4 @@
-import { dataCollector } from "@/lib/platform/common";
+import { dataCollector, intelligenceDataCollector } from "@/lib/platform/common";
 import getMessage from "@/constants/messages";
 import prisma from "@/lib/prisma";
 import asaw from "@/utils/asaw";
@@ -15,6 +15,34 @@ import { DEFAULT_MODELS_BY_PROVIDER } from "@/lib/platform/providers/default-mod
 import { consoleLog } from "@/utils/log";
 
 const MIGRATION_ID = "create-providers-and-provider-models-tables";
+
+/**
+ * Names of the legacy openground tables that exist in this database. Fresh
+ * installs never had them, so copying blindly makes ClickHouse log an
+ * UNKNOWN_TABLE error on every first startup. Returns null when the lookup
+ * itself fails, so callers keep the old try-and-ignore copy rather than
+ * silently dropping an upgraded install's data.
+ */
+async function existingLegacyTables(databaseConfigId: string): Promise<Set<string> | null> {
+	const { data, err } = await intelligenceDataCollector(
+		{
+			query: `
+				SELECT name
+				FROM system.tables
+				WHERE database = currentDatabase()
+					AND name IN ('${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}', '${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}')
+			`,
+		},
+		"query",
+		databaseConfigId
+	);
+	if (err || !Array.isArray(data)) return null;
+	return new Set(
+		data
+			.map((row) => String((row as { name?: unknown })?.name ?? ""))
+			.filter(Boolean)
+	);
+}
 
 /**
  * Creates the new independent provider management tables:
@@ -107,53 +135,45 @@ export default async function CreateProvidersMigration(databaseConfigId?: string
 		return { err: getMessage().OPERATION_FAILED };
 	}
 
-	// 3. Copy existing data from legacy openground_configs -> openlit_providers
-	// dataCollector returns { err } instead of throwing for missing tables.
-	try {
-		const copyConfigsQuery = `
-			INSERT INTO ${OPENLIT_PROVIDERS_TABLE_NAME}
-				(id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at)
-			SELECT id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at
-			FROM ${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}
-		`;
-		const copyConfigs = await dataCollector(
-			{ query: copyConfigsQuery },
-			"exec",
-			dbConfig.id
+	// 3 + 4. Copy rows from the legacy openground tables, but only when they
+	// exist. Pre-providers installs have them; fresh installs never did.
+	const legacyTables = await existingLegacyTables(dbConfig.id);
+	const legacyCopies = [
+		{
+			table: OPENLIT_OPENGROUND_CONFIG_TABLE_NAME,
+			query: `
+				INSERT INTO ${OPENLIT_PROVIDERS_TABLE_NAME}
+					(id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at)
+				SELECT id, user_id, provider, vault_id, model_id, is_active, created_at, updated_at
+				FROM ${OPENLIT_OPENGROUND_CONFIG_TABLE_NAME}
+			`,
+		},
+		{
+			table: OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME,
+			query: `
+				INSERT INTO ${OPENLIT_PROVIDER_MODELS_TABLE_NAME}
+					(id, provider, model_id, display_name, model_type, context_window,
+					 input_price_per_m_token, output_price_per_m_token, capabilities,
+					 is_default, created_by_user_id, created_at, updated_at)
+				SELECT
+					id, provider, model_id, display_name,
+					COALESCE(model_type, 'chat') as model_type,
+					context_window, input_price_per_m_token, output_price_per_m_token,
+					capabilities,
+					false as is_default,
+					created_by_user_id, created_at, updated_at
+				FROM ${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}
+			`,
+		},
+	];
+	for (const { table, query } of legacyCopies) {
+		if (legacyTables && !legacyTables.has(table)) continue;
+		const [copyErr, copyResult] = await asaw(
+			dataCollector({ query }, "exec", dbConfig.id)
 		);
-		if (copyConfigs?.err) {
-			consoleLog("Legacy openground_configs not found or empty — skipping copy");
+		if (copyErr || copyResult?.err) {
+			consoleLog(`Legacy ${table} could not be copied — skipping`);
 		}
-	} catch (e) {
-		consoleLog("Legacy openground_configs not found or empty — skipping copy");
-	}
-
-	// 4. Copy existing custom models from legacy custom_models -> openlit_provider_models
-	try {
-		const copyModelsQuery = `
-			INSERT INTO ${OPENLIT_PROVIDER_MODELS_TABLE_NAME}
-				(id, provider, model_id, display_name, model_type, context_window,
-				 input_price_per_m_token, output_price_per_m_token, capabilities,
-				 is_default, created_by_user_id, created_at, updated_at)
-			SELECT
-				id, provider, model_id, display_name,
-				COALESCE(model_type, 'chat') as model_type,
-				context_window, input_price_per_m_token, output_price_per_m_token,
-				capabilities,
-				false as is_default,
-				created_by_user_id, created_at, updated_at
-			FROM ${OPENLIT_OPENGROUND_CUSTOM_MODELS_TABLE_NAME}
-		`;
-		const copyModels = await dataCollector(
-			{ query: copyModelsQuery },
-			"exec",
-			dbConfig.id
-		);
-		if (copyModels?.err) {
-			consoleLog("Legacy openground_custom_models not found or empty — skipping copy");
-		}
-	} catch (e) {
-		consoleLog("Legacy openground_custom_models not found or empty — skipping copy");
 	}
 
 	// 5. Seed default models from the static registry.
