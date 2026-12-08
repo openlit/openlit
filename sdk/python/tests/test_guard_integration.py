@@ -7,7 +7,13 @@ import types
 import pytest
 
 from openlit.guard import _integration
-from openlit.guard._base import GuardDeniedError
+from openlit.guard._base import (
+    Guard,
+    GuardAction,
+    GuardDeniedError,
+    GuardPhase,
+    GuardResult,
+)
 from openlit.guard._integration import (
     GUARDED_METHODS,
     _extract_openai_input,
@@ -21,6 +27,44 @@ from openlit.guard._integration import (
 from openlit.guard._pipeline import Pipeline
 from openlit.guard.pii import PII
 from openlit.guard.prompt_injection import PromptInjection
+
+
+class _ExactDenyGuard(Guard):
+    """Test guard that denies one exact standalone block."""
+
+    name = "exact-deny"
+    phases = (GuardPhase.POSTFLIGHT,)
+
+    def __init__(self, denied_text):
+        super().__init__(action="deny")
+        self._denied_text = denied_text
+
+    def evaluate(self, text):
+        if text == self._denied_text:
+            return GuardResult(action=GuardAction.DENY)
+        return GuardResult()
+
+
+class _BlockFailureGuard(Guard):
+    """Test guard that fails only on one standalone block."""
+
+    name = "block-failure"
+    phases = (GuardPhase.POSTFLIGHT,)
+
+    def __init__(self, fail_text, secret):
+        super().__init__(action="redact")
+        self._fail_text = fail_text
+        self._secret = secret
+
+    def evaluate(self, text):
+        if text == self._fail_text:
+            raise RuntimeError("block evaluation failed")
+        if self._secret in text:
+            return GuardResult(
+                action=GuardAction.REDACT,
+                transformed_text=text.replace(self._secret, "[REDACTED]"),
+            )
+        return GuardResult()
 
 
 class TestExtractors:
@@ -409,6 +453,56 @@ class TestPostflightIntegration:
         _apply_postflight(pipeline, response, _extract_anthropic_output)
 
         assert response.content[1].text == "Email [REDACTED:email]"
+
+    def test_postflight_propagates_block_deny(self):
+        """A per-block denial is not discarded by a permissive combined result."""
+        pipeline = Pipeline(
+            guards=[PII(action="redact"), _ExactDenyGuard("denied block")],
+            fail_open=True,
+        )
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="alice@example.com"),
+                types.SimpleNamespace(text="denied block"),
+            ]
+        )
+
+        with pytest.raises(GuardDeniedError):
+            _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+    def test_postflight_strict_block_failure_propagates(self):
+        """Fail-closed errors on a later block are not swallowed."""
+        pipeline = Pipeline(
+            guards=[_BlockFailureGuard("second block", "SECRET")],
+            fail_open=False,
+        )
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="SECRET first"),
+                types.SimpleNamespace(text="second block"),
+            ]
+        )
+
+        with pytest.raises(RuntimeError, match="block evaluation failed"):
+            _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+    def test_postflight_fail_open_block_failure_keeps_response(self):
+        """Fail-open block errors still let the redacted response through."""
+        pipeline = Pipeline(
+            guards=[_BlockFailureGuard("second block", "SECRET")],
+            fail_open=True,
+        )
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="SECRET first"),
+                types.SimpleNamespace(text="second block"),
+            ]
+        )
+
+        _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+        assert response.content[0].text == "[REDACTED] first"
+        assert response.content[1].text == "second block"
 
 
 class TestAsyncMethodDetection:
