@@ -884,7 +884,7 @@ def common_chat_logic(
                 response_model=scope._response_model,
                 input_messages=input_msgs if capture_message_content else [],
                 output_messages=output_msgs if capture_message_content else [],
-                tool_definitions=tool_defs,
+                tool_definitions=tool_defs if capture_message_content else None,
                 server_address=scope._server_address,
                 server_port=scope._server_port,
                 **extra,

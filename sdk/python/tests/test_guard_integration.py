@@ -454,6 +454,29 @@ class TestPostflightIntegration:
 
         assert response.content[1].text == "Email [REDACTED:email]"
 
+    def test_postflight_redacts_pii_past_scan_limit_in_one_block(self):
+        """PII past the scan limit inside a single long block is still redacted."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        text = "Email alice@example.com " + "a " * 60_000 + "and bob@example.com end"
+        response = types.SimpleNamespace(content=[types.SimpleNamespace(text=text)])
+
+        _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+        redacted = response.content[0].text
+        assert "alice@example.com" not in redacted
+        assert "bob@example.com" not in redacted
+        assert redacted.endswith("and [REDACTED:email] end")
+
+    def test_preflight_redacts_pii_past_scan_limit(self):
+        """A long prompt is redacted in full, not only its scanned prefix."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        prompt = "a " * 60_000 + "reach me at bob@example.com"
+        kwargs = {"messages": [{"role": "user", "content": prompt}]}
+
+        kwargs, _result = _apply_preflight(pipeline, kwargs, _extract_openai_input)
+
+        assert kwargs["messages"][0]["content"].endswith("reach me at [REDACTED:email]")
+
     def test_postflight_propagates_block_deny(self):
         """A per-block denial is not discarded by a permissive combined result."""
         pipeline = Pipeline(

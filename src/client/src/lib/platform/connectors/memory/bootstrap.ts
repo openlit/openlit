@@ -1,5 +1,5 @@
 /**
- * Adapter bootstrap for CE memory connectors: Claude, LangGraph, Letta, Mem0, MemCode, and Zep.
+ * Adapter bootstrap for CE memory connectors: Claude, Cognee, LangGraph, Letta, Mem0, MemCode, Supermemory, and Zep.
  * Enterprise builds may contribute additional factories through the
  * neutral extension hook.
  */
@@ -15,6 +15,8 @@ import {
 	registerMemoryAdapterFactory,
 } from "./registry";
 import { zepAdapterFactory } from "./zep/adapter";
+import { cogneeAdapterFactory } from "./cognee/adapter";
+import { supermemoryAdapterFactory } from "./supermemory/adapter";
 import { registerMemoryConnectorTypes } from "./index";
 
 const VENDOR_FACTORIES = [
@@ -24,6 +26,8 @@ const VENDOR_FACTORIES = [
 	mem0AdapterFactory,
 	memcodeAdapterFactory,
 	zepAdapterFactory,
+	cogneeAdapterFactory,
+	supermemoryAdapterFactory,
 ];
 
 let registered = false;
@@ -42,7 +46,9 @@ export function ensureMemoryAdaptersRegistered(): void {
 		hasMemoryAdapterFactory("letta") &&
 		hasMemoryAdapterFactory("mem0") &&
 		hasMemoryAdapterFactory("memcode") &&
-		hasMemoryAdapterFactory("zep")
+		hasMemoryAdapterFactory("zep") &&
+		hasMemoryAdapterFactory("cognee") &&
+		hasMemoryAdapterFactory("supermemory")
 	) {
 		return;
 	}
