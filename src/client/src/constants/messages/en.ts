@@ -3109,7 +3109,7 @@ export const SCANNER_LAST_DURATION = "Last job duration";
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
 export const MEMORY_CONNECTOR_LETTA_DESCRIPTION =
-	"Browse and search agent archival memory stored in Letta.";
+	"Browse, search, and edit agent archival memory stored in Letta.";
 export const MEMORY_CONNECTOR_MEM0_DESCRIPTION =
 	"Store and search long-term agent memories with Mem0.";
 export const MEMORY_CONNECTOR_MEMCODE_DESCRIPTION =
