@@ -622,7 +622,7 @@ def process_chat_response(
 
     # Handle token usage including reasoning tokens and cached tokens
     usage = response_dict.get("usage") or {}
-    prompt_tokens_details = usage.get("prompt_tokens_details", {})
+    prompt_tokens_details = usage.get("prompt_tokens_details") or {}
     scope._cache_read_input_tokens = prompt_tokens_details.get("cached_tokens", 0)
     scope._cache_creation_input_tokens = (
         usage.get("cache_creation_input_tokens", 0) or 0

@@ -157,11 +157,23 @@ class Guard(ABC):
         if not self.supports_phase(phase):
             return GuardResult(guard_name=self.name)
 
-        capped = text[: self._max_scan_length] if self._max_scan_length else text
+        truncated_tail = ""
+        if self._max_scan_length and len(text) > self._max_scan_length:
+            capped = text[: self._max_scan_length]
+            truncated_tail = text[self._max_scan_length :]
+        else:
+            capped = text
 
         start = time.perf_counter()
         result = self.evaluate(capped)
         elapsed_ms = (time.perf_counter() - start) * 1000
+
+        # When the scan cap truncated the input and the guard redacted, re-append
+        # the untouched tail so redaction never silently drops content beyond the
+        # cap. (Detection past the cap is still best-effort — see max_scan_length.)
+        transformed_text = result.transformed_text
+        if transformed_text is not None and truncated_tail:
+            transformed_text = transformed_text + truncated_tail
 
         return GuardResult(
             action=result.action,
@@ -169,7 +181,7 @@ class Guard(ABC):
             guard_name=self.name,
             classification=result.classification,
             explanation=result.explanation,
-            transformed_text=result.transformed_text,
+            transformed_text=transformed_text,
             latency_ms=round(elapsed_ms, 3),
         )
 

@@ -907,6 +907,7 @@ export const OPENGROUND_MODEL_ID = "Model ID";
 export const OPENGROUND_MODEL_DISPLAY_NAME = "Display Name";
 export const OPENGROUND_CONTEXT_WINDOW = "Context Window";
 export const OPENGROUND_INPUT_PRICE_PER_M_TOKENS = "Input Price (per 1M tokens)";
+export const OPENGROUND_MODEL_TYPE_VIDEOS = "Videos";
 export const OPENGROUND_OUTPUT_PRICE_PER_M_TOKENS = "Output Price (per 1M tokens)";
 export const OPENGROUND_CACHE_READ_PRICE_PER_M_TOKENS =
 	"Cache Read Price (per 1M tokens)";
@@ -2852,6 +2853,8 @@ export const MEMORY_CONNECTOR_CONTENT_REQUIRED =
 export const MEMORY_CONNECTOR_QUERY_REQUIRED = "A memory search query is required.";
 export const MEMORY_CONNECTOR_SESSION_REQUIRED =
 	"A session id is required for this memory connector.";
+export const MEMORY_CONNECTOR_AGENT_REQUIRED =
+	"An agent id is required for this memory connector.";
 export const MEMORY_CONNECTOR_FILTER_REQUIRED =
 	"A user, agent, or session is required to list memories.";
 export const MEMORY_CONNECTOR_INLINE_SECRET_REQUIRED =
@@ -3095,6 +3098,8 @@ export const SCANNER_LAST_REF = "Last scanned ref";
 export const SCANNER_LAST_DURATION = "Last job duration";
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
+export const MEMORY_CONNECTOR_LETTA_DESCRIPTION =
+	"Browse and search agent archival memory stored in Letta.";
 export const MEMORY_CONNECTOR_MEM0_DESCRIPTION =
 	"Store and search long-term agent memories with Mem0.";
 export const MEMORY_CONNECTOR_MEMCODE_DESCRIPTION =
@@ -3106,6 +3111,8 @@ export const MEMORY_CONNECTOR_FIELD_PROJECT_ID = "Mem0 project ID";
 export const MEMORY_CONNECTOR_FIELD_STORE_ID = "Memory store";
 export const MEMORY_CONNECTOR_AUTH_HELP_CLAUDE =
 	"Use an Anthropic API key. Memory store calls send x-api-key with the agent-memory beta header.";
+export const MEMORY_CONNECTOR_AUTH_HELP_LETTA =
+	"Use a Letta Cloud API key. A self-hosted Letta server uses its server password with the same Bearer authentication.";
 export const MEMORY_CONNECTOR_AUTH_HELP_MEM0 =
 	"Use a Mem0 Platform API key. Self-hosted Mem0 can use a custom endpoint with the same Token authentication.";
 export const MEMORY_CONNECTOR_MEMCODE_NO_TEST_ROUTE =
@@ -3427,6 +3434,11 @@ export const DATA_SOURCE_SETUP_GUIDES: Record<string, { summary: string; steps: 
 		steps: ["Create an Anthropic API key with access to Memory Stores.", "Paste the API key into the credentials field.", "Save the connector, then pick a memory store when browsing or adding memories."],
 		docsUrl: "https://platform.claude.com/docs/en/managed-agents/memory",
 	},
+	letta: {
+		summary: "Connect OpenLIT to Letta for agent archival memory.",
+		steps: ["Create a Letta Cloud API key, or point the endpoint at a self-hosted Letta server and use its server password.", "Paste the key into the credentials field.", "Save the connector, then pick an agent on the Memory page — Letta scopes archival passages per agent."],
+		docsUrl: "https://docs.letta.com/api-reference",
+	},
 	mem0: {
 		summary: "Connect OpenLIT to Mem0 for long-term agent memory.",
 		steps: ["Create a Mem0 Platform API key, or point the endpoint at a self-hosted Mem0 service.", "Paste the API key into the credentials field. It is stored in the OpenLIT vault.", "Optionally set organization and project IDs for a Mem0 Platform workspace, then test the connection."],
@@ -3531,6 +3543,26 @@ export const DATA_SOURCE_BINDING_FAILED = "Failed to update signal routing.";
 export const DATA_SOURCE_LOAD_FAILED = "Failed to load data sources.";
 export const DATA_SOURCE_RETRY = "Try again";
 
+export const INGESTION_VERIFY_TITLE = "Verify trace ingestion";
+export const INGESTION_VERIFY_DESCRIPTION = "After setting up your project and environment, run one sample trace from a terminal that can reach your OTLP receiver. An HTTP success means the receiver accepted it; use Verify to check that it was stored in this environment.";
+export const INGESTION_VERIFY_ENDPOINTS = "Use the receiver on this host or replace the HTTP endpoint in the command. The gRPC endpoint is shown for SDK configuration; this sample sends over HTTP.";
+export const INGESTION_VERIFY_HTTP_LABEL = "HTTP:";
+export const INGESTION_VERIFY_GRPC_LABEL = "gRPC:";
+export const INGESTION_VERIFY_ENVIRONMENT = "Environment name";
+export const INGESTION_VERIFY_COMMAND = "Copy and run this Python snippet, then verify the trace below. It does not contain your API key.";
+export const INGESTION_VERIFY_RECEIVER_NOTE = "If the receiver rejects the trace, the command prints its HTTP status and error. Check its endpoint and API key before verifying here.";
+export const INGESTION_VERIFY_BUTTON = "Verify stored trace";
+export const INGESTION_VERIFY_CHECKING = "Checking this environment for the trace...";
+export const INGESTION_VERIFY_MISSING = "No stored trace found yet. Confirm the receiver accepted it, check the environment, then try again.";
+export const INGESTION_VERIFY_ERROR = "Could not check this environment's telemetry source. Check the data source connection and try again.";
+export const INGESTION_VERIFY_FOUND = "Stored trace found.";
+export const INGESTION_VERIFY_LAST_SEEN = "Last ingested trace time:";
+export const INGESTION_VERIFY_OPEN_TRACE = "Open the trace";
+export const GETTING_STARTED_CONTENT_CAPTURE_TITLE = "Check what your traces include.";
+export const GETTING_STARTED_CONTENT_CAPTURE_WARNING =
+	"The Python SDK captures full prompts and responses by default (capture_message_content=True). If this application sends sensitive content, switch capture off before running it.";
+export const GETTING_STARTED_CONTENT_CAPTURE_OPTIONS =
+	"For shorter captured content, set max_content_length. The PII guard can redact prompts before export, but it does not guarantee response content is redacted in stored traces.";
 export const API_KEY_FULL_ACCESS = "Full access";
 export const API_KEY_ACCESS_SELECT_FEATURE = "Select at least one feature.";
 export const API_KEY_FEATURE_ACCESS_DENIED =
