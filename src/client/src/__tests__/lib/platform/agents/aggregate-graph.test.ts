@@ -292,8 +292,33 @@ describe("getAggregateGraph", () => {
 		const { query } = mockIntelligenceDataCollector.mock.calls[0][0] as {
 			query: string;
 		};
-		expect(query).toContain("SpanAttributes['gen_ai.agent.name'] = 'planner'");
-		expect(query).toContain("ResourceAttributes['gen_ai.agent.name'] = 'planner'");
+		expect(query).toContain("trimBoth(SpanAttributes['gen_ai.agent.name'])");
+		expect(query).toContain("'planner')");
+	});
+
+	it("resolves named-agent membership by time, not by the version stamp", async () => {
+		await getAggregateGraph({
+			serviceName: "api",
+			agentName: "planner",
+			environment: "production",
+			clusterId: "default",
+			versionFilter: {
+				versionHash: "v1",
+				firstSeen: "2026-12-08 10:00:00",
+				lastSeen: "2026-12-08 11:00:00",
+				hasAttributeSpans: true,
+			},
+		});
+
+		const { query } = mockIntelligenceDataCollector.mock.calls[0][0] as {
+			query: string;
+		};
+		const membership = query.slice(query.indexOf("TraceId IN ("), query.indexOf("HAVING"));
+		expect(membership).toContain(
+			"Timestamp >= parseDateTimeBestEffort('2026-12-08 10:00:00') - INTERVAL 1 HOUR"
+		);
+		expect(membership).not.toContain("openlit.agent.version_hash");
+		expect(membership).toContain("ResourceAttributes['deployment.environment'] = 'production'");
 	});
 
 	it("uses default environment and 24h fallback without a version filter", async () => {

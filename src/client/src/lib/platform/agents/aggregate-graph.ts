@@ -21,6 +21,7 @@ import {
 	OTEL_TRACES_TABLE_NAME,
 } from "@/lib/platform/common";
 import { buildVersionWhereClause } from "./version-filter";
+import { buildVersionTimeLowerBound } from "./version-where";
 import {
 	agentScopeSqlPredicate,
 	deploymentEnvironmentSqlPredicate,
@@ -75,6 +76,8 @@ export interface AggregateGraphParams {
 	serviceName: string;
 	/** Named agent inside the service; empty for a service-level agent. */
 	agentName?: string;
+	/** Cluster of the agent row; scopes named-agent membership. */
+	clusterId?: string;
 	environment?: string;
 	versionFilter?: VersionFilter | null;
 	dbConfigId?: string;
@@ -266,9 +269,15 @@ export async function getAggregateGraph(
 		WHERE ${agentScopeSqlPredicate({
 			serviceName: params.serviceName,
 			agentName: params.agentName,
+			...(params.agentName
+				? { environment: params.environment, clusterId: params.clusterId }
+				: {}),
 			table: OTEL_TRACES_TABLE_NAME,
+			// Membership must see the span that names the agent even when
+			// only its children carry the version stamp, so bound it by time
+			// alone rather than by the version predicate.
 			timePredicate: versionClause
-				? `(${versionClause})`
+				? buildVersionTimeLowerBound(params.versionFilter)
 				: recentFallback,
 			escape,
 		})}

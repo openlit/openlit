@@ -745,13 +745,20 @@ describe("named agents inside one service", () => {
 
 		const traceQuery = (mockedDataCollector.mock.calls[0][0] as any).query as string;
 		expect(traceQuery).toContain("ServiceName = 'support-bot'");
-		expect(traceQuery).toContain("ResourceAttributes['gen_ai.agent.name'] = 'triage'");
-		expect(traceQuery).toContain("SpanAttributes['gen_ai.agent.name'] = 'triage'");
+		// Span-level names win over the process-wide resource name.
+		expect(traceQuery).toContain("trimBoth(SpanAttributes['gen_ai.agent.name'])");
+		expect(traceQuery).toContain("trimBoth(ResourceAttributes['gen_ai.agent.name'])");
+		expect(traceQuery).toContain("HAVING has(");
+		expect(traceQuery).toContain("'triage')");
 		expect(traceQuery).toContain("TraceId IN");
+		// Named agents are scoped to their own deployment.
+		expect(traceQuery).toContain("ResourceAttributes['deployment.environment'] = 'production'");
+		expect(traceQuery).toContain("ResourceAttributes['k8s.cluster.name']");
 
 		const logsQuery = (mockedDataCollector.mock.calls[1][0] as any).query as string;
 		expect(logsQuery).toContain("FROM otel_logs");
 		expect(logsQuery).toContain("TraceId IN");
+		expect(logsQuery).toContain("ResourceAttributes['deployment.environment'] = 'production'");
 
 		const { computeAgentKey } = await import("@/lib/platform/agents/agent-key");
 		expect(result?.agent_name).toBe("triage");
@@ -786,7 +793,8 @@ describe("named agents inside one service", () => {
 		await getVersionTimeline("agentkey", { windowHours: 24 });
 
 		const timelineQuery = (mockedDataCollector.mock.calls[2][0] as any).query as string;
-		expect(timelineQuery).toContain("SpanAttributes['gen_ai.agent.name'] = 'writer'");
+		expect(timelineQuery).toContain("has(");
+		expect(timelineQuery).toContain("'writer')");
 	});
 
 	it("escapes agent names in the scope predicate", async () => {

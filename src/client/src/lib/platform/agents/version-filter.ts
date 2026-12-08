@@ -50,6 +50,7 @@ function toClickHouseDateTime(value: string | Date): string {
 interface AttributeProbeParams {
 	serviceName: string;
 	agentName?: string;
+	clusterId?: string;
 	environment: string;
 	versionHash: string;
 	firstSeen: string;
@@ -130,6 +131,9 @@ async function probeAttributeStamping(
 		WHERE ${agentScopeSqlPredicate({
 			serviceName: params.serviceName,
 			agentName: params.agentName,
+			...(params.agentName
+				? { environment: params.environment, clusterId: params.clusterId }
+				: {}),
 			table: OTEL_TRACES_TABLE_NAME,
 			timePredicate: `Timestamp BETWEEN parseDateTimeBestEffort('${first}') AND parseDateTimeBestEffort('${last}')`,
 			escape,
@@ -175,6 +179,7 @@ export async function getVersionWindow(
 			? await probeAttributeStamping({
 					serviceName: agent.service_name,
 					agentName: agent.agent_name,
+					clusterId: agent.cluster_id,
 					environment: agent.environment,
 					versionHash,
 					firstSeen: version.first_seen,

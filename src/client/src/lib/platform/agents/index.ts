@@ -23,6 +23,7 @@ import type {
 import { POLICY_DETAIL, POLICY_LIST, swr } from "./cache";
 import { normalizeDeploymentEnvironment } from "./agent-key";
 import { agentsLogger } from "./logger";
+import { withAgentNameColumn } from "./schema-ready";
 import { AGENTS_SUMMARY_TABLE } from "./table-details";
 import { escapeClickHouseString } from "@/lib/clickhouse-escape";
 import { recomputeCodingAgentsForWindow } from "./materialize";
@@ -439,7 +440,10 @@ async function loadAgents(params: ListAgentsParams): Promise<ListAgentsResult> {
 		SETTINGS join_use_nulls = 1
 	`;
 
-	const res = await intelligenceDataCollector({ query }, "query", params.dbConfigId);
+	const res = await withAgentNameColumn(
+		() => intelligenceDataCollector({ query }, "query", params.dbConfigId),
+		params.dbConfigId
+	);
 	if (res.err) {
 		agentsLogger.error("list_agents_failed", {
 			err: res.err,
@@ -614,7 +618,10 @@ async function loadAgent(
 		LIMIT 1
 		SETTINGS join_use_nulls = 1
 	`;
-	const res = await intelligenceDataCollector({ query }, "query", dbConfigId);
+	const res = await withAgentNameColumn(
+		() => intelligenceDataCollector({ query }, "query", dbConfigId),
+		dbConfigId
+	);
 	if (res.err) {
 		agentsLogger.error("get_agent_failed", {
 			err: res.err,

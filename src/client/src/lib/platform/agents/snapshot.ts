@@ -9,6 +9,7 @@
 
 import { createHash } from "crypto";
 import { agentsLogger } from "./logger";
+import { withAgentNameColumn } from "./schema-ready";
 
 /**
  * Format a Date/string/number as `YYYY-MM-DD HH:mm:ss` for ClickHouse DateTime
@@ -43,6 +44,7 @@ import type {
 } from "@/types/agents";
 import {
 	agentScopeSqlPredicate,
+	canonicalAgentName,
 	computeAgentKey,
 	deploymentEnvironmentSqlPredicate,
 	normalizeDeploymentEnvironment,
@@ -219,16 +221,20 @@ async function fetchToolDefinitionsFromLogs(
 	serviceName: string,
 	lookbackMinutes: number,
 	dbConfigId?: string,
-	agentName?: string
+	agent?: { agentName?: string; environment?: string; clusterId?: string }
 ): Promise<AgentTool[]> {
-	// A named agent shares its service with other agents, so only read the
-	// inference events that belong to its traces.
+	// A named agent shares its service with other agents (and possibly other
+	// deployments of itself), so only read the inference events that belong
+	// to its traces in its own environment and cluster.
+	const agentName = agent?.agentName;
 	const agentTraceScope = agentName
 		? `AND TraceId IN (
 				SELECT TraceId FROM ${OTEL_TRACES_TABLE_NAME}
 				WHERE ${agentScopeSqlPredicate({
 					serviceName,
 					agentName,
+					environment: agent?.environment,
+					clusterId: agent?.clusterId,
 					table: OTEL_TRACES_TABLE_NAME,
 					timePredicate: `Timestamp >= now() - INTERVAL ${lookbackMinutes} MINUTE`,
 					escape,
@@ -278,6 +284,7 @@ export async function deriveSnapshot(
 	);
 	const env = normalizeDeploymentEnvironment(params.environment);
 	const cluster = params.clusterId || "default";
+	const agentName = canonicalAgentName(params.agentName);
 
 	const query = `
 		SELECT
@@ -312,6 +319,10 @@ export async function deriveSnapshot(
 		WHERE ${agentScopeSqlPredicate({
 			serviceName: params.serviceName,
 			agentName: params.agentName,
+			// Named agents are keyed per deployment, so their snapshot must
+			// not read sibling environments or clusters. Service-level rows
+			// keep their historical service-wide scope.
+			...(agentName ? { environment: env, clusterId: cluster } : {}),
 			table: OTEL_TRACES_TABLE_NAME,
 			timePredicate: `Timestamp >= now() - INTERVAL ${lookback} MINUTE`,
 			escape,
@@ -369,7 +380,9 @@ export async function deriveSnapshot(
 			params.serviceName,
 			lookback,
 			params.dbConfigId,
-			params.agentName
+			agentName
+				? { agentName, environment: env, clusterId: cluster }
+				: undefined
 		);
 		if (logTools.length) {
 			tools = logTools;
@@ -404,9 +417,9 @@ export async function deriveSnapshot(
 	});
 
 	return {
-		agent_key: computeAgentKey(cluster, env, params.serviceName, params.agentName),
+		agent_key: computeAgentKey(cluster, env, params.serviceName, agentName),
 		service_name: params.serviceName,
-		agent_name: params.agentName || "",
+		agent_name: agentName,
 		environment: env,
 		cluster_id: cluster,
 		system_prompt: row.system_prompt || "",
@@ -685,7 +698,10 @@ export async function getVersionTimeline(
 			WHERE agent_key = '${escape(agentKey)}'
 			LIMIT 1
 		`;
-		const r = await intelligenceDataCollector({ query: q }, "query", options.dbConfigId);
+		const r = await withAgentNameColumn(
+			() => intelligenceDataCollector({ query: q }, "query", options.dbConfigId),
+			options.dbConfigId
+		);
 		return (r.data as Array<{
 			service_name: string;
 			agent_name?: string;
@@ -729,6 +745,9 @@ export async function getVersionTimeline(
 			AND ${agentScopeSqlPredicate({
 				serviceName: agentRow.service_name,
 				agentName: agentRow.agent_name,
+				...(agentRow.agent_name
+					? { environment: agentRow.environment, clusterId: agentRow.cluster_id }
+					: {}),
 				table: OTEL_TRACES_TABLE_NAME,
 				timePredicate: `Timestamp >= now() - INTERVAL ${windowHours} HOUR`,
 				escape,
