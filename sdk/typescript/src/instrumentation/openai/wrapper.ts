@@ -191,7 +191,6 @@ class OpenAIWrapper extends BaseWrapper {
           completion_tokens: 0,
           total_tokens: 0,
           completion_tokens_details: {
-            reasoning_tokens: 0,
             audio_tokens: 0,
           },
           prompt_tokens_details: {
@@ -450,6 +449,20 @@ class OpenAIWrapper extends BaseWrapper {
     const outputTokens = result.usage.completion_tokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    const reasoningTokens = result.usage.completion_tokens_details?.reasoning_tokens;
+    if (typeof reasoningTokens === 'number') {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, true);
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS, reasoningTokens);
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        Math.max(outputTokens - reasoningTokens, 0)
+      );
+      if (reasoningTokens > 0) {
+        span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, reasoningTokens);
+      }
+    } else {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, false);
+    }
     
     if (cacheReadTokens) {
       span.setAttribute(
