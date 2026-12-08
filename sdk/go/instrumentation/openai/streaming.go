@@ -37,16 +37,20 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
+		retErr := fmt.Errorf("failed to marshal request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
 		span.End()
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
+		return nil, retErr
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/chat/completions", bytes.NewReader(reqBody))
 	if err != nil {
+		retErr := fmt.Errorf("failed to create request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
 		span.End()
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, retErr
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -55,15 +59,18 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
+		retErr := fmt.Errorf("failed to execute request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
 		span.End()
-		return nil, fmt.Errorf("failed to execute request: %w", err)
+		return nil, retErr
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
 		err := fmt.Errorf("API error: %s - %s", httpResp.Status, string(body))
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%d", httpResp.StatusCode)))
 		helpers.RecordError(span, err)
 		span.End()
 		return nil, err

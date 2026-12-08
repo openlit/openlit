@@ -524,7 +524,7 @@ func setupSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
 	return sr
 }
 
-func assertStreamFailureSpan(t *testing.T, sr *tracetest.SpanRecorder) {
+func assertStreamFailureSpan(t *testing.T, sr *tracetest.SpanRecorder, wantErrType string) {
 	t.Helper()
 	ended := sr.Ended()
 	if len(ended) != 1 {
@@ -542,6 +542,9 @@ func assertStreamFailureSpan(t *testing.T, sr *tracetest.SpanRecorder) {
 	}
 	if !hasException {
 		t.Errorf("want an exception event on the span, got %d events", len(span.Events()))
+	}
+	if got := attrString(span, semconv.ErrorType); got != wantErrType {
+		t.Errorf("error.type: want %q, got %q", wantErrType, got)
 	}
 }
 
@@ -565,7 +568,7 @@ func TestCreateMessage_Streaming_Error_SpanStatus(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		assertStreamFailureSpan(t, sr)
+		assertStreamFailureSpan(t, sr, "401")
 	})
 
 	t.Run("transport error", func(t *testing.T) {
@@ -585,7 +588,7 @@ func TestCreateMessage_Streaming_Error_SpanStatus(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		assertStreamFailureSpan(t, sr)
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
 	})
 
 	t.Run("marshal error", func(t *testing.T) {
@@ -602,7 +605,7 @@ func TestCreateMessage_Streaming_Error_SpanStatus(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		assertStreamFailureSpan(t, sr)
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
 	})
 
 	t.Run("invalid base URL", func(t *testing.T) {
@@ -619,7 +622,7 @@ func TestCreateMessage_Streaming_Error_SpanStatus(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
-		assertStreamFailureSpan(t, sr)
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
 	})
 }
 
