@@ -18,17 +18,17 @@ def _tracer():
 
 
 def _kwargs():
-    return dict(
-        request_model="mistral-small-latest",
-        pricing_info=None,
-        server_port=443,
-        server_address="api.mistral.ai",
-        environment="default",
-        application_name="test",
-        metrics=None,
-        start_time=time.time(),
-        disable_metrics=True,
-    )
+    return {
+        "request_model": "mistral-small-latest",
+        "pricing_info": None,
+        "server_port": 443,
+        "server_address": "api.mistral.ai",
+        "environment": "default",
+        "application_name": "test",
+        "metrics": None,
+        "start_time": time.time(),
+        "disable_metrics": True,
+    }
 
 
 def _chat_response(usage):
