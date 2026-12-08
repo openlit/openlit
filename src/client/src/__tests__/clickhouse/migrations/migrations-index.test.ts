@@ -29,6 +29,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/seed-orcarouter-provider-migration",
   "@/clickhouse/migrations/seed-typesafe-provider-migration",
   "@/clickhouse/migrations/add-openai-compatible-provider-migration",
+  "@/clickhouse/migrations/seed-google-media-models-migration",
   "@/clickhouse/migrations/encrypt-vault-values-migration",
   "@/clickhouse/migrations/add-chat-conversation-type-migration",
   "@/clickhouse/migrations/add-chat-message-model-attribution-migration",
@@ -125,5 +126,22 @@ describe("ClickHouse migration orchestration", () => {
       'ClickHouse migration "seed-typesafe-provider" failed: seed failed',
     );
     expect(mockMigration).toHaveBeenCalledTimes(27);
+  });
+
+  it("seeds Google media models after the provider seeds and stops if it fails", async () => {
+    let callCount = 0;
+    mockMigration.mockImplementation(async () => {
+      callCount += 1;
+      // TypeSafe seed (27), openai-compatible provider (28), then this seed.
+      if (callCount === 29) return { err: "seed failed" };
+      return { migrationExist: true };
+    });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-google-media-models" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(29);
   });
 });
