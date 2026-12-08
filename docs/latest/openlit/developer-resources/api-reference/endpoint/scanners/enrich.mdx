@@ -1,0 +1,14 @@
+---
+title: 'Enrich a finding'
+openapi: 'POST /api/scanners/{id}/enrich'
+---
+
+Start a Trustabl Enrich run on one finding of a scan job. OpenLIT downloads the repository on the server, runs `trustabl enrich --apply --diff` with the provider key from Vault, re-checks the rule, and stores the diff for review. The response returns the **running** run at once; poll [Get Enrich run](/latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-run) until it finishes.
+
+Do not send a provider key in the body — the key is read from Vault. Nothing is committed or pushed. One run per connector can be active at a time, and a run stops after 10 minutes.
+
+The re-check uses the options of the scan that reported the finding, except `detectors`, `verbose` and `noRulesUpdate`.
+
+Secret findings (rule ids that start with `SECRET-`) are refused before a run starts. The response is `400` with the message "Enrich can't fix secret findings: it would send the secret to the model provider. Remove the secret and rotate it, then run the Analyzer again."
+
+See [Scanner connectors](/latest/openlit/connectors/scanner#enrich-a-finding) for setup.
