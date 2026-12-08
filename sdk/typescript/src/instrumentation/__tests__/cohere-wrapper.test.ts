@@ -633,6 +633,49 @@ describe('CohereWrapper', () => {
       );
     });
 
+    it('passes cached tokens to the cost calculation as part of billed input', async () => {
+      await callSetter({
+        text: 'Pong',
+        usage: { billed_units: { input_tokens: 30, output_tokens: 9 }, cached_tokens: 18 },
+      });
+
+      expect(OpenLitHelper.getChatModelCost).toHaveBeenCalledWith(
+        'command-r',
+        expect.anything(),
+        30,
+        9,
+        18,
+        0,
+        true
+      );
+    });
+
+    it('adds cached tokens to the inference event', async () => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = false;
+      (OpenlitConfig as any).captureMessageContent = false;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.3);
+      const emit = jest.spyOn(OpenLitHelper, 'emitInferenceEvent').mockImplementation(() => {});
+
+      await CohereWrapper._chatCommonSetter({
+        args: [{ model: 'command-r', message: 'Ping' }],
+        genAIEndpoint: 'cohere.chat',
+        result: {
+          text: 'Pong',
+          usage: { billed_units: { input_tokens: 30, output_tokens: 9 }, cached_tokens: 18 },
+        },
+        span,
+      });
+
+      expect(emit).toHaveBeenCalledWith(
+        span,
+        expect.objectContaining({
+          [SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: 18,
+        })
+      );
+    });
+
     it('sets nothing when the provider reports no cached tokens', async () => {
       await callSetter({
         text: 'Pong',
