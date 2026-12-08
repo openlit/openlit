@@ -2,6 +2,13 @@ import { MetricParams } from "../common";
 import { getSummaryBucket } from "../observability";
 import { queryTracesSql, tracesTableRef } from "../traces/clickhouse-read";
 import {
+	SPAN_ERROR_STATUSES,
+	dedupedSpanSummaryRowsSql,
+	limitOneBySpanSql,
+	spanCopyOrderSql,
+	spanKeySql,
+} from "../traces/span-copies";
+import {
 	getTraceMappingKeyFullPath,
 	getTraceMappingKeyFullPaths,
 	buildHierarchy,
@@ -196,9 +203,10 @@ export async function getRequests(params: MetricParams) {
 	const oneRowPerTrace =
 		hasGenerationHealthFilter(params.selectedConfig?.generationHealth) ||
 		hasAgentLoopFilter(params.selectedConfig?.agentLoop);
+	// Count distinct spans, not rows: a span exported twice is one span.
 	const totalExpr = oneRowPerTrace
 		? "CAST(uniqExact(TraceId) AS INTEGER)"
-		: "CAST(COUNT(*) AS INTEGER)";
+		: `CAST(uniqExact(TraceId, ${spanKeySql()}) AS INTEGER)`;
 
 	const countQuery = `SELECT ${totalExpr} AS total	FROM ${table}
 		WHERE ${where}`;
@@ -217,12 +225,20 @@ export async function getRequests(params: MetricParams) {
 		params.sorting && params.sorting.type && params.sorting.direction
 			? buildRequestsOrderByClause(params.sorting.type, params.sorting.direction)
 			: `ORDER BY Timestamp desc `;
-	const limitBy = oneRowPerTrace ? "LIMIT 1 BY TraceId" : "";
+	const limitBy = oneRowPerTrace ? "LIMIT 1 BY TraceId" : limitOneBySpanSql();
 
 	// Page on span identity first so the sort only touches the sort column,
 	// then read full rows (heavy map columns) for that page alone. The row read
-	// takes no LIMIT: the ids already bound it, and exact duplicate spans match
-	// the same id, so a LIMIT would push the page's last row off every page.
+	// takes no LIMIT: the ids already bound it. Duplicate exports of a span
+	// match the same id, so both reads collapse them with LIMIT 1 BY, ordering
+	// the copies so the same one wins on every read.
+	//
+	// Copies of a span can differ in payload, so the row read keeps only copies
+	// that match the filter (a search may hit one copy only). The check comes
+	// after the id match, so with short-circuit AND it runs on the page's rows,
+	// not the window. Trace-level filters (one row per trace) carry their own
+	// subqueries and aren't repeated.
+	const copyMatch = oneRowPerTrace || !where ? "" : `\n\t\tAND (${where})`;
 	const query = `SELECT *	FROM ${table}
 		WHERE ${getTimeRangeWhereCondition(params) || "1"}
 		AND (Timestamp, TraceId, SpanId) IN (
@@ -233,8 +249,8 @@ export async function getRequests(params: MetricParams) {
 			${limitBy}
 			LIMIT ${limit}
 			OFFSET ${offset}
-		)
-		${orderBy}
+		)${copyMatch}
+		${orderBy.trim()}, ${spanCopyOrderSql()}
 		${limitBy}`;
 
 	const { data, err } = await queryTracesSql(query, params.databaseConfigId);
@@ -245,7 +261,7 @@ export async function getRequests(params: MetricParams) {
 	};
 }
 
-const TRACE_ERROR_STATUS = "('STATUS_CODE_ERROR', 'Error', 'ERROR')";
+const TRACE_ERROR_STATUS = SPAN_ERROR_STATUSES;
 
 function boundedInteger(value: unknown, fallback: number, max: number): number {
 	const parsed = Number(value);
@@ -326,13 +342,24 @@ export async function getTraceSummaries(params: MetricParams) {
 				toUnixTimestamp64Nano(min(t.Timestamp))
 			)
 		) AS Duration,
-		if(countIf(t.StatusCode IN ${TRACE_ERROR_STATUS}) > 0, 'STATUS_CODE_ERROR', argMin(t.StatusCode, ${rootOrder})) AS StatusCode,
+		if(countIf(t.SpanError) > 0, 'STATUS_CODE_ERROR', argMin(t.StatusCode, ${rootOrder})) AS StatusCode,
 		argMaxIf(t.StatusMessage, t.Timestamp, notEmpty(t.StatusMessage)) AS StatusMessage,
 		CAST(count() AS INTEGER) AS SpanCount,
-		CAST(countIf(t.StatusCode IN ${TRACE_ERROR_STATUS}) AS INTEGER) AS ErrorCount,
+		CAST(countIf(t.SpanError) AS INTEGER) AS ErrorCount,
 		${traceTokensSql()} AS TraceTokens
-	FROM ${table} AS t
-	WHERE ${timeWhere} AND t.TraceId IN (SELECT arrayJoin(page_ids))
+	FROM (
+		SELECT
+			TraceId, SpanId, ParentSpanId, TraceState, SpanName, SpanKind,
+			ServiceName, ResourceAttributes, ScopeName, ScopeVersion,
+			SpanAttributes, Timestamp, Duration, StatusCode, StatusMessage,
+			max(t.StatusCode IN ${TRACE_ERROR_STATUS}) OVER (
+				PARTITION BY t.TraceId, ${spanKeySql("t")}
+			) AS SpanError
+		FROM ${table} AS t
+		WHERE ${timeWhere} AND t.TraceId IN (SELECT arrayJoin(page_ids))
+		ORDER BY t.TraceId, t.SpanId, ${spanCopyOrderSql("t")}
+		${limitOneBySpanSql("t")}
+	) AS t
 	GROUP BY t.TraceId
 	ORDER BY indexOf(page_ids, t.TraceId)`;
 
@@ -373,15 +400,14 @@ export async function getTraceSummarySeries(params: MetricParams) {
 	const table = await tracesTableRef(params.databaseConfigId);
 	const where = getFilterWhereCondition(params, true);
 	const query = `SELECT
-		formatDateTime(DATE_TRUNC('${bucket}', Timestamp), '${labelFormat}') AS label,
+		formatDateTime(DATE_TRUNC('${bucket}', SpanStart), '${labelFormat}') AS label,
 		CAST(uniqExact(TraceId) AS INTEGER) AS count,
-		CAST(avg(Duration) * 1e-9 AS FLOAT) AS avgDuration,
-		CAST(SUM(toFloat64OrZero(SpanAttributes['gen_ai.usage.cost'])) AS FLOAT) AS cost,
-		CAST(SUM(toInt64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])) AS INTEGER) AS tokens
-		FROM ${table}
-		WHERE ${where}
+		CAST(avg(SpanDuration) * 1e-9 AS FLOAT) AS avgDuration,
+		CAST(SUM(SpanCost) AS FLOAT) AS cost,
+		CAST(SUM(SpanTokens) AS INTEGER) AS tokens
+		FROM (${dedupedSpanSummaryRowsSql(table, where)})
 		GROUP BY label
-		ORDER BY min(Timestamp)`;
+		ORDER BY min(SpanStart)`;
 	const { data, err } = await queryTracesSql(query, params.databaseConfigId);
 	const buckets = (data as Record<string, unknown>[]) || [];
 	return {
@@ -517,7 +543,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 			SELECT ${spanSelectColumns}
 			FROM ${table}
 			WHERE ${filterClause}
-			ORDER BY Timestamp DESC
+			ORDER BY Timestamp DESC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 8000
 		)
 		UNION DISTINCT
@@ -530,7 +557,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 				OR notEmpty(SpanAttributes['gen_ai.output.messages'])
 				OR SpanAttributes['coding_agent.llm.turn.kind'] IN ('prompt', 'response', 'thought', 'user_prompt', 'assistant_only')
 			  )
-			ORDER BY Timestamp DESC
+			ORDER BY Timestamp DESC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 2000
 		)
 		`
@@ -538,7 +566,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 		SELECT ${spanSelectColumns}
 		FROM ${table}
 		WHERE ${filterClause}
-		ORDER BY Timestamp ASC
+		ORDER BY Timestamp ASC, ${spanCopyOrderSql()}
+		${limitOneBySpanSql()}
 		LIMIT 5000`;
 
 	const { data: allSpansRaw, err: allSpansErr } = await queryTracesSql(
@@ -587,6 +616,69 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
 	return { err: null, record: heirarchy };
 }
 
+const MESSAGE_ATTRIBUTES = ["gen_ai.input.messages", "gen_ai.output.messages"];
+
+function attributeCount(row: { SpanAttributes?: unknown }) {
+	const attrs = row?.SpanAttributes;
+	return attrs && typeof attrs === "object" ? Object.keys(attrs).length : 0;
+}
+
+function hasMessages(row: { SpanAttributes?: unknown }) {
+	const attrs = row?.SpanAttributes as Record<string, unknown> | undefined;
+	return !!attrs && MESSAGE_ATTRIBUTES.some((key) => !!attrs[key]);
+}
+
+/**
+ * One row per (TraceId, SpanId), in first-seen order. Duplicate exports of a
+ * span collapse into the copy that carries messages (then the one with the
+ * most attributes), and a message attribute only another copy has is copied
+ * onto it, so Chat never loses a prompt or reply. Rows with an empty SpanId
+ * have no identity and are all kept.
+ */
+export function uniqueSpans<
+	T extends { TraceId?: unknown; SpanId?: unknown; SpanAttributes?: unknown },
+>(rows: T[]): T[] {
+	const order: (string | T)[] = [];
+	const copies = new Map<string, T[]>();
+	for (const row of rows) {
+		if (!row?.SpanId) {
+			order.push(row);
+			continue;
+		}
+		const key = `${row.TraceId ?? ""}:${row.SpanId}`;
+		const existing = copies.get(key);
+		if (existing) {
+			existing.push(row);
+		} else {
+			copies.set(key, [row]);
+			order.push(key);
+		}
+	}
+	return order.map((entry) =>
+		typeof entry === "string" ? mergeSpanCopies(copies.get(entry)!) : entry
+	);
+}
+
+function mergeSpanCopies<T extends { SpanAttributes?: unknown }>(copies: T[]): T {
+	if (copies.length === 1) return copies[0];
+	const best = copies.reduce((acc, row) => {
+		const accScore = [Number(hasMessages(acc)), attributeCount(acc)];
+		const rowScore = [Number(hasMessages(row)), attributeCount(row)];
+		const better =
+			rowScore[0] !== accScore[0] ? rowScore[0] > accScore[0] : rowScore[1] > accScore[1];
+		return better ? row : acc;
+	});
+	const attrs = { ...((best.SpanAttributes as Record<string, unknown>) || {}) };
+	for (const key of MESSAGE_ATTRIBUTES) {
+		if (attrs[key]) continue;
+		const donor = copies.find(
+			(row) => (row.SpanAttributes as Record<string, unknown> | undefined)?.[key]
+		);
+		if (donor) attrs[key] = (donor.SpanAttributes as Record<string, unknown>)[key];
+	}
+	return { ...best, SpanAttributes: attrs };
+}
+
 /**
  * Coding-agent sessions span ≥ 1 trace because each hook invocation
  * historically produced its own trace. The session-detail UI needs a
@@ -599,7 +691,8 @@ export async function getHeirarchyViaSpanId(spanId: string, databaseConfigId?: s
  * chat view flattens the tree anyway, and the timeline / tree views
  * still get a clean chronological list.
  */
-function buildCodingSessionHierarchy(spans: any[], sessionId: string) {
+function buildCodingSessionHierarchy(rows: any[], sessionId: string) {
+	const spans = uniqueSpans(rows);
 	if (spans.length === 0) return null;
 	const sessionSpan = spans.find(
 		(s) => s.SpanName === "coding_agent.session"

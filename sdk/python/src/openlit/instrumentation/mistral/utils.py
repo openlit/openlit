@@ -347,21 +347,20 @@ def process_chunk(scope, chunk):
                     scope._tools.extend([{}] * (idx + 1 - len(scope._tools)))
 
                     if tool.get("id"):  # New tool (id exists)
-                        func = tool.get("function", {})
+                        func = tool.get("function") or {}
                         scope._tools[idx] = {
                             "id": tool["id"],
                             "function": {
-                                "name": func.get("name", ""),
-                                "arguments": func.get("arguments", ""),
+                                "name": func.get("name") or "",
+                                "arguments": func.get("arguments") or "",
                             },
                             "type": tool.get("type", "function"),
                         }
                     elif (
                         scope._tools[idx] and "function" in tool
                     ):  # Append args (id is None)
-                        scope._tools[idx]["function"]["arguments"] += tool[
-                            "function"
-                        ].get("arguments", "")
+                        new_args = (tool["function"] or {}).get("arguments") or ""
+                        scope._tools[idx]["function"]["arguments"] += new_args
 
         # Handle usage information (typically only in final chunk)
         if data.get("usage"):
@@ -711,8 +710,9 @@ def process_chat_response(
     )
     scope._response_id = response_dict.get("id")
     scope._response_model = response_dict.get("model")
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
-    scope._output_tokens = response_dict.get("usage", {}).get("completion_tokens", 0)
+    usage_dict = response_dict.get("usage") or {}
+    scope._input_tokens = usage_dict.get("prompt_tokens", 0)
+    scope._output_tokens = usage_dict.get("completion_tokens", 0)
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
     scope._server_address, scope._server_port = server_address, server_port
@@ -732,7 +732,7 @@ def process_chat_response(
         scope._tools = None
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     input_tokens_details = usage.get("input_tokens_details") or usage.get(
         "prompt_tokens_details", {}
     )
@@ -867,7 +867,7 @@ def process_embedding_response(
     scope._end_time = time.time()
     scope._span = span
     scope._response_model = response_dict.get("model")
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    scope._input_tokens = (response_dict.get("usage") or {}).get("prompt_tokens", 0)
     scope._ttft = scope._end_time - scope._start_time
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs

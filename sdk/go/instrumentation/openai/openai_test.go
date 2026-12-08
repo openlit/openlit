@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	openlit "github.com/openlit/openlit/sdk/go"
 	"github.com/openlit/openlit/sdk/go/semconv"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -513,6 +515,104 @@ func TestChatCompletion_Streaming_Error(t *testing.T) {
 	}
 }
 
+func assertStreamFailureSpan(t *testing.T, sr *tracetest.SpanRecorder, wantErrType string) {
+	t.Helper()
+	ended := sr.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("want 1 ended span, got %d", len(ended))
+	}
+	span := ended[0]
+	if span.Status().Code != codes.Error {
+		t.Errorf("want span status Error, got %v", span.Status().Code)
+	}
+	hasException := false
+	for _, ev := range span.Events() {
+		if ev.Name == "exception" {
+			hasException = true
+		}
+	}
+	if !hasException {
+		t.Errorf("want an exception event on the span, got %d events", len(span.Events()))
+	}
+	if got := attrString(span, semconv.ErrorType); got != wantErrType {
+		t.Errorf("error.type: want %q, got %q", wantErrType, got)
+	}
+}
+
+func TestChatCompletion_Streaming_Error_SpanStatus(t *testing.T) {
+	t.Run("non-200 response", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":{"message":"Invalid API key"}}`)
+		}))
+		defer srv.Close()
+
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("bad-key", WithBaseURL(srv.URL))
+
+		_, err := client.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+			Model:    "gpt-4o-mini",
+			Messages: []ChatMessage{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "401")
+	})
+
+	t.Run("transport error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		url := srv.URL
+		srv.Close()
+
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("key", WithBaseURL(url))
+
+		_, err := client.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+			Model:    "gpt-4o-mini",
+			Messages: []ChatMessage{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
+	})
+
+	t.Run("marshal error", func(t *testing.T) {
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("key", WithBaseURL("http://127.0.0.1:1"))
+
+		_, err := client.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+			Model:       "gpt-4o-mini",
+			Temperature: math.NaN(),
+			Messages:    []ChatMessage{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
+	})
+
+	t.Run("invalid base URL", func(t *testing.T) {
+		initSDK(t)
+		sr := setupSpanRecorder(t)
+		client := NewClient("key", WithBaseURL("http://bad\x7f"))
+
+		_, err := client.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+			Model:       "gpt-4o-mini",
+			Temperature: 0,
+			Messages:    []ChatMessage{{Role: "user", Content: "Hi"}},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		assertStreamFailureSpan(t, sr, "*fmt.wrapError")
+	})
+}
+
 // ---------------------------------------------------------------------------
 // Embeddings
 // ---------------------------------------------------------------------------
@@ -789,5 +889,147 @@ func TestChatCompletion_Streaming_FinishReasonsMultipleChoices(t *testing.T) {
 	}
 	if v, ok := spanAttrValue(span, semconv.GenAIUsageTotalTokens); !ok || v != int64(13) {
 		t.Errorf("want total tokens 13, got %v (present=%v)", v, ok)
+	}
+}
+
+func attrString(span sdktrace.ReadOnlySpan, key string) string {
+	for _, a := range span.Attributes() {
+		if string(a.Key) == key {
+			return a.Value.AsString()
+		}
+	}
+	return ""
+}
+
+func TestSpanErrorType_NonStreamingFailure(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"rate limit", http.StatusTooManyRequests, "429"},
+		{"server error", http.StatusInternalServerError, "500"},
+		{"transport error", 0, ""},
+	}
+	calls := []struct {
+		name string
+		call func(c *InstrumentedClient) error
+	}{
+		{"chat", func(c *InstrumentedClient) error {
+			_, err := c.CreateChatCompletion(context.Background(), ChatCompletionRequest{Model: "gpt-4o", Messages: []ChatMessage{{Role: "user", Content: "Hello"}}})
+			return err
+		}},
+		{"embedding", func(c *InstrumentedClient) error {
+			_, err := c.CreateEmbedding(context.Background(), EmbeddingRequest{Model: "text-embedding-3-small", Input: "Hello"})
+			return err
+		}},
+		{"image", func(c *InstrumentedClient) error {
+			_, err := c.CreateImage(context.Background(), ImageRequest{Model: "dall-e-3", Prompt: "a cat"})
+			return err
+		}},
+	}
+	for _, ep := range calls {
+		for _, tc := range cases {
+			t.Run(ep.name+"/"+tc.name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, `{"error":{"message":"failed"}}`)
+				}))
+				if tc.status == 0 {
+					srv.Close()
+				} else {
+					defer srv.Close()
+				}
+
+				sr := setupSpanRecorder(t)
+				client := NewClient("sk-test", WithBaseURL(srv.URL))
+				err := ep.call(client)
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+
+				span := waitForEndedSpan(t, sr)
+				if span.Status().Code != codes.Error {
+					t.Errorf("status: want Error, got %v", span.Status().Code)
+				}
+				exceptions := 0
+				for _, ev := range span.Events() {
+					if ev.Name == "exception" {
+						exceptions++
+					}
+				}
+				if exceptions != 1 {
+					t.Errorf("exception events: want 1, got %d", exceptions)
+				}
+				got := attrString(span, semconv.ErrorType)
+				if tc.want == "" {
+					if want := fmt.Sprintf("%T", err); got != want {
+						t.Errorf("error.type: want %q, got %q", want, got)
+					}
+				} else if got != tc.want {
+					t.Errorf("error.type: want %q, got %q", tc.want, got)
+				}
+			})
+		}
+	}
+}
+
+func TestChatCompletion_CacheAndReasoningTokenAttributes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := ChatCompletionResponse{
+			ID:     "chatcmpl-usage",
+			Object: "chat.completion",
+			Model:  "o3-mini",
+			Choices: []ChatCompletionChoice{
+				{Message: ChatMessage{Role: "assistant", Content: "ok"}, FinishReason: "stop"},
+			},
+			Usage: &Usage{
+				PromptTokens:            100,
+				CompletionTokens:        50,
+				TotalTokens:             150,
+				PromptTokensDetails:     &PromptTokensDetails{CachedTokens: 64},
+				CompletionTokensDetails: &CompletionTokensDetails{ReasoningTokens: 30},
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp) //nolint:errcheck
+	}))
+	defer srv.Close()
+
+	sr := setupSpanRecorder(t)
+
+	client := NewClient("sk-test", WithBaseURL(srv.URL))
+	if _, err := client.CreateChatCompletion(context.Background(), ChatCompletionRequest{
+		Model:    "o3-mini",
+		Messages: []ChatMessage{{Role: "user", Content: "Hello"}},
+	}); err != nil {
+		t.Fatalf("CreateChatCompletion: %v", err)
+	}
+
+	ended := sr.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("want 1 ended span, got %d", len(ended))
+	}
+	got := map[string]int64{}
+	for _, a := range ended[0].Attributes() {
+		got[string(a.Key)] = a.Value.AsInt64()
+	}
+	want := map[string]int64{
+		"gen_ai.usage.cache_read.input_tokens":                    64,
+		"gen_ai.usage.reasoning.output_tokens":                    30,
+		"gen_ai.usage.reasoning_tokens":                           30,
+		"gen_ai.usage.completion_tokens_details.reasoning_tokens": 30,
+		semconv.GenAIUsagePromptTokensDetailsCacheRead:            64,
+		semconv.GenAIUsageCompletionTokensDetailsReasoning:        30,
+	}
+	for key, w := range want {
+		v, ok := got[key]
+		if !ok {
+			t.Errorf("%s: attribute missing", key)
+			continue
+		}
+		if v != w {
+			t.Errorf("%s: want %d, got %d", key, w, v)
+		}
 	}
 }

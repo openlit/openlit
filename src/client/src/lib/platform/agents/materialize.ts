@@ -15,12 +15,18 @@ import {
 } from "@/lib/platform/controller/table-details";
 import type { AgentSource, CodingAgentVendor } from "@/types/agents";
 import {
+	CLUSTER_ID_SQL,
+	RESOURCE_AGENT_NAME_SQL,
+	SPAN_AGENT_NAME_SQL,
+	TRACE_AGENT_NAMES_SQL,
+	canonicalAgentName,
 	computeAgentKey,
 	invalidateAgent,
 	normalizeDeploymentEnvironment,
 } from "./agent-key";
 import { invalidatePrefix } from "./cache";
 import { agentsLogger } from "./logger";
+import { withAgentNameColumn } from "./schema-ready";
 import {
 	deriveSnapshot,
 	getLatestVersionsBatch,
@@ -67,9 +73,75 @@ const _materializeCursor = new Map<string, number>();
 
 const escape = escapeClickHouseString;
 
+/**
+ * Upper bound on agent names kept per service in one discovery pass. Keeps a
+ * misbehaving app that stamps a unique name per request from exploding the
+ * agents table. The names kept are the busiest ones (span count, then name),
+ * so the set is stable between ticks.
+ */
+const MAX_AGENT_NAMES_PER_SERVICE = 50;
+
+/**
+ * A named agent that went quiet keeps being rewritten (so its rolling 24h
+ * request count decays to zero) for this long after it was last seen.
+ */
+const QUIET_NAMED_AGENT_REFRESH_MS = 25 * 60 * 60 * 1000;
+
+/** Identity of a service deployment (without agent name). */
+function serviceIdentity(cluster: string, env: string, serviceName: string) {
+	return JSON.stringify([cluster, env, serviceName]);
+}
+
+/**
+ * Decide which agent rows a service produces.
+ *
+ * - No agent names: one service-level row, exactly as before.
+ * - One agent name: still one service-level row, so single-agent services
+ *   keep their agent_key, URL and version history.
+ * - Two or more names: one row per agent name.
+ * - A service that was already split keeps splitting even when only one of
+ *   its agents was active in this window, so rows don't flip back and forth
+ *   between the split and the service-level identity. When none of its
+ *   agents were named in this window it produces no rows at all (`[]`): the
+ *   saved named rows stay, and no combined service-level row comes back.
+ *
+ * Returns `[""]` for the service-level row.
+ */
+export function resolveAgentNames(
+	agentNames: readonly string[] | null | undefined,
+	alreadySplit: boolean
+): string[] {
+	const names = Array.from(
+		new Set((agentNames || []).map(canonicalAgentName).filter(Boolean))
+	).sort();
+	if (alreadySplit) return names;
+	if (names.length >= 2) return names;
+	return [""];
+}
+
+/** A named agent row already saved in the summary table. */
+interface StoredNamedAgent {
+	agent_key: string;
+	agent_name: string;
+	workload_key: string;
+	first_seen: string;
+	last_seen: string;
+}
+
+/**
+ * Split state read from the summary table: named rows by service identity,
+ * plus the workloads (cluster + workload_key) those rows belong to.
+ */
+interface SplitState {
+	byService: Map<string, StoredNamedAgent[]>;
+	workloads: Set<string>;
+}
+
 interface DiscoveredAgent {
 	agent_key: string;
 	service_name: string;
+	/** '' for service-level rows; the agent name for split rows. */
+	agent_name: string;
 	environment: string;
 	cluster_id: string;
 	workload_key: string;
@@ -174,6 +246,27 @@ async function discoverAgents(
 	//      original bug was that only barrier #2 existed and any race
 	//      or regression in the per-span stamp leaked a phantom SDK
 	//      row. The structural fix is #1.
+	const sdkWhere = `Timestamp >= now() - INTERVAL ${SDK_DISCOVERY_LOOKBACK_MINUTES} MINUTE
+				AND ServiceName != ''
+				AND ResourceAttributes['telemetry.sdk.name'] = 'openlit'
+				-- Exclude controller-managed OBI/eBPF spans: when LLM Observability is
+				-- enabled, OBI briefly emits a few spans with telemetry.sdk.name='openlit'
+				-- under the original compose service-name (before the controller recreates
+				-- the container with OTEL_SERVICE_NAME set). Without this filter those
+				-- spans get discovered as a phantom SDK row that the workload_key dedup
+				-- cannot merge with the controller row (their workload_key is empty).
+				AND ResourceAttributes['telemetry.distro.name'] != 'opentelemetry-ebpf-instrumentation'
+				-- Barrier #1: positive distro-name exclusion.
+				AND ResourceAttributes['telemetry.distro.name'] != 'openlit-cli'
+				-- Barrier #2: legacy per-span fallback for data emitted before
+				-- the distro marker shipped. Remove after the retention window
+				-- has rolled past.
+				AND ResourceAttributes['coding_agent.session.id'] = ''
+				AND SpanAttributes['coding_agent.session.id'] = ''
+				-- Barrier #1 reinforced: even if individual spans don't have
+				-- the distro marker, the service_name as a whole must not be
+				-- one that ever emitted a CLI span in this window.
+				AND (ServiceName, ${DEPLOYMENT_ENV_SQL}, if(ResourceAttributes['k8s.cluster.name'] != '', ResourceAttributes['k8s.cluster.name'], 'default')) NOT IN (SELECT service_name, environment, cluster_id FROM cli_services)`;
 	const sdkQuery = `
 		WITH
 			-- Any service_name that emitted a CLI span (any distro =
@@ -208,39 +301,76 @@ async function discoverAgents(
 				min(Timestamp) AS first_seen,
 				max(Timestamp) AS last_seen
 			FROM ${tracesTable}
-			WHERE Timestamp >= now() - INTERVAL ${SDK_DISCOVERY_LOOKBACK_MINUTES} MINUTE
-				AND ServiceName != ''
-				AND ResourceAttributes['telemetry.sdk.name'] = 'openlit'
-				-- Exclude controller-managed OBI/eBPF spans: when LLM Observability is
-				-- enabled, OBI briefly emits a few spans with telemetry.sdk.name='openlit'
-				-- under the original compose service-name (before the controller recreates
-				-- the container with OTEL_SERVICE_NAME set). Without this filter those
-				-- spans get discovered as a phantom SDK row that the workload_key dedup
-				-- cannot merge with the controller row (their workload_key is empty).
-				AND ResourceAttributes['telemetry.distro.name'] != 'opentelemetry-ebpf-instrumentation'
-				-- Barrier #1: positive distro-name exclusion.
-				AND ResourceAttributes['telemetry.distro.name'] != 'openlit-cli'
-				-- Barrier #2: legacy per-span fallback for data emitted before
-				-- the distro marker shipped. Remove after the retention window
-				-- has rolled past.
-				AND ResourceAttributes['coding_agent.session.id'] = ''
-				AND SpanAttributes['coding_agent.session.id'] = ''
-				-- Barrier #1 reinforced: even if individual spans don't have
-				-- the distro marker, the service_name as a whole must not be
-				-- one that ever emitted a CLI span in this window.
-				AND (ServiceName, ${DEPLOYMENT_ENV_SQL}, if(ResourceAttributes['k8s.cluster.name'] != '', ResourceAttributes['k8s.cluster.name'], 'default')) NOT IN (SELECT service_name, environment, cluster_id FROM cli_services)
+			WHERE ${sdkWhere}
+			GROUP BY service_name, environment, cluster_id
+		),
+		-- Agent names per trace (span-level names win over the process-wide
+		-- resource name; see TRACE_AGENT_NAMES_SQL), so a name is only
+		-- discovered when some trace actually belongs to it.
+		named_traces AS (
+			SELECT
+				ServiceName AS service_name,
+				${DEPLOYMENT_ENV_SQL} AS environment,
+				${CLUSTER_ID_SQL} AS cluster_id,
+				TraceId,
+				${TRACE_AGENT_NAMES_SQL} AS names,
+				count() AS trace_spans,
+				min(Timestamp) AS trace_first_seen,
+				max(Timestamp) AS trace_last_seen
+			FROM ${tracesTable}
+			WHERE ${sdkWhere}
+				AND (${SPAN_AGENT_NAME_SQL} != '' OR ${RESOURCE_AGENT_NAME_SQL} != '')
+			GROUP BY service_name, environment, cluster_id, TraceId
+		),
+		named_seen AS (
+			SELECT
+				service_name,
+				environment,
+				cluster_id,
+				agent_name,
+				sum(trace_spans) AS agent_spans,
+				min(trace_first_seen) AS agent_first_seen,
+				max(trace_last_seen) AS agent_last_seen
+			FROM named_traces
+			ARRAY JOIN names AS agent_name
+			GROUP BY service_name, environment, cluster_id, agent_name
+		),
+		-- Busiest names first (ties by name) so the cap keeps a stable set.
+		named_agg AS (
+			SELECT
+				service_name,
+				environment,
+				cluster_id,
+				arraySlice(
+					arraySort(
+						x -> (-toInt64(x.2), x.1),
+						groupArray((agent_name, agent_spans, agent_first_seen, agent_last_seen))
+					),
+					1,
+					${MAX_AGENT_NAMES_PER_SERVICE}
+				) AS ranked,
+				count() AS agent_name_total
+			FROM named_seen
 			GROUP BY service_name, environment, cluster_id
 		)
 		SELECT
-			service_name,
-			environment,
-			cluster_id,
-			workload_key,
-			sdk_version,
-			sdk_language,
-			first_seen,
-			last_seen
-		FROM sdk_seen
+			s.service_name AS service_name,
+			s.environment AS environment,
+			s.cluster_id AS cluster_id,
+			s.workload_key AS workload_key,
+			s.sdk_version AS sdk_version,
+			s.sdk_language AS sdk_language,
+			arrayMap(x -> x.1, n.ranked) AS agent_names,
+			arrayMap(x -> toString(x.3), n.ranked) AS agent_first_seen,
+			arrayMap(x -> toString(x.4), n.ranked) AS agent_last_seen,
+			n.agent_name_total AS agent_name_total,
+			s.first_seen AS first_seen,
+			s.last_seen AS last_seen
+		FROM sdk_seen AS s
+		LEFT JOIN named_agg AS n
+			ON n.service_name = s.service_name
+			AND n.environment = s.environment
+			AND n.cluster_id = s.cluster_id
 	`;
 
 	let sdkRows: Array<{
@@ -250,9 +380,16 @@ async function discoverAgents(
 		workload_key: string;
 		sdk_version: string;
 		sdk_language: string;
+		agent_names?: string[];
+		agent_first_seen?: string[];
+		agent_last_seen?: string[];
+		agent_name_total?: number | string;
 		first_seen: string;
 		last_seen: string;
 	}> = [];
+	// Services already split into named agents on an earlier tick. `null`
+	// when the lookup failed: split state is then unknown.
+	let splitState: SplitState | null = { byService: new Map(), workloads: new Set() };
 
 	const externalAdapter = await resolveExternalTracesAdapter(dbConfigId);
 	if (externalAdapter) {
@@ -272,17 +409,23 @@ async function discoverAgents(
 				err: sdkRes.err,
 			});
 		}
-		sdkRows =
-			(sdkRes.data as Array<{
-				service_name: string;
-				environment: string;
-				cluster_id: string;
-				workload_key: string;
-				sdk_version: string;
-				sdk_language: string;
-				first_seen: string;
-				last_seen: string;
-			}>) || [];
+		sdkRows = (sdkRes.data as typeof sdkRows) || [];
+		// Always loaded, not only when this window saw names: a split
+		// service whose agents were all quiet must not fold back into one
+		// combined row.
+		splitState = await fetchSplitState(dbConfigId);
+		for (const row of sdkRows) {
+			const total = Number(row.agent_name_total || 0);
+			if (total > MAX_AGENT_NAMES_PER_SERVICE) {
+				agentsLogger.warn("materializer_agent_name_cap_exceeded", {
+					serviceName: row.service_name,
+					environment: row.environment,
+					clusterId: row.cluster_id,
+					agentNameCount: total,
+					cap: MAX_AGENT_NAMES_PER_SERVICE,
+				});
+			}
+		}
 	}
 
 	// The materializer needs to keep stopped workloads in agents_summary
@@ -399,33 +542,107 @@ async function discoverAgents(
 	// SDK still emits as `openai-app`). Matching by workload_key bridges them
 	// into a single `source='both'` row keyed by the controller's agent_key.
 	const sdkByWorkloadKey = new Map<string, string>();
+	// Services split into named agents: service-level agent_key -> the
+	// per-agent keys. A controller row for that service attaches to every
+	// per-agent row instead of creating its own service-level row.
+	const splitKeysByServiceKey = new Map<string, string[]>();
+	const splitServiceKeyByWorkload = new Map<string, string>();
 
+	const nowMs = Date.now();
 	for (const row of sdkRows) {
 		if (!row.service_name) continue;
 		const env = normalizeDeploymentEnvironment(row.environment);
 		const cluster = row.cluster_id || "default";
-		const key = computeAgentKey(cluster, env, row.service_name);
+		const serviceKey = computeAgentKey(cluster, env, row.service_name);
 		const workloadKey = row.workload_key || "";
-		merged.set(key, {
-			agent_key: key,
-			service_name: row.service_name,
-			environment: env,
-			cluster_id: cluster,
-			workload_key: workloadKey,
-			source: "sdk",
-			controller_service_id: "",
-			controller_instance_id: "",
-			sdk_version: row.sdk_version || "",
-			sdk_language: row.sdk_language || "",
-			first_seen: row.first_seen,
-			last_seen: row.last_seen,
-			instrumentation_status: "instrumented",
-			controller_llm_providers: [],
+		const identity = serviceIdentity(cluster, env, row.service_name);
+		const seenNames = (row.agent_names || []).map(canonicalAgentName);
+		// Per-agent activity window, so a named row never shows a sibling's
+		// first/last activity.
+		const activity = new Map<string, { first_seen: string; last_seen: string }>();
+		seenNames.forEach((name, i) => {
+			if (!name) return;
+			activity.set(name, {
+				first_seen: row.agent_first_seen?.[i] || row.first_seen,
+				last_seen: row.agent_last_seen?.[i] || row.last_seen,
+			});
 		});
-		if (workloadKey) {
-			sdkByWorkloadKey.set(`${cluster}|${workloadKey}`, key);
+		const distinctSeen = new Set(seenNames.filter(Boolean));
+
+		if (!splitState) {
+			// Split state unknown. A service with two or more names splits
+			// either way, and one with none stays service-level either way;
+			// only a single-name service depends on history, so leave it
+			// untouched this tick instead of guessing its identity.
+			if (distinctSeen.size === 1) {
+				agentsLogger.warn("materializer_split_state_unknown_skip", {
+					serviceName: row.service_name,
+				});
+				continue;
+			}
+		}
+		const stored = splitState?.byService.get(identity) || [];
+		const agentNames = resolveAgentNames(seenNames, stored.length > 0);
+		// Named agents that went quiet keep being refreshed for a day so
+		// their rolling request count reaches zero instead of freezing.
+		for (const prior of stored) {
+			if (activity.has(prior.agent_name)) continue;
+			const lastSeenMs = Date.parse(
+				String(prior.last_seen).replace(" ", "T") + "Z"
+			);
+			if (!Number.isFinite(lastSeenMs) || nowMs - lastSeenMs > QUIET_NAMED_AGENT_REFRESH_MS) {
+				continue;
+			}
+			agentNames.push(prior.agent_name);
+			activity.set(prior.agent_name, {
+				first_seen: prior.first_seen,
+				last_seen: prior.last_seen,
+			});
+		}
+		for (const agentName of agentNames) {
+			const key = agentName
+				? computeAgentKey(cluster, env, row.service_name, agentName)
+				: serviceKey;
+			const window = agentName ? activity.get(agentName) : undefined;
+			merged.set(key, {
+				agent_key: key,
+				service_name: row.service_name,
+				agent_name: agentName,
+				environment: env,
+				cluster_id: cluster,
+				workload_key: workloadKey,
+				source: "sdk",
+				controller_service_id: "",
+				controller_instance_id: "",
+				sdk_version: row.sdk_version || "",
+				sdk_language: row.sdk_language || "",
+				first_seen: window?.first_seen || row.first_seen,
+				last_seen: window?.last_seen || row.last_seen,
+				instrumentation_status: "instrumented",
+				controller_llm_providers: [],
+			});
+			if (agentName) {
+				const keys = splitKeysByServiceKey.get(serviceKey) || [];
+				keys.push(key);
+				splitKeysByServiceKey.set(serviceKey, keys);
+			}
+		}
+		if (workloadKey && agentNames.length) {
+			if (agentNames[0]) {
+				splitServiceKeyByWorkload.set(`${cluster}|${workloadKey}`, serviceKey);
+			} else {
+				sdkByWorkloadKey.set(`${cluster}|${workloadKey}`, serviceKey);
+			}
 		}
 	}
+
+	// Service-level keys of every service already split into named agents,
+	// whether or not those agents were active this tick.
+	const storedSplitServiceKeys = new Set<string>();
+	splitState?.byService.forEach((_rows, identity) => {
+		const [cluster, env, serviceName] = JSON.parse(identity) as [string, string, string];
+		storedSplitServiceKeys.add(computeAgentKey(cluster, env, serviceName));
+	});
 
 	for (const row of ctrlRows) {
 		if (!row.service_name) continue;
@@ -436,6 +653,53 @@ async function discoverAgents(
 		);
 		const workloadKey = row.workload_key || "";
 		const ctrlKey = computeAgentKey(cluster, env, row.service_name);
+		const ctrlProviders = Array.isArray(row.llm_providers)
+			? row.llm_providers.filter(Boolean)
+			: [];
+		const attachController = (target: DiscoveredAgent) => {
+			target.source = "both";
+			target.workload_key = workloadKey || target.workload_key;
+			target.controller_service_id = row.id;
+			target.controller_instance_id = row.controller_instance_id;
+			target.instrumentation_status =
+				row.instrumentation_status || target.instrumentation_status;
+			target.sdk_language = row.language_runtime || target.sdk_language;
+			// A named agent keeps its own activity window; the controller
+			// heartbeat describes the shared process, not this agent.
+			if (!target.agent_name) {
+				target.first_seen = earliest(target.first_seen, row.first_seen);
+				target.last_seen = latest(target.last_seen, row.last_seen);
+			}
+			target.controller_llm_providers = ctrlProviders;
+		};
+
+		// The SDK split this workload into named agents: every agent row
+		// shares the controller (same process), and no separate
+		// service-level controller row is created.
+		const splitServiceKey = splitKeysByServiceKey.has(ctrlKey)
+			? ctrlKey
+			: workloadKey
+				? splitServiceKeyByWorkload.get(`${cluster}|${workloadKey}`)
+				: undefined;
+		const splitKeys = splitServiceKey
+			? splitKeysByServiceKey.get(splitServiceKey)
+			: undefined;
+		if (splitKeys?.length) {
+			for (const key of splitKeys) {
+				const target = merged.get(key);
+				if (target) attachController(target);
+			}
+			continue;
+		}
+		// Split earlier but no named agent active this tick: the saved named
+		// rows stand, and no combined service-level row is created for the
+		// controller.
+		if (
+			storedSplitServiceKeys.has(ctrlKey) ||
+			(workloadKey && splitState?.workloads.has(`${cluster}|${workloadKey}`))
+		) {
+			continue;
+		}
 
 		// Workload-key match takes precedence over service-name match so the
 		// controller's name is canonical even when the SDK reported a different
@@ -460,25 +724,13 @@ async function discoverAgents(
 			existing = merged.get(ctrlKey);
 		}
 
-		const ctrlProviders = Array.isArray(row.llm_providers)
-			? row.llm_providers.filter(Boolean)
-			: [];
-
 		if (existing) {
-			existing.source = "both";
-			existing.workload_key = workloadKey || existing.workload_key;
-			existing.controller_service_id = row.id;
-			existing.controller_instance_id = row.controller_instance_id;
-			existing.instrumentation_status =
-				row.instrumentation_status || existing.instrumentation_status;
-			existing.sdk_language = row.language_runtime || existing.sdk_language;
-			existing.first_seen = earliest(existing.first_seen, row.first_seen);
-			existing.last_seen = latest(existing.last_seen, row.last_seen);
-			existing.controller_llm_providers = ctrlProviders;
+			attachController(existing);
 		} else {
 			merged.set(ctrlKey, {
 				agent_key: ctrlKey,
 				service_name: row.service_name,
+				agent_name: "",
 				environment: env,
 				cluster_id: cluster,
 				workload_key: workloadKey,
@@ -496,6 +748,69 @@ async function discoverAgents(
 	}
 
 	return Array.from(merged.values());
+}
+
+/**
+ * Named-agent rows the summary table already holds, grouped by service
+ * identity. No time bound: once a service is split it stays split for as long
+ * as its named rows exist. `null` on error, so callers can tell "not split"
+ * from "unknown" and avoid changing a service's identity on a failed read.
+ */
+async function fetchSplitState(dbConfigId?: string): Promise<SplitState | null> {
+	const res = await withAgentNameColumn(() => intelligenceDataCollector(
+		{
+			query: `
+				SELECT
+					service_name,
+					environment,
+					cluster_id,
+					agent_name,
+					agent_key,
+					workload_key,
+					first_seen,
+					last_seen
+				FROM ${AGENTS_SUMMARY_TABLE} FINAL
+				WHERE agent_name != ''
+			`,
+		},
+		"query",
+		dbConfigId
+	), dbConfigId);
+	if (res.err || !Array.isArray(res.data)) {
+		agentsLogger.error("materializer_split_services_lookup_failed", {
+			err: res.err,
+		});
+		return null;
+	}
+	const state: SplitState = { byService: new Map(), workloads: new Set() };
+	for (const r of res.data as Array<{
+		service_name: string;
+		environment: string;
+		cluster_id: string;
+		agent_name: string;
+		agent_key: string;
+		workload_key: string;
+		first_seen: string;
+		last_seen: string;
+	}>) {
+		const cluster = r.cluster_id || "default";
+		const identity = serviceIdentity(
+			cluster,
+			normalizeDeploymentEnvironment(r.environment),
+			r.service_name
+		);
+		const rows = state.byService.get(identity) || [];
+		rows.push({
+			agent_key: r.agent_key,
+			agent_name: r.agent_name,
+			workload_key: r.workload_key || "",
+			first_seen: String(r.first_seen || ""),
+			last_seen: String(r.last_seen || ""),
+		});
+		state.byService.set(identity, rows);
+		if (r.workload_key) state.workloads.add(`${cluster}|${r.workload_key}`);
+	}
+	return state;
 }
 
 /**
@@ -852,6 +1167,7 @@ async function discoverCodingAgents(
 			return {
 				agent_key: agentKey,
 				service_name: vendor,
+				agent_name: "",
 				environment: env,
 				cluster_id: cluster,
 				workload_key: "",
@@ -916,9 +1232,15 @@ interface RequestCountRow {
 	request_count_24h: number;
 }
 
+/**
+ * 24h request counts by agent_key. Keys whose count query failed are pushed
+ * to `failed` (left out of the map) so the caller can keep the saved count
+ * instead of writing a false zero.
+ */
 async function fetchRequestCounts(
 	agents: DiscoveredAgent[],
-	dbConfigId?: string
+	dbConfigId?: string,
+	failed: string[] = []
 ): Promise<Map<string, number>> {
 	if (!agents.length) return new Map();
 
@@ -937,17 +1259,33 @@ async function fetchRequestCounts(
 	// agent spans come in under whatever service_name the host
 	// pipeline reports, not the vendor identifier.
 	const map = new Map<string, number>();
-	const traditional = agents.filter((a) => a.source !== "coding");
+	const traditional = agents.filter(
+		(a) => a.source !== "coding" && !a.agent_name
+	);
+	const namedAgents = agents.filter(
+		(a) => a.source !== "coding" && !!a.agent_name
+	);
 	for (const coding of agents.filter((a) => a.source === "coding")) {
 		map.set(coding.agent_key, coding.coding_session_count_24h || 0);
 	}
-	if (!traditional.length) return map;
+	if (!traditional.length && !namedAgents.length) return map;
 
 	const tracesDbConfigId = await resolveCodingClickHouseDbConfigId(dbConfigId);
 	const { resolveTracesTableRef } = await import(
 		"@/lib/platform/connectors/datasource/clickhouse/direct-read"
 	);
 	const tracesTable = await resolveTracesTableRef(tracesDbConfigId);
+
+	if (namedAgents.length) {
+		const ok = await fetchNamedAgentRequestCounts(
+			namedAgents,
+			tracesTable,
+			tracesDbConfigId,
+			map
+		);
+		if (!ok) failed.push(...namedAgents.map((a) => a.agent_key));
+	}
+	if (!traditional.length) return map;
 
 	const serviceNames = Array.from(new Set(traditional.map((a) => a.service_name)));
 	const namesList = serviceNames.map((n) => `'${escape(n)}'`).join(", ");
@@ -967,6 +1305,7 @@ async function fetchRequestCounts(
 		agentsLogger.error("materializer_request_count_failed", {
 			err: res.err,
 		});
+		failed.push(...traditional.map((a) => a.agent_key));
 		return map;
 	}
 	const rows = (res.data as Array<{
@@ -986,6 +1325,103 @@ async function fetchRequestCounts(
 	return map;
 }
 
+/**
+ * Request counts for agents split out of a shared service, in one grouped
+ * query. Each trace is attributed to its agents with the same rule the
+ * snapshot and detail views use (TRACE_AGENT_NAMES_SQL, scoped by service,
+ * environment and cluster), and all of the trace's spans in that deployment
+ * count toward each of its agents once. Returns false when the query failed.
+ */
+async function fetchNamedAgentRequestCounts(
+	agents: DiscoveredAgent[],
+	tracesTable: string,
+	tracesDbConfigId: string | undefined,
+	map: Map<string, number>
+): Promise<boolean> {
+	const wanted = new Set(agents.map((a) => a.agent_key));
+	const serviceNames = Array.from(new Set(agents.map((a) => a.service_name)));
+	const namesList = serviceNames.map((n) => `'${escape(n)}'`).join(", ");
+	const query = `
+		SELECT
+			service_name,
+			environment,
+			cluster_id,
+			agent_name,
+			sum(trace_spans) AS request_count_24h
+		FROM (
+			SELECT
+				ServiceName AS service_name,
+				${DEPLOYMENT_ENV_SQL} AS environment,
+				${CLUSTER_ID_SQL} AS cluster_id,
+				TraceId,
+				${TRACE_AGENT_NAMES_SQL} AS names,
+				count() AS trace_spans
+			FROM ${tracesTable}
+			WHERE Timestamp >= now() - INTERVAL 24 HOUR
+				AND ServiceName IN (${namesList})
+			GROUP BY service_name, environment, cluster_id, TraceId
+		)
+		ARRAY JOIN names AS agent_name
+		GROUP BY service_name, environment, cluster_id, agent_name
+	`;
+	const res = await intelligenceDataCollector({ query }, "query", tracesDbConfigId);
+	if (res.err) {
+		agentsLogger.error("materializer_named_agent_request_count_failed", {
+			err: res.err,
+		});
+		return false;
+	}
+	for (const agent of agents) map.set(agent.agent_key, 0);
+	for (const r of (res.data as Array<{
+		service_name: string;
+		environment: string;
+		cluster_id: string;
+		agent_name: string;
+		request_count_24h: number | string;
+	}>) || []) {
+		const key = computeAgentKey(
+			r.cluster_id || "default",
+			r.environment || "default",
+			r.service_name,
+			r.agent_name
+		);
+		if (!wanted.has(key)) continue;
+		// Several raw environment labels can fold into one deployment.
+		map.set(key, (map.get(key) || 0) + Number(r.request_count_24h || 0));
+	}
+	return true;
+}
+
+/** Saved 24h request counts, used when a fresh count could not be read. */
+async function fetchSavedRequestCounts(
+	agentKeys: string[],
+	dbConfigId?: string
+): Promise<Map<string, number>> {
+	const map = new Map<string, number>();
+	const keys = agentKeys.map((k) => `'${escape(k)}'`).join(", ");
+	const res = await intelligenceDataCollector(
+		{
+			query: `
+				SELECT agent_key, request_count_24h
+				FROM ${AGENTS_SUMMARY_TABLE} FINAL
+				WHERE agent_key IN (${keys})
+			`,
+		},
+		"query",
+		dbConfigId
+	);
+	if (res.err) {
+		agentsLogger.error("materializer_saved_request_count_failed", {
+			err: res.err,
+		});
+		return map;
+	}
+	for (const r of (res.data as RequestCountRow[]) || []) {
+		map.set(r.agent_key, Number(r.request_count_24h || 0));
+	}
+	return map;
+}
+
 export interface MaterializeResult {
 	processed: number;
 	newVersions: number;
@@ -995,6 +1431,7 @@ export interface MaterializeResult {
 interface SummaryUpsertRow {
 	agent_key: string;
 	service_name: string;
+	agent_name: string;
 	environment: string;
 	cluster_id: string;
 	workload_key: string;
@@ -1052,8 +1489,13 @@ interface MaterializeOptions {
 	dbConfigId?: string;
 	/** Limit work to a single agent_key when only one agent needs a refresh. */
 	agentKeyFilter?: string;
-	/** Limit work to a single service/env/cluster when forced via API. */
-	scope?: { serviceName: string; environment?: string; clusterId?: string };
+	/** Limit work to a single service/env/cluster (and agent) when forced via API. */
+	scope?: {
+		serviceName: string;
+		environment?: string;
+		clusterId?: string;
+		agentName?: string;
+	};
 	lookbackMinutes?: number;
 }
 
@@ -1066,7 +1508,12 @@ export async function materializeAgents(
 	if (scope?.serviceName) {
 		const env = normalizeDeploymentEnvironment(scope.environment);
 		const cluster = scope.clusterId || "default";
-		const key = computeAgentKey(cluster, env, scope.serviceName);
+		const key = computeAgentKey(
+			cluster,
+			env,
+			scope.serviceName,
+			scope.agentName
+		);
 		// Look for the agent in BOTH discovery pipelines, not just the SDK
 		// one. The detail page's "Refresh" button calls
 		// /api/agents/[agentKey]/refresh which passes the saved scope of
@@ -1141,7 +1588,16 @@ export async function materializeAgents(
 		discovered = slice;
 	}
 
-	const requestCounts = await fetchRequestCounts(discovered, dbConfigId);
+	const failedCountKeys: string[] = [];
+	const requestCounts = await fetchRequestCounts(
+		discovered,
+		dbConfigId,
+		failedCountKeys
+	);
+	// A failed count query must not overwrite the saved count with zero.
+	const savedCounts = failedCountKeys.length
+		? await fetchSavedRequestCounts(failedCountKeys, dbConfigId)
+		: null;
 	// One round-trip for the entire batch instead of one per agent in the
 	// "no GenAI activity" fallback path.
 	const latestVersionsByKey = await getLatestVersionsBatch(
@@ -1173,6 +1629,9 @@ export async function materializeAgents(
 	let newVersions = 0;
 	let errors = 0;
 	const summaryRows: SummaryUpsertRow[] = [];
+	// Split services with a named agent that failed this tick: their old
+	// service-level row is kept until every agent row has been written.
+	const failedSplitServices: ServiceTuple[] = [];
 
 	for (const agent of discovered) {
 		try {
@@ -1200,6 +1659,7 @@ export async function materializeAgents(
 					}
 					return deriveSnapshot({
 						serviceName: agent.service_name,
+						agentName: agent.agent_name,
 						environment: agent.environment,
 						clusterId: agent.cluster_id,
 						lookbackMinutes,
@@ -1252,10 +1712,14 @@ export async function materializeAgents(
 			// one matching a logo.
 			providers = mergeProviders(providers, agent.controller_llm_providers);
 
-			const requestCount24h = requestCounts.get(agent.agent_key) || 0;
+			const requestCount24h =
+				requestCounts.get(agent.agent_key) ??
+				savedCounts?.get(agent.agent_key) ??
+				0;
 			summaryRows.push({
 				agent_key: agent.agent_key,
 				service_name: agent.service_name,
+				agent_name: agent.agent_name || "",
 				environment: agent.environment,
 				cluster_id: agent.cluster_id,
 				workload_key: agent.workload_key,
@@ -1293,6 +1757,13 @@ export async function materializeAgents(
 			processed += 1;
 		} catch (err) {
 			errors += 1;
+			if (agent.agent_name) {
+				failedSplitServices.push({
+					service_name: agent.service_name,
+					environment: agent.environment,
+					cluster_id: agent.cluster_id,
+				});
+			}
 			agentsLogger.error("materializer_agent_failed", {
 				err,
 				serviceName: agent.service_name,
@@ -1357,11 +1828,16 @@ export async function materializeAgents(
 			return { processed, newVersions, errors };
 		}
 
-		const res = await intelligenceDataCollector(
-			{ table: AGENTS_SUMMARY_TABLE, values: summaryRows },
-			"insert",
+		const res = await withAgentNameColumn(
+			() =>
+				intelligenceDataCollector(
+					{ table: AGENTS_SUMMARY_TABLE, values: summaryRows },
+					"insert",
+					dbConfigId
+				),
 			dbConfigId
 		);
+		const inserted = !res.err;
 		if (res.err) {
 			agentsLogger.error("materializer_summary_insert_failed", {
 				err: res.err,
@@ -1376,11 +1852,104 @@ export async function materializeAgents(
 		// Listing pages cache by filters; nuke the entire list-cache namespace
 		// for this tenant (cheap; entries are tiny).
 		invalidatePrefix(`agents:list:${dbConfigId || "default"}:`);
+
+		// Only after a successful write: the replacement named rows must be
+		// persisted before the row they supersede is removed.
+		if (inserted) {
+			await purgeSupersededServiceRows(failedSplitServices, dbConfigId);
+		}
 	}
 
 	await purgePlaceholderEnvironmentRows(dbConfigId);
 
 	return { processed, newVersions, errors };
+}
+
+interface ServiceTuple {
+	service_name: string;
+	environment: string;
+	cluster_id: string;
+}
+
+/**
+ * Once a service is split into named agents, its old service-level row
+ * (agent_name = '') would otherwise linger in the list next to the per-agent
+ * rows. The split is read from the summary table itself, so only rows whose
+ * named replacements are already persisted are removed, and a service-level
+ * row re-inserted by an older, slower run is cleaned up on the next tick.
+ *
+ * Two shapes of superseded row are matched:
+ * - same service / environment / cluster as the named rows;
+ * - the controller's alias for the same workload (the controller can
+ *   catalogue the process under a different service name than the SDK
+ *   reports), matched by cluster + workload_key.
+ *
+ * Services with a named agent that failed this tick are left alone.
+ */
+async function purgeSupersededServiceRows(
+	excluded: ServiceTuple[],
+	dbConfigId?: string
+): Promise<void> {
+	const tuple = (r: ServiceTuple) =>
+		`('${escape(r.service_name)}', '${escape(r.environment)}', '${escape(r.cluster_id || "default")}')`;
+	const exclusion = excluded.length
+		? `AND (s.service_name, s.environment, s.cluster_id) NOT IN (${Array.from(new Set(excluded.map(tuple))).join(", ")})
+		   AND (n.service_name, n.environment, n.cluster_id) NOT IN (${Array.from(new Set(excluded.map(tuple))).join(", ")})`
+		: "";
+	const lookup = await intelligenceDataCollector(
+		{
+			query: `
+				SELECT DISTINCT s.agent_key AS agent_key
+				FROM ${AGENTS_SUMMARY_TABLE} AS s FINAL
+				INNER JOIN (
+					SELECT service_name, environment, cluster_id, workload_key
+					FROM ${AGENTS_SUMMARY_TABLE} FINAL
+					WHERE agent_name != ''
+				) AS n
+				ON s.cluster_id = n.cluster_id
+				WHERE s.agent_name = ''
+					AND s.source != 'coding'
+					AND (
+						(s.service_name = n.service_name AND s.environment = n.environment)
+						OR (s.workload_key != '' AND s.workload_key = n.workload_key)
+					)
+					${exclusion}
+			`,
+		},
+		"query",
+		dbConfigId
+	);
+	if (lookup.err) {
+		agentsLogger.error("materializer_purge_superseded_lookup_failed", {
+			err: lookup.err,
+		});
+		return;
+	}
+	const keys = Array.isArray(lookup.data)
+		? (lookup.data as Array<{ agent_key: string }>)
+				.map((r) => r.agent_key)
+				.filter(Boolean)
+		: [];
+	if (!keys.length) return;
+	const escaped = keys.map((k) => `'${escape(k)}'`).join(", ");
+	const res = await intelligenceDataCollector(
+		{
+			query: `
+				ALTER TABLE ${AGENTS_SUMMARY_TABLE}
+				DELETE WHERE agent_key IN (${escaped}) AND agent_name = ''
+			`,
+		},
+		"query",
+		dbConfigId
+	);
+	if (res.err) {
+		agentsLogger.error("materializer_purge_superseded_failed", {
+			err: res.err,
+		});
+		return;
+	}
+	for (const key of keys) invalidateAgent(key, dbConfigId);
+	invalidatePrefix(`agents:list:${dbConfigId || "default"}:`);
 }
 
 /**

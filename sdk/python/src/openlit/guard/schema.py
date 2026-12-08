@@ -8,9 +8,15 @@ Phases: postflight only.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional
+from decimal import Decimal
+from typing import Any, Dict, NoReturn, Optional
 
 from openlit.guard._base import Guard, GuardPhase, GuardResult
+
+
+def _reject_json_constant(value: str) -> NoReturn:
+    """Reject Python's non-standard numeric extensions to JSON."""
+    raise ValueError(f"Invalid JSON constant: {value}")
 
 
 def _validate_json_schema(
@@ -28,7 +34,7 @@ def _validate_json_schema(
             "object": dict,
             "array": list,
             "string": str,
-            "number": (int, float),
+            "number": (int, float, Decimal),
             "integer": int,
             "boolean": bool,
             "null": type(None),
@@ -43,6 +49,10 @@ def _validate_json_schema(
             # as a separate primitive type from numbers.
             if name in ("integer", "number") and isinstance(data, bool):
                 return False
+            if name == "integer" and isinstance(data, (float, Decimal)):
+                if isinstance(data, Decimal):
+                    return data.is_finite() and data == data.to_integral_value()
+                return data.is_integer()
             return isinstance(data, type_map[name])
 
         if known and not any(matches(name) for name in known):
@@ -80,14 +90,17 @@ class Schema(Guard):
     """
     Validates that model output is valid JSON and optionally matches a schema.
 
+    Unquoted NaN and Infinity constants are rejected; quoted strings are allowed.
+
     Parameters
     ----------
     action : str
         ``"deny"`` (default) or ``"warn"``.
-    json : bool
+    json_mode : bool
         If ``True``, just verify the output is parseable JSON.
     schema : dict, optional
         A JSON-schema-like dict to validate against.
+        Integer schemas accept numbers with no fractional part, including ``1.0``.
     """
 
     name = "schema"
@@ -108,7 +121,9 @@ class Schema(Guard):
         stripped = text.strip()
 
         try:
-            parsed = json.loads(stripped)
+            parsed = json.loads(
+                stripped, parse_float=Decimal, parse_constant=_reject_json_constant
+            )
         except (json.JSONDecodeError, ValueError) as exc:
             return GuardResult(
                 action=self._action,
@@ -117,6 +132,9 @@ class Schema(Guard):
                 classification="invalid_json",
                 explanation=f"Output is not valid JSON: {exc}",
             )
+
+        if self._json_mode:
+            return GuardResult(guard_name=self.name)
 
         if self._schema:
             err = _validate_json_schema(parsed, self._schema)
