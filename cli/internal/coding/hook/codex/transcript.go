@@ -126,10 +126,15 @@ func readSessionMeta(path string) (sessionMeta, bool) {
 	return found, ok
 }
 
-// readTokenUsageForTurn scans `path` for the cumulative token-usage
-// snapshots that bracket Codex's `turn_id`. Returns ok=false when:
+// readTokenUsageForTurn scans `path` for the usage belonging to Codex's
+// `turn_id`. A matching `token_usage_record` is used when present; otherwise
+// the turn's usage is the delta between the cumulative `token_count` snapshots
+// that bracket it. Returns ok=false when:
 //   - `path` or `turnID` are empty
 //   - the transcript can't be opened or never contained the turn
+//   - neither a per-turn record nor a final `token_count` is available
+//   - a fork or an earlier turn has no readable baseline, since the cumulative
+//     total would then include usage from outside this turn
 //   - the delta would be non-positive (defensive guard against
 //     out-of-order rollout writes)
 //
@@ -146,6 +151,7 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 		activeTurnID      string
 		targetStarted     bool
 		targetModelActive bool
+		haveEarlierTurn   bool
 		forkedSession     bool
 		haveBaseline      bool
 		baseline          codexTokenUsage
@@ -190,6 +196,8 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 					baseline = lastTotal
 					haveBaseline = true
 				}
+			} else if !targetStarted {
+				haveEarlierTurn = true
 			}
 		case "response_item":
 			if activeTurnID != turnID || !targetStarted {
@@ -220,14 +228,20 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 		}
 		return false, nil
 	})
-	if err != nil || !targetStarted || !haveFinal {
+	if err != nil || !targetStarted || (!haveFinal && !haveTurnRecord) {
+		return codexTokenSnapshot{}, false
+	}
+	if forkedSession && !haveTurnRecord && !haveBaseline {
+		// A fork inherits the parent's cumulative counters, so the
+		// final total is not this turn's usage. Without a per-turn
+		// record the delta cannot be attributed safely.
+		fmt.Fprintf(os.Stderr, "openlit codex: no usage for forked turn %s: no per-turn record or baseline\n", turnID)
 		return codexTokenSnapshot{}, false
 	}
 	if !haveBaseline {
-		if forkedSession && !haveTurnRecord {
-			// A fork inherits the parent's cumulative counters, so the
-			// final total is not this turn's usage. Without a per-turn
-			// record the delta cannot be attributed safely.
+		if haveEarlierTurn {
+			// The cumulative total already includes earlier turns, so
+			// treating zero as the baseline would double-count them.
 			return codexTokenSnapshot{}, false
 		}
 		baseline = codexTokenUsage{}
