@@ -3,7 +3,7 @@
 import pytest
 
 from openlit.guard.pii import PII
-from openlit.guard._base import GuardAction
+from openlit.guard._base import GuardAction, GuardPhase
 
 KEY_BODY = "MIIEowIBAAKCAQEAxg7a2n3V5h8mQ0\n9fKq+/Zt4b1c6d7e8f9g0h1i2j3k4l\nAbCd=="
 
@@ -296,6 +296,25 @@ class TestPIIRedaction:
             result.transformed_text
             == "[REDACTED:twilio-api-key][REDACTED:github-fine-grained]"
         )
+
+    def test_long_prompt_redacts_start_and_end(self):
+        """Redaction processes the whole prompt, not just the scan prefix."""
+        guard = PII(action="redact")
+        text = (
+            "Contact alice@example.com. "
+            + "lorem ipsum " * 13_000
+            + "Contact bob@example.com. Final words to keep."
+        )
+        assert len(text) > 150_000
+
+        result = guard.run(text, GuardPhase.PREFLIGHT)
+
+        assert result.action == GuardAction.REDACT
+        assert result.transformed_text is not None
+        assert result.transformed_text.startswith("Contact [REDACTED:email].")
+        assert "alice@example.com" not in result.transformed_text
+        assert "bob@example.com" not in result.transformed_text
+        assert result.transformed_text.endswith("Final words to keep.")
 
 
 class TestPIIWarn:  # pylint: disable=too-few-public-methods

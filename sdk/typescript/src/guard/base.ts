@@ -126,7 +126,7 @@ export abstract class Guard {
 
   /**
    * @param opts.action - Action to take on violation (`allow`, `deny`, `redact`, `warn`). Default: `deny`.
-   * @param opts.maxScanLength - Max characters to scan. Text beyond this limit is not evaluated. Default: 102400.
+   * @param opts.maxScanLength - Max characters to scan for warn and deny actions; text beyond it is not evaluated. Redact actions always process the full text. Default: 102400.
    */
   constructor(opts: GuardOptions = {}) {
     const actionStr = opts.action ?? 'deny';
@@ -163,7 +163,9 @@ export abstract class Guard {
 
     let capped = text;
     let truncatedTail = '';
-    if (this._maxScanLength && text.length > this._maxScanLength) {
+    // Redaction transforms the text it is given, so it must see all of it:
+    // scanning only the prefix would leave matches past the cap unredacted.
+    if (this._action !== GuardAction.REDACT && this._maxScanLength && text.length > this._maxScanLength) {
       capped = text.slice(0, this._maxScanLength);
       truncatedTail = text.slice(this._maxScanLength);
     }
