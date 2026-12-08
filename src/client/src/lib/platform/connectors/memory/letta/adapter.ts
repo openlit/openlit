@@ -86,6 +86,12 @@ function parseMemoryRef(
 	const agentId = trimmed.slice(0, colon).trim();
 	const passageId = trimmed.slice(colon + 1).trim();
 	if (!agentId || !passageId) return null;
+	// A dot segment would collapse the request path after URL normalization
+	// (`encodeURIComponent("..")` stays "..", and `archival-memory/..` resolves
+	// to the agent itself), so a crafted id could delete the agent instead of
+	// a passage. Reject them before any path is built.
+	if (agentId === "." || agentId === ".." || passageId === "." || passageId === "..")
+		return null;
 	return { agentId, passageId };
 }
 
