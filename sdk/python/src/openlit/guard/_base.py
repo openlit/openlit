@@ -172,9 +172,9 @@ class Guard(ABC):
         result = self.evaluate(capped)
         elapsed_ms = (time.perf_counter() - start) * 1000
 
-        # When the scan cap truncated the input and the guard redacted, re-append
-        # the untouched tail so redaction never silently drops content beyond the
-        # cap. (Detection past the cap is still best-effort — see max_scan_length.)
+        # Only warn/deny guards are capped. If such a guard still returns
+        # transformed text, re-append the unscanned tail so content beyond the
+        # cap is never silently dropped.
         transformed_text = result.transformed_text
         if transformed_text is not None and truncated_tail:
             transformed_text = transformed_text + truncated_tail

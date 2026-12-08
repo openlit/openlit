@@ -126,7 +126,7 @@ export abstract class Guard {
 
   /**
    * @param opts.action - Action to take on violation (`allow`, `deny`, `redact`, `warn`). Default: `deny`.
-   * @param opts.maxScanLength - Max characters to scan. Text beyond this limit is not evaluated. Default: 102400.
+   * @param opts.maxScanLength - Max characters to scan for warn and deny actions; text beyond it is not evaluated. Redact actions always process the full text. Default: 102400.
    */
   constructor(opts: GuardOptions = {}) {
     const actionStr = opts.action ?? 'deny';
