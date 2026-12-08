@@ -72,6 +72,10 @@ export async function getPricingExport(
 			pricing[type][model.model_id] = model.inputPrice / 1000;
 		} else if (type === "audio") {
 			pricing[type][model.model_id] = model.inputPrice / 1000;
+		} else if (type === "videos") {
+			// Stored per 1K seconds, like images per 1K images; the SDK
+			// format is USD per second of generated video.
+			pricing[type][model.model_id] = model.inputPrice / 1000;
 		} else if (type === "images") {
 			pricing[type][model.model_id] = {
 				standard: {

@@ -267,6 +267,7 @@ class MistralWrapper extends BaseWrapper {
         const inTokens = reportedPrompt ?? 0;
         const outTokens = reportedCompletion ?? 0;
         result.usage = {
+          ...reportedUsage,
           prompt_tokens: inTokens,
           completion_tokens: outTokens,
           total_tokens: reportedUsage.totalTokens ?? reportedUsage.total_tokens ?? inTokens + outTokens,
@@ -388,11 +389,28 @@ class MistralWrapper extends BaseWrapper {
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};
 
+    const inputTokensDetails =
+      result.usage?.inputTokensDetails ??
+      result.usage?.input_tokens_details ??
+      result.usage?.promptTokensDetails ??
+      result.usage?.prompt_tokens_details;
+    const cacheReadTokens =
+      Number(inputTokensDetails?.cachedTokens ?? inputTokensDetails?.cached_tokens) || 0;
+    const cacheCreationTokens =
+      Number(
+        result.usage?.cacheCreationInputTokens ?? result.usage?.cache_creation_input_tokens
+      ) || 0;
+
+    // Mistral promptTokens include cached tokens, so the re-priced cache
+    // tokens are subtracted from the prompt base (matches the Python SDK).
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
       promptTokens,
-      completionTokens
+      completionTokens,
+      cacheReadTokens,
+      cacheCreationTokens,
+      true
     );
 
     MistralWrapper.setBaseSpanAttributes(span, {
@@ -411,6 +429,16 @@ class MistralWrapper extends BaseWrapper {
     const outputTokens = completionTokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+
+    if (cacheReadTokens) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    }
+    if (cacheCreationTokens) {
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
+        cacheCreationTokens
+      );
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -503,6 +531,12 @@ class MistralWrapper extends BaseWrapper {
         [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: outputTokens,
         ...versionExtras,
       };
+      if (cacheReadTokens) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] = cacheReadTokens;
+      }
+      if (cacheCreationTokens) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS] = cacheCreationTokens;
+      }
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (outputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES] = outputMessagesJson;
