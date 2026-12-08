@@ -1,0 +1,8 @@
+---
+title: 'Get forge run'
+openapi: 'GET /api/scanners/{id}/forge/{runId}'
+---
+
+Return one Trustabl Forge run, including the generated `SKILL.md` in `content`.
+
+OpenLIT keeps `content` for the newest 3 runs that have a skill, and only for the newest succeeded run of each repository. A failed run does not use a slot and does not remove an older skill. Older runs omit `content` and show as no longer stored. Regenerate to get an older skill again.

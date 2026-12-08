@@ -38,7 +38,7 @@ function optionalBoolean(value: unknown): boolean | undefined {
 	return undefined;
 }
 
-function optionalString(value: unknown): string | undefined {
+export function optionalString(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
 	const trimmed = value.trim();
 	return trimmed ? trimmed.slice(0, 500) : undefined;
