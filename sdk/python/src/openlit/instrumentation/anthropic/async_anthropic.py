@@ -87,13 +87,19 @@ def async_messages(
             try:
                 await self.__wrapped__.__aexit__(exc_type, exc_value, traceback)
             finally:
-                # Finalize on every exit: breaking out of the async loop
-                # never hits StopAsyncIteration, so the span would leak.
-                if not exc_type:
-                    self._finalize_streaming_span()
+                # Finalize on every exit: breaking out of the async loop, or
+                # an exception propagating through the async with-block,
+                # never hits StopAsyncIteration, so the span would leak. Pass
+                # the exception so the span records ERROR status and error.type.
+                self._finalize_streaming_span(exc_value if exc_type else None)
 
         def __aiter__(self):
             return self
+
+        @property
+        def __class__(self):
+            """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
@@ -375,6 +381,11 @@ def async_messages_stream(
         def __aiter__(self):
             return self
 
+        @property
+        def __class__(self):
+            """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
+            return self.__wrapped__.__class__
+
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped stream object."""
             if name == "text_stream":
@@ -488,7 +499,19 @@ def async_messages_stream(
             self._token = context_api.attach(ctx)
             self._attaching_task = asyncio.current_task()
 
-            stream = await self._original_manager.__aenter__()
+            try:
+                stream = await self._original_manager.__aenter__()
+            except Exception as e:
+                # The request failed before the stream opened: Python never
+                # calls __aexit__, so detach and end the span here or it leaks
+                # and later calls nest under the failed one (#1765).
+                if self._token:
+                    safe_detach(self._token, self._attaching_task)
+                    self._token = None
+                handle_exception(self._span, e)
+                if self._span.is_recording():
+                    self._span.end()
+                raise
 
             self._traced_stream = TracedAsyncMessageStream(
                 stream,
@@ -522,6 +545,11 @@ def async_messages_stream(
                     self._traced_stream._finalize_streaming_span()
 
             return await self._original_manager.__aexit__(exc_type, exc_val, exc_tb)
+
+        @property
+        def __class__(self):
+            """Report the wrapped manager class to keep isinstance() checks working (#1704)."""
+            return type(self._original_manager)
 
         def __getattr__(self, name):
             """Delegate attribute access to the original manager."""

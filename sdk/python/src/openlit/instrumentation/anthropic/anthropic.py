@@ -86,13 +86,19 @@ def messages(
             try:
                 self.__wrapped__.__exit__(exc_type, exc_value, traceback)
             finally:
-                # Finalize on every exit: a break before exhaustion never
-                # hits StopIteration, so the span would leak otherwise.
-                if not exc_type:
-                    self._finalize_streaming_span()
+                # Finalize on every exit: a break before exhaustion, or an
+                # exception propagating through the with-block, never hits
+                # StopIteration, so the span would leak otherwise. Pass the
+                # exception so the span records ERROR status and error.type.
+                self._finalize_streaming_span(exc_value if exc_type else None)
 
         def __iter__(self):
             return self
+
+        @property
+        def __class__(self):
+            """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
@@ -374,6 +380,11 @@ def messages_stream(
         def __iter__(self):
             return self
 
+        @property
+        def __class__(self):
+            """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
+            return self.__wrapped__.__class__
+
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped stream object."""
             if name == "text_stream":
@@ -486,7 +497,19 @@ def messages_stream(
             ctx = trace_api.set_span_in_context(self._span)
             self._token = context_api.attach(ctx)
 
-            stream = self._original_manager.__enter__()
+            try:
+                stream = self._original_manager.__enter__()
+            except Exception as e:
+                # The request failed before the stream opened: Python never
+                # calls __exit__, so detach and end the span here or it leaks
+                # and later calls nest under the failed one (#1765).
+                if self._token:
+                    safe_detach(self._token)
+                    self._token = None
+                handle_exception(self._span, e)
+                if self._span.is_recording():
+                    self._span.end()
+                raise
 
             self._traced_stream = TracedMessageStream(
                 stream,
@@ -519,6 +542,11 @@ def messages_stream(
                     self._traced_stream._finalize_streaming_span()
 
             return self._original_manager.__exit__(exc_type, exc_val, exc_tb)
+
+        @property
+        def __class__(self):
+            """Report the wrapped manager class to keep isinstance() checks working (#1704)."""
+            return type(self._original_manager)
 
         def __getattr__(self, name):
             """Delegate attribute access to the original manager."""

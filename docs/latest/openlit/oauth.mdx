@@ -21,7 +21,7 @@ Each provider is configured with environment variables, in both the community ed
 | --- | --- | --- | --- |
 | Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | `/api/auth/callback/google` |
 | GitHub | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | | `/api/auth/callback/github` |
-| Microsoft | `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | `AZURE_AD_TENANT_ID` | `/api/auth/callback/azure-ad` |
+| Microsoft | `AZURE_AD_CLIENT_ID`, and either `AZURE_AD_CLIENT_SECRET` or `AZURE_AD_CLIENT_CERTIFICATE` with `AZURE_AD_CLIENT_PRIVATE_KEY` | `AZURE_AD_TENANT_ID` | `/api/auth/callback/azure-ad` |
 | Okta | `OKTA_CLIENT_ID`, `OKTA_CLIENT_SECRET`, `OKTA_ISSUER` | | `/api/auth/callback/okta` |
 
 Prefix each redirect URI with your OpenLIT URL, for example `https://openlit.example.com/api/auth/callback/okta`.
@@ -168,8 +168,10 @@ If creating a GitHub App instead of OAuth App, set "Email addresses" permission 
     On the app's **Overview** page, copy the **Application (client) ID** for `AZURE_AD_CLIENT_ID`, and the **Directory (tenant) ID** for `AZURE_AD_TENANT_ID`.
   </Step>
 
-  <Step title="Create a client secret">
-    Go to **Certificates & secrets** > **Client secrets** > **New client secret**. Copy the secret **Value** (not the secret ID) for `AZURE_AD_CLIENT_SECRET`. It's shown only once.
+  <Step title="Add a credential">
+    Use a client secret or a certificate. See Microsoft's guide to [adding credentials to an app](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials?tabs=certificate).
+    - **Client secret**: go to **Certificates & secrets** > **Client secrets** > **New client secret**. Copy the secret **Value** (not the secret ID) for `AZURE_AD_CLIENT_SECRET`. It's shown only once.
+    - **Certificate**: see [Use a certificate instead of a client secret](#use-a-certificate-instead-of-a-client-secret).
   </Step>
 
   <Step title="Choose the tenant">
@@ -177,6 +179,59 @@ If creating a GitHub App instead of OAuth App, set "Email addresses" permission 
     - Leave it unset (or set `common`) to accept any Microsoft account. `organizations` accepts any work or school account, and `consumers` accepts only personal Microsoft accounts.
   </Step>
 </Steps>
+
+### Use a certificate instead of a client secret
+
+Many organisations don't allow client secrets on app registrations. OpenLIT can sign in to Microsoft Entra ID with a certificate instead: it signs each token request with the certificate's private key, and Entra checks the signature against the public certificate you upload. The private key never leaves OpenLIT.
+
+<Steps>
+  <Step title="Get a certificate and private key">
+    Use a certificate from your organisation's certificate authority, or create a self-signed one for testing:
+    ```bash
+    openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+      -subj "/CN=openlit-signin" \
+      -keyout openlit-entra.key -out openlit-entra.crt
+    ```
+    The key must be an unencrypted RSA private key in PEM format (PKCS#8 or PKCS#1). A certificate file that holds the full chain is fine: OpenLIT uses the first certificate in the file, which must be the one you upload to Entra. Text outside the PEM blocks, such as openssl "Bag Attributes", is ignored.
+  </Step>
+
+  <Step title="Upload the certificate to Entra">
+    In the app registration, go to **Certificates & secrets** > **Certificates** > **Upload certificate**, and upload the `.crt` file (the public certificate only). See [Add a certificate](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials?tabs=certificate).
+  </Step>
+
+  <Step title="Give OpenLIT the certificate and key">
+    Set both values as PEM text, or mount the files and point OpenLIT at them. For each of the two, OpenLIT uses the first one that's set: the value saved on **Instance admin → Auth** (Enterprise), then `AZURE_AD_CLIENT_CERTIFICATE` / `AZURE_AD_CLIENT_PRIVATE_KEY`, then the `*_PATH` file.
+    ```bash
+    # Inline PEM (newlines may also be written as \n)
+    AZURE_AD_CLIENT_CERTIFICATE="$(cat openlit-entra.crt)"
+    AZURE_AD_CLIENT_PRIVATE_KEY="$(cat openlit-entra.key)"
+
+    # Or paths to mounted files, as seen inside the OpenLIT container
+    AZURE_AD_CLIENT_CERTIFICATE_PATH=/run/secrets/openlit-entra.crt
+    AZURE_AD_CLIENT_PRIVATE_KEY_PATH=/run/secrets/openlit-entra.key
+    ```
+    With Docker Compose, mount the files read-only next to the bundled `docker-compose.yml`, for example in a `docker-compose.override.yml`. The left side of each volume is the file on the host, the right side is the path inside the container that the `*_PATH` variables point at:
+    ```yaml
+    services:
+      openlit:
+        environment:
+          AZURE_AD_CLIENT_CERTIFICATE_PATH: /run/secrets/openlit-entra.crt
+          AZURE_AD_CLIENT_PRIVATE_KEY_PATH: /run/secrets/openlit-entra.key
+        volumes:
+          - ./certs/openlit-entra.crt:/run/secrets/openlit-entra.crt:ro
+          - ./certs/openlit-entra.key:/run/secrets/openlit-entra.key:ro
+    ```
+    On Kubernetes, mount a Secret as a volume and set the same two variables to the mounted paths. OpenLIT notices when the files change, so a rotated certificate is picked up without a restart.
+  </Step>
+
+  <Step title="Remove the client secret">
+    When a certificate and key are set, OpenLIT uses them and ignores `AZURE_AD_CLIENT_SECRET`. Once sign-in works, delete the client secret from the app registration.
+  </Step>
+</Steps>
+
+<Note>
+If the certificate or the key is set but can't be read, isn't valid PEM, isn't RSA, or the two don't match, Microsoft sign-in is turned off and OpenLIT logs an error with the reason. It doesn't fall back to the client secret or to a lower-priority source. The client secret is only used while neither is set, or while one is set (and valid) and the other isn't set yet, so you can add them one at a time. Entra rejects expired certificates: OpenLIT logs a warning when the certificate expires within 30 days, and an error once it has expired.
+</Note>
 
 <Warning>
 With `common`, `organizations`, or `consumers`, anyone with a Microsoft account can create an OpenLIT account. OpenLIT doesn't trust the email from these sign-ins to link to an existing account, because the admin of any directory can set it. Set a single directory if your users already have OpenLIT accounts and should be able to sign in with Microsoft.
@@ -222,6 +277,9 @@ GITHUB_CLIENT_SECRET=your-github-client-secret
 AZURE_AD_CLIENT_ID=your-azure-client-id
 AZURE_AD_CLIENT_SECRET=your-azure-client-secret
 AZURE_AD_TENANT_ID=your-directory-id   # optional, defaults to common
+# Or a certificate instead of the client secret:
+# AZURE_AD_CLIENT_CERTIFICATE_PATH=/run/secrets/openlit-entra.crt
+# AZURE_AD_CLIENT_PRIVATE_KEY_PATH=/run/secrets/openlit-entra.key
 
 # Okta
 OKTA_CLIENT_ID=your-okta-client-id
@@ -298,6 +356,7 @@ NextAuth.js handles all session management including:
     **Solutions**:
     - In OpenLIT Enterprise, use **Test credentials** on **Instance admin → Auth** to check the values with the provider
     - For Microsoft, use the client secret **Value**, not the secret ID, and check that the secret hasn't expired
+    - For a Microsoft certificate, check that the uploaded certificate matches `AZURE_AD_CLIENT_CERTIFICATE` and hasn't expired (`AADSTS700027` means Entra didn't recognise the certificate)
     - Verify client credentials are copied correctly
     - Check for extra spaces or characters in environment variables
     - Ensure you're using credentials from the correct OAuth app

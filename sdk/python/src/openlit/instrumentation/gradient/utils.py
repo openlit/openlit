@@ -380,6 +380,9 @@ def process_chunk(scope, chunk):
         content = delta.get("content")
         if content:
             scope._llmresponse += content
+        reasoning = delta.get("reasoning_content")
+        if reasoning and isinstance(reasoning, str):
+            scope._reasoning_text = getattr(scope, "_reasoning_text", "") + reasoning
         finish = choice0.get("finish_reason")
         if finish:
             scope._finish_reason = finish
@@ -706,7 +709,10 @@ def common_chat_logic(
             emit_kwargs["system_instructions"] = system_instr
         emit_inference_event(**emit_kwargs)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # A stream that failed mid-way is recorded as ERROR after this call, and the
+    # SDK ignores a later status once OK is set, so leave the status alone then.
+    if not getattr(scope, "_gen_ai_error", None):
+        scope._span.set_status(Status(StatusCode.OK))
 
     if not disable_metrics and metrics:
         inter_chunk_durations = None
@@ -798,6 +804,8 @@ def process_chat_response(
         message = choice0.get("message") or {}
         content = message.get("content") or ""
         scope._llmresponse = content if isinstance(content, str) else str(content)
+        reasoning = message.get("reasoning_content")
+        scope._reasoning_text = reasoning if isinstance(reasoning, str) else ""
         scope._finish_reason = choice0.get("finish_reason") or ""
         if message.get("tool_calls"):
             scope._tools = message["tool_calls"]

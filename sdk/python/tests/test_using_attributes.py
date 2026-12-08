@@ -10,6 +10,7 @@ from openlit.__helpers import get_custom_attributes
 
 
 def test_async_decorator_preserves_attributes_and_metadata():
+    """Async decorator applies attributes and keeps the wrapped function metadata."""
     @using_attributes({"stage": "agent"})
     async def decorated(value):
         """A decorated coroutine."""
@@ -30,6 +31,7 @@ def test_async_decorator_preserves_attributes_and_metadata():
 
 
 def test_async_decorator_restores_attributes_after_error():
+    """Caller attributes are restored when the decorated coroutine raises."""
     @using_attributes({"stage": "agent"})
     async def decorated():
         await asyncio.sleep(0)
@@ -46,6 +48,7 @@ def test_async_decorator_restores_attributes_after_error():
 
 
 def test_async_decorator_is_safe_for_overlapping_calls():
+    """Concurrent decorated calls do not leak attributes into each other."""
     both_running = None
     started = 0
 
@@ -72,6 +75,7 @@ def test_async_decorator_is_safe_for_overlapping_calls():
 
 
 def test_sync_decorator_still_restores_attributes():
+    """The sync decorator path still restores caller attributes."""
     @using_attributes({"stage": "agent"})
     def decorated():
         assert get_custom_attributes() == {"stage": "agent"}
@@ -83,6 +87,7 @@ def test_sync_decorator_still_restores_attributes():
 
 
 def test_async_decorator_restores_attributes_after_cancellation():
+    """Caller attributes are restored when the decorated coroutine is cancelled."""
     @using_attributes({"stage": "agent"})
     async def decorated():
         assert get_custom_attributes() == {"stage": "agent"}
@@ -99,7 +104,9 @@ def test_async_decorator_restores_attributes_after_cancellation():
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 def test_subclass_with_required_constructor_state(asynchronous):
-    class LabeledAttributes(using_attributes):
+    """Subclasses with extra constructor state work as sync and async decorators."""
+    class LabeledAttributes(using_attributes):  # pylint: disable=too-few-public-methods
+        """using_attributes subclass that requires an extra constructor argument."""
         def __init__(self, attributes, label):
             super().__init__(attributes)
             self.label = label

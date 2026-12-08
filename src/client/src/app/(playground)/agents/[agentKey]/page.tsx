@@ -102,6 +102,19 @@ function coerceTab(value: string | null): AgentDetailTab {
 	return "overview";
 }
 
+/**
+ * The Dashboard and Monitoring tabs are scoped to the whole service. Say so
+ * under a named agent, whose other tabs only show that agent.
+ */
+function ServiceWideScopeNote({ agent }: { agent: UnifiedAgent }) {
+	if (!agent.agent_name) return null;
+	return (
+		<p className="text-xs text-stone-500 dark:text-stone-400 mb-2">
+			{getMessage().AGENTS_SERVICE_WIDE_SCOPE_NOTE(agent.service_name)}
+		</p>
+	);
+}
+
 export default function AgentDetailPage() {
 	const params = useParams<{ agentKey: string }>();
 	const router = useRouter();
@@ -190,9 +203,9 @@ export default function AgentDetailPage() {
 	// so the page still picks up async materialization without manual
 	// refresh. Without this, the detail page would freeze on its initial
 	// fetch while the table advances within seconds.
-	const llmIntent = useAgentIntent(agentKey, "llm");
-	const agentIntent = useAgentIntent(agentKey, "agent");
-	const lifecycleIntent = useAgentIntent(agentKey, "lifecycle");
+	const llmIntent = useAgentIntent(agentKey, "llm", agent?.controller_service_id);
+	const agentIntent = useAgentIntent(agentKey, "agent", agent?.controller_service_id);
+	const lifecycleIntent = useAgentIntent(agentKey, "lifecycle", agent?.controller_service_id);
 	const detailTransitioning = useMemo(() => {
 		if (!agent) return false;
 		if (
@@ -303,10 +316,11 @@ export default function AgentDetailPage() {
 	useDynamicBreadcrumbs(
 		{
 			title:
+				agent?.agent_name ||
 				agent?.service_name ||
 				getMessage().AGENTS_SERVICE_DETAIL_DEFAULT_TITLE,
 		},
-		[agent?.service_name]
+		[agent?.agent_name, agent?.service_name]
 	);
 
 	if (loading && !agent) {
@@ -519,12 +533,14 @@ function TraditionalAgentTabs({
 
 				<TabsContent value="dashboard" className="mt-0">
 					<div className="space-y-3">
+						<ServiceWideScopeNote agent={agent} />
 						<Filter />
 						<LLMDashboard />
 					</div>
 				</TabsContent>
 
 				<TabsContent value="monitoring" className="mt-0">
+					<ServiceWideScopeNote agent={agent} />
 					<RequestsPage />
 				</TabsContent>
 
