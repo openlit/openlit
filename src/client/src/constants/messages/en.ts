@@ -2053,6 +2053,9 @@ export const AUTH_CONTINUE_WITH_GOOGLE = "Continue with Google";
 export const AUTH_CONTINUE_WITH_GITHUB = "Continue with Github";
 export const AUTH_CONTINUE_WITH_MICROSOFT = "Continue with Microsoft";
 export const AUTH_CONTINUE_WITH_OKTA = "Continue with Okta";
+export const AUTH_ENTRA_TOKEN_ENDPOINT_MISSING = "Microsoft sign-in metadata has no token endpoint.";
+export const AUTH_ENTRA_CERTIFICATE_INVALID =
+	"Microsoft sign-in is off: the client certificate or private key is invalid, not RSA, or the two do not match.";
 export const AUTH_OR = "Or";
 export const AUTH_EMAIL = "Email";
 export const AUTH_EMAIL_PLACEHOLDER = "user@openlit.io";

@@ -1,5 +1,9 @@
 jest.mock("@/lib/instance-env/public-host", () => ({ resolvesToPublicHost: jest.fn() }));
 
+import fs from "fs";
+import os from "os";
+import path from "path";
+import fixtures from "@/__tests__/fixtures/entra-certificate.json";
 import { resolvesToPublicHost } from "@/lib/instance-env/public-host";
 import {
 	buildOAuthProviders,
@@ -22,6 +26,10 @@ describe("oauth providers", () => {
 		"AZURE_AD_CLIENT_ID",
 		"AZURE_AD_CLIENT_SECRET",
 		"AZURE_AD_TENANT_ID",
+		"AZURE_AD_CLIENT_CERTIFICATE",
+		"AZURE_AD_CLIENT_PRIVATE_KEY",
+		"AZURE_AD_CLIENT_CERTIFICATE_PATH",
+		"AZURE_AD_CLIENT_PRIVATE_KEY_PATH",
 		"OKTA_CLIENT_ID",
 		"OKTA_CLIENT_SECRET",
 		"OKTA_ISSUER",
@@ -141,5 +149,75 @@ describe("oauth providers", () => {
 		process.env.AZURE_AD_TENANT_ID = "contoso.onmicrosoft.com";
 		const single = providerById(await buildOAuthProviders({}), "azure-ad") as any;
 		expect(await single.options.profile(claims, {})).toMatchObject({ emailTrusted: true });
+	});
+	describe("microsoft certificate credentials", () => {
+		let errorSpy: jest.SpyInstance;
+		beforeEach(() => {
+			errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+			process.env.AZURE_AD_CLIENT_ID = "azure-client";
+			process.env.AZURE_AD_TENANT_ID = "contoso.onmicrosoft.com";
+		});
+		afterEach(() => errorSpy.mockRestore());
+
+		function azureOptions(providers: Awaited<ReturnType<typeof buildOAuthProviders>>) {
+			return (providerById(providers, "azure-ad") as any)?.options;
+		}
+
+		it("signs in with a certificate and no client secret", async () => {
+			const options = azureOptions(
+				await buildOAuthProviders({
+					AZURE_AD_CLIENT_CERTIFICATE: fixtures.certificate,
+					AZURE_AD_CLIENT_PRIVATE_KEY: fixtures.privateKey,
+				})
+			);
+			expect(options).toMatchObject({
+				clientId: "azure-client",
+				clientSecret: "",
+				tenantId: "contoso.onmicrosoft.com",
+				client: { token_endpoint_auth_method: "none" },
+			});
+			expect(typeof options.token.request).toBe("function");
+			expect(JSON.stringify(options)).not.toContain("PRIVATE KEY");
+		});
+
+		it("prefers the certificate when a client secret is also set", async () => {
+			process.env.AZURE_AD_CLIENT_SECRET = "azure-secret";
+			process.env.AZURE_AD_CLIENT_CERTIFICATE = fixtures.certificate.trim().replace(/\n/g, "\\n");
+			process.env.AZURE_AD_CLIENT_PRIVATE_KEY = fixtures.privateKey;
+			const options = azureOptions(await buildOAuthProviders({}));
+			expect(options.clientSecret).toBe("");
+			expect(options.client).toEqual({ token_endpoint_auth_method: "none" });
+		});
+
+		it("reads the certificate and key from mounted files", async () => {
+			const dir = fs.mkdtempSync(path.join(os.tmpdir(), "entra-"));
+			fs.writeFileSync(path.join(dir, "cert.pem"), fixtures.certificate);
+			fs.writeFileSync(path.join(dir, "key.pem"), fixtures.privateKey);
+			process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH = path.join(dir, "cert.pem");
+			process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH = path.join(dir, "key.pem");
+			const options = azureOptions(await buildOAuthProviders({}));
+			expect(typeof options?.token?.request).toBe("function");
+			fs.rmSync(dir, { recursive: true, force: true });
+		});
+
+		it("turns Microsoft off instead of falling back when the pair does not match", async () => {
+			process.env.AZURE_AD_CLIENT_SECRET = "azure-secret";
+			const providers = await buildOAuthProviders({
+				AZURE_AD_CLIENT_CERTIFICATE: fixtures.certificate,
+				AZURE_AD_CLIENT_PRIVATE_KEY: fixtures.otherPrivateKey,
+			});
+			expect(providerById(providers, "azure-ad")).toBeUndefined();
+			expect(errorSpy).toHaveBeenCalledTimes(1);
+			expect(String(errorSpy.mock.calls[0][0])).not.toContain("PRIVATE KEY");
+		});
+
+		it("keeps using the secret while only half of the certificate pair is set", async () => {
+			process.env.AZURE_AD_CLIENT_SECRET = "azure-secret";
+			const options = azureOptions(
+				await buildOAuthProviders({ AZURE_AD_CLIENT_CERTIFICATE: fixtures.certificate })
+			);
+			expect(options).toMatchObject({ clientSecret: "azure-secret" });
+			expect(options.token).toBeUndefined();
+		});
 	});
 });

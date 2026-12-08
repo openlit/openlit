@@ -12,6 +12,14 @@ import {
 	normalizeSecret,
 } from "@/lib/instance-env/values";
 import { resolvesToPublicHost } from "@/lib/instance-env/public-host";
+import {
+	entraCertificateTokenRequest,
+	normalizeCertificatePem,
+	normalizePrivateKeyPem,
+	parseEntraCertificate,
+	readPemFile,
+} from "@/lib/auth/entra-certificate";
+import getMessage from "@/constants/messages";
 
 export const OAUTH_LINK_PROVIDERS = new Set(["google", "github", "azure-ad", "okta"]);
 
@@ -100,6 +108,44 @@ function azureProfile(profile: Record<string, unknown>, emailTrusted: boolean) {
 	};
 }
 
+/**
+ * Microsoft credentials: a certificate and private key (inline or from a
+ * `*_PATH` file) take precedence over the client secret. An invalid
+ * certificate pair turns Microsoft sign-in off rather than falling back to a
+ * secret the operator meant to replace.
+ */
+function resolveAzureCredentials(overrides: Partial<Record<InstanceEnvKey, string>>) {
+	const certificate =
+		configuredValue(overrides, "AZURE_AD_CLIENT_CERTIFICATE", normalizeCertificatePem) ??
+		normalizeCertificatePem(readPemFile(process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH) || "");
+	const privateKey =
+		configuredValue(overrides, "AZURE_AD_CLIENT_PRIVATE_KEY", normalizePrivateKeyPem) ??
+		normalizePrivateKeyPem(readPemFile(process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH) || "");
+	const certificateConfigured =
+		hasConfiguredValue(overrides, "AZURE_AD_CLIENT_CERTIFICATE") ||
+		Boolean((process.env.AZURE_AD_CLIENT_CERTIFICATE_PATH || "").trim());
+	const privateKeyConfigured =
+		hasConfiguredValue(overrides, "AZURE_AD_CLIENT_PRIVATE_KEY") ||
+		Boolean((process.env.AZURE_AD_CLIENT_PRIVATE_KEY_PATH || "").trim());
+
+	if (certificateConfigured || privateKeyConfigured) {
+		const parsed =
+			certificate && privateKey ? parseEntraCertificate(certificate, privateKey) : null;
+		if (parsed?.ok) return { kind: "certificate" as const, credentials: parsed.credentials };
+		if (certificateConfigured && privateKeyConfigured) {
+			console.error(getMessage().AUTH_ENTRA_CERTIFICATE_INVALID);
+			return null;
+		}
+	}
+
+	const secret = configuredValue(overrides, "AZURE_AD_CLIENT_SECRET", normalizeSecret);
+	return secret ? { kind: "secret" as const, secret } : null;
+}
+
+function hasConfiguredValue(overrides: Partial<Record<InstanceEnvKey, string>>, key: InstanceEnvKey) {
+	return Boolean(overrides[key]?.trim() || (process.env[key] || "").trim());
+}
+
 export async function buildOAuthProviders(
 	overrides?: Partial<Record<InstanceEnvKey, string>>
 ): Promise<AuthOptions["providers"]> {
@@ -127,20 +173,32 @@ export async function buildOAuthProviders(
 	}
 
 	const azureId = configuredValue(resolved, "AZURE_AD_CLIENT_ID", normalizeClientId);
-	const azureSecret = configuredValue(resolved, "AZURE_AD_CLIENT_SECRET", normalizeSecret);
 	const savedTenant = resolved.AZURE_AD_TENANT_ID?.trim();
 	const tenantRaw = savedTenant || (process.env.AZURE_AD_TENANT_ID || "").trim();
 	const tenant = tenantRaw ? normalizeAzureTenant(tenantRaw) : "common";
-	if (azureId && azureSecret && tenant) {
+	const azureCredentials = resolveAzureCredentials(resolved);
+	if (azureId && tenant && azureCredentials) {
+		const profile = (claims: unknown) =>
+			azureProfile(claims as Record<string, unknown>, !MULTI_TENANT_AZURE.has(tenant));
 		providers.push(
-			AzureADProvider({
-				clientId: azureId,
-				clientSecret: azureSecret,
-				tenantId: tenant,
-				profile(profile) {
-					return azureProfile(profile as Record<string, unknown>, !MULTI_TENANT_AZURE.has(tenant));
-				},
-			})
+			azureCredentials.kind === "certificate"
+				? AzureADProvider({
+						clientId: azureId,
+						// Unused: the client authenticates with a signed assertion.
+						clientSecret: "",
+						tenantId: tenant,
+						client: { token_endpoint_auth_method: "none" },
+						token: {
+							request: entraCertificateTokenRequest(azureId, azureCredentials.credentials),
+						},
+						profile,
+					})
+				: AzureADProvider({
+						clientId: azureId,
+						clientSecret: azureCredentials.secret,
+						tenantId: tenant,
+						profile,
+					})
 		);
 	}
 
