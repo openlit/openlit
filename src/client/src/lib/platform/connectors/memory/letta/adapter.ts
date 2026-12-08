@@ -6,7 +6,8 @@
  * with its own `archival_memory_*` tools. Passages live under an agent, so
  * every call needs an agent id. No Letta route reads or edits one passage, and
  * the list cursors (`before`/`after`) are strict, so a single passage cannot be
- * addressed at all: `get` and `update` stay unsupported.
+ * addressed at all: `get` stays unsupported. `update` deletes the passage and
+ * adds the new text as a fresh passage, so the passage id changes.
  */
 
 import getMessage from "@/constants/messages";
@@ -25,6 +26,7 @@ import type {
 	MemorySearchQuery,
 	MemorySourceDescriptor,
 	MemoryTypeDescriptor,
+	MemoryUpdateInput,
 	MemoryWriteInput,
 } from "../types";
 import { emptyMemoryFilters } from "../types";
@@ -40,7 +42,7 @@ const LETTA_CAPABILITIES: MemoryCapabilities = {
 	search: true,
 	get: false,
 	list: true,
-	update: false,
+	update: true,
 	delete: true,
 	feedback: false,
 };
@@ -98,7 +100,7 @@ function requireAgentId(scope: { agentId?: string }, message: string): string {
  * `metadata.tags` is the only key a write can keep. The capability footnote in
  * docs/latest/openlit/connectors/memory.mdx says so.
  */
-function writeTags(input: MemoryWriteInput): string[] {
+function writeTags(input: { metadata?: Record<string, unknown> }): string[] {
 	return stringList(input.metadata?.tags);
 }
 
@@ -311,6 +313,36 @@ export class LettaAdapter extends BaseMemoryAdapter {
 			`v1/agents/${encodeURIComponent(ref.agentId)}/archival-memory/${encodeURIComponent(ref.passageId)}`,
 			{ method: "DELETE", retry: false }
 		);
+	}
+
+	/**
+	 * Letta has no route that edits one passage, so an edit deletes the
+	 * passage and adds the new text as a fresh passage. The id changes, and
+	 * only `metadata.tags` survives the round trip. Neither step is retried:
+	 * a retry after a timeout could delete a passage that was already
+	 * re-added, or store the new text twice.
+	 */
+	async update(id: string, input: MemoryUpdateInput): Promise<MemoryRecord> {
+		const ref = parseMemoryRef(id);
+		if (!ref) throw new Error(getMessage().MEMORY_DETAIL_NOT_FOUND);
+		const text = input.content.trim();
+		if (!text) throw new Error(getMessage().MEMORY_CONNECTOR_CONTENT_REQUIRED);
+		await this.request(
+			`v1/agents/${encodeURIComponent(ref.agentId)}/archival-memory/${encodeURIComponent(ref.passageId)}`,
+			{ method: "DELETE", retry: false }
+		);
+		const tags = writeTags(input);
+		const body = await this.request(
+			`v1/agents/${encodeURIComponent(ref.agentId)}/archival-memory`,
+			{
+				method: "POST",
+				body: { text, ...(tags.length ? { tags } : {}) },
+				retry: false,
+			}
+		);
+		const written = normalizeWritten(body, ref.agentId);
+		if (!written.length) throw new Error(getMessage().MEMORY_EDIT_FAILED);
+		return written[0];
 	}
 }
 
