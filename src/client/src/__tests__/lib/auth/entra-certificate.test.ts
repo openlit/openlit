@@ -56,11 +56,10 @@ describe("entra certificate credentials", () => {
 		expect(normalizeCertificatePem(combined)).toBe(leaf);
 	});
 
-	it("derives the SHA-1 and SHA-256 thumbprints from the certificate", () => {
+	it("derives the SHA-256 thumbprint from the certificate", () => {
 		const der = new crypto.X509Certificate(fixtures.certificate).raw;
 		const credentials = parsed();
-		// x5t is the SHA-1 certificate thumbprint defined by RFC 7515; Entra requires it.
-		expect(credentials.x5t).toBe(crypto.createHash("sha1").update(der).digest("base64url"));
+		expect(credentials).not.toHaveProperty("x5t");
 		expect(credentials.x5tS256).toBe(crypto.createHash("sha256").update(der).digest("base64url"));
 		expect(credentials.validTo.getTime()).toBeGreaterThan(Date.now());
 	});
@@ -78,7 +77,7 @@ describe("entra certificate credentials", () => {
 		});
 	});
 
-	it("signs an RS256 assertion carrying the thumbprints Entra requires", () => {
+	it("signs a PS256 assertion carrying the SHA-256 thumbprint Entra documents", () => {
 		const credentials = parsed();
 		const now = Date.UTC(2026, 0, 1);
 		const tokenEndpoint = "https://login.microsoftonline.com/contoso/oauth2/v2.0/token";
@@ -86,9 +85,8 @@ describe("entra certificate credentials", () => {
 		const [header, payload, signature] = jwt.split(".");
 
 		expect(decodeSegment(header)).toEqual({
-			alg: "RS256",
+			alg: "PS256",
 			typ: "JWT",
-			x5t: credentials.x5t,
 			"x5t#S256": credentials.x5tS256,
 		});
 		const claims = decodeSegment(payload);
@@ -104,8 +102,17 @@ describe("entra certificate credentials", () => {
 
 		const publicKey = new crypto.X509Certificate(fixtures.certificate).publicKey;
 		expect(
-			crypto.verify("sha256", Buffer.from(`${header}.${payload}`), publicKey, Buffer.from(signature, "base64url"))
+			crypto.verify(
+				"sha256",
+				Buffer.from(`${header}.${payload}`),
+				{ key: publicKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
+				Buffer.from(signature, "base64url")
+			)
 		).toBe(true);
+		// A PKCS#1 v1.5 (RS256) verifier must not accept it.
+		expect(
+			crypto.verify("sha256", Buffer.from(`${header}.${payload}`), publicKey, Buffer.from(signature, "base64url"))
+		).toBe(false);
 	});
 
 	it("sends the assertion through openid-client's validated callback", async () => {

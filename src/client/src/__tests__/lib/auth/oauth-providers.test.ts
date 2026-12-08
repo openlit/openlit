@@ -215,15 +215,14 @@ describe("oauth providers", () => {
 			const assertion: string = callback.mock.calls[0][3].exchangeBody.client_assertion;
 			const [header, payload, signature] = assertion.split(".");
 			const certificate = new crypto.X509Certificate(fixtures.certificate);
-			// x5t is the SHA-1 certificate thumbprint defined by RFC 7515; Entra requires it.
-			expect(JSON.parse(Buffer.from(header, "base64url").toString()).x5t).toBe(
-				crypto.createHash("sha1").update(certificate.raw).digest("base64url")
+			expect(JSON.parse(Buffer.from(header, "base64url").toString())["x5t#S256"]).toBe(
+				crypto.createHash("sha256").update(certificate.raw).digest("base64url")
 			);
 			expect(
 				crypto.verify(
 					"sha256",
 					Buffer.from(`${header}.${payload}`),
-					certificate.publicKey,
+					{ key: certificate.publicKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
 					Buffer.from(signature, "base64url")
 				)
 			).toBe(true);

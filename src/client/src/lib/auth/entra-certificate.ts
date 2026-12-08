@@ -7,8 +7,8 @@ import getMessage from "@/constants/messages";
 /**
  * Microsoft Entra ID certificate credentials (private_key_jwt).
  *
- * Entra wants the certificate thumbprint in the client assertion header
- * (`x5t#S256`, or the older SHA-1 `x5t`). openid-client only sets `kid`, so
+ * Entra wants the SHA-256 certificate thumbprint in the client assertion
+ * header (`x5t#S256`) and a PS256 signature. openid-client only sets `kid`, so
  * OpenLIT signs the assertion itself and hands it to openid-client as part of
  * the token request body; openid-client still validates the returned ID token.
  *
@@ -30,8 +30,6 @@ export type EntraCertificateError =
 
 export type EntraCertificateCredentials = {
 	privateKey: KeyObject;
-	/** base64url SHA-1 thumbprint of the DER certificate. */
-	x5t: string;
 	/** base64url SHA-256 thumbprint of the DER certificate. */
 	x5tS256: string;
 	/** Certificate expiry, for operator diagnostics. */
@@ -153,16 +151,17 @@ export function parseEntraCertificate(
 		ok: true,
 		credentials: {
 			privateKey,
-			// x5t is defined as the SHA-1 thumbprint (RFC 7515 section 4.1.7) and Entra
-			// still requires it. It identifies the certificate; it is not a signature.
-			x5t: base64url(crypto.createHash("sha1").update(certificate.raw).digest()),
 			x5tS256: base64url(crypto.createHash("sha256").update(certificate.raw).digest()),
 			validTo: new Date(certificate.validTo),
 		},
 	};
 }
 
-/** Signed RS256 client assertion for the Entra token endpoint. */
+/**
+ * Signed client assertion for the Entra token endpoint, in the documented
+ * format: PS256 with the SHA-256 thumbprint in `x5t#S256`. The SHA-1 `x5t`
+ * is not sent.
+ */
 export function buildEntraClientAssertion(params: {
 	clientId: string;
 	tokenEndpoint: string;
@@ -171,9 +170,8 @@ export function buildEntraClientAssertion(params: {
 }): string {
 	const issuedAt = Math.floor((params.now ?? Date.now()) / 1000);
 	const header = {
-		alg: "RS256",
+		alg: "PS256",
 		typ: "JWT",
-		x5t: params.credentials.x5t,
 		"x5t#S256": params.credentials.x5tS256,
 	};
 	const payload = {
@@ -186,7 +184,12 @@ export function buildEntraClientAssertion(params: {
 		exp: issuedAt + ASSERTION_LIFETIME_SECONDS,
 	};
 	const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
-	const signature = crypto.sign("sha256", Buffer.from(signingInput), params.credentials.privateKey);
+	// PS256 (RFC 7518 section 3.5): RSASSA-PSS with SHA-256 and a 32-byte salt.
+	const signature = crypto.sign("sha256", Buffer.from(signingInput), {
+		key: params.credentials.privateKey,
+		padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+		saltLength: 32,
+	});
 	return `${signingInput}.${base64url(signature)}`;
 }
 
