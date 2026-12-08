@@ -25,22 +25,29 @@ jest.mock("@/lib/platform/connectors/datasource/http/secret", () => ({
 const mockSafeFetch = jest.fn();
 
 import { ClaudeAdapter, claudeAdapterFactory } from "@/lib/platform/connectors/memory/claude/adapter";
+import { LettaAdapter, lettaAdapterFactory } from "@/lib/platform/connectors/memory/letta/adapter";
 import { Mem0Adapter, mem0AdapterFactory } from "@/lib/platform/connectors/memory/mem0/adapter";
 import { MemcodeAdapter, memcodeAdapterFactory } from "@/lib/platform/connectors/memory/memcode/adapter";
 import { ZepAdapter, zepAdapterFactory } from "@/lib/platform/connectors/memory/zep/adapter";
+import {
+	LangGraphAdapter,
+	langgraphAdapterFactory,
+} from "@/lib/platform/connectors/memory/langgraph/adapter";
 import { SourceResponseError } from "@/lib/platform/connectors/datasource/http/safe-fetch";
 import { resolveSourceSecret } from "@/lib/platform/connectors/datasource/http/secret";
 import type { MemorySourceDescriptor } from "@/lib/platform/connectors/memory/types";
+import { UnsupportedMemoryCapabilityError } from "@/lib/platform/connectors/memory/types";
 
-function defaultUrl(type: "claude" | "mem0" | "memcode" | "zep"): string {
+function defaultUrl(type: "claude" | "letta" | "mem0" | "memcode" | "zep"): string {
 	if (type === "claude") return "https://api.anthropic.com";
+	if (type === "letta") return "https://api.letta.com";
 	if (type === "mem0") return "https://api.mem0.ai";
 	if (type === "memcode") return "https://memory.memcode.in";
 	return "https://api.getzep.com";
 }
 
 function descriptor(
-	type: "claude" | "mem0" | "memcode" | "zep",
+	type: "claude" | "letta" | "mem0" | "memcode" | "zep",
 	settings: Record<string, unknown> = {}
 ): MemorySourceDescriptor {
 	return {
@@ -3029,5 +3036,1066 @@ describe("Claude adapter", () => {
 		await expect(adapter.healthCheck()).resolves.toEqual(
 			expect.objectContaining({ ok: false, message: "store down" })
 		);
+	});
+});
+
+describe("LangGraph adapter", () => {
+	const BASE = "https://langgraph.example.com";
+
+	function lgDescriptor(settings: Record<string, unknown> = {}): MemorySourceDescriptor {
+		return {
+			type: "langgraph",
+			id: "memory:langgraph",
+			settings: { url: BASE, ...settings },
+			secretRef: "vault-1",
+			name: "langgraph",
+			projectId: "proj-1",
+		};
+	}
+
+	function call(index: number) {
+		const [url, options] = mockSafeFetch.mock.calls[index];
+		return {
+			url: String(url),
+			method: options.method,
+			headers: options.headers,
+			body: options.body === undefined ? undefined : JSON.parse(options.body),
+		};
+	}
+
+	function item(namespace: string[], key: string, value: unknown, extra: Record<string, unknown> = {}) {
+		return {
+			namespace,
+			key,
+			value,
+			created_at: "2026-09-01T00:00:00Z",
+			updated_at: "2026-09-02T00:00:00Z",
+			...extra,
+		};
+	}
+
+	it("describes a self-hosted friendly config schema and capabilities", () => {
+		const described = langgraphAdapterFactory.describe();
+		expect(described.type).toBe("langgraph");
+		expect(described.capabilities).toEqual({
+			add: true,
+			search: true,
+			get: true,
+			list: true,
+			update: true,
+			delete: true,
+			feedback: false,
+		});
+		expect(described.configFields.map((field) => field.key)).toEqual([
+			"url",
+			"allowHttp",
+			"allowPrivateNetwork",
+			"apiKey",
+			"namespaceTemplate",
+		]);
+		expect(described.configFields[0].defaultValue).toBeUndefined();
+		expect(described.filterFields?.map((field) => field.key)).toEqual([
+			"userId",
+			"sessionId",
+			"agentId",
+		]);
+		expect(described.filterFields?.every((field) => !field.required)).toBe(true);
+		expect(described.authStyle).toBe("api-key");
+	});
+
+	it("health-checks an authenticated store route and sends x-api-key", async () => {
+		mockSafeFetch.mockResolvedValue({ namespaces: [] });
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: true })
+		);
+		const request = call(0);
+		expect(request.url).toBe(`${BASE}/store/namespaces`);
+		expect(request.method).toBe("POST");
+		expect(request.body).toEqual({ limit: 1 });
+		expect(request.headers["x-api-key"]).toBe("secret-key");
+		expect(request.headers.Authorization).toBeUndefined();
+	});
+
+	it("sends no auth header when the connector has no API key", async () => {
+		(resolveSourceSecret as jest.Mock).mockResolvedValueOnce({ raw: "", credentials: {} });
+		mockSafeFetch.mockResolvedValue({ namespaces: [] });
+		const adapter = new LangGraphAdapter({ ...lgDescriptor(), secretRef: null });
+		await adapter.healthCheck();
+		expect(call(0).headers["x-api-key"]).toBeUndefined();
+	});
+
+	it("reports auth failures, missing store routes, and other errors from the health check", async () => {
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(401, "Data source responded 401"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: expect.stringMatching(/rejected the credentials/) })
+		);
+		mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(403, "Data source responded 403"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: expect.stringMatching(/rejected the credentials/) })
+		);
+		mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(404, "Data source responded 404"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: expect.stringMatching(/Store API was not found/) })
+		);
+		mockSafeFetch.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: "connect ECONNREFUSED" })
+		);
+	});
+
+	it("requires a server URL and a valid namespace template", async () => {
+		const noUrl = new LangGraphAdapter(lgDescriptor({ url: "" }));
+		await expect(noUrl.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: expect.stringMatching(/server URL is required/) })
+		);
+		await expect(noUrl.list({})).rejects.toThrow(/server URL is required/);
+		for (const namespaceTemplate of ["memories/{org_id}", "a.b/{user_id}", "{user_id}/{user_id}", "x{user_id}"]) {
+			const adapter = new LangGraphAdapter(lgDescriptor({ namespaceTemplate }));
+			await expect(adapter.healthCheck()).resolves.toEqual(
+				expect.objectContaining({ ok: false, message: expect.stringMatching(/template is invalid/) })
+			);
+		}
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("gets an item with a dot-joined namespace and URI-encoded key", async () => {
+		mockSafeFetch.mockResolvedValue(item(["memories", "u:1"], "k:1", { content: "likes tea" }));
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const record = await adapter.get("memories.u:1:k%3A1");
+		const request = call(0);
+		expect(request.method).toBe("GET");
+		expect(request.url).toBe(`${BASE}/store/items?namespace=memories.u%3A1&key=k%3A1`);
+		expect(record).toMatchObject({
+			id: "memories.u:1:k%3A1",
+			content: "likes tea",
+			sessionId: "memories.u:1",
+			createdAt: "2026-09-01T00:00:00Z",
+			updatedAt: "2026-09-02T00:00:00Z",
+		});
+	});
+
+	it("returns null for a missing item (200 null) and for malformed ids", async () => {
+		mockSafeFetch.mockResolvedValue(null);
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		await expect(adapter.get("memories.u1:missing")).resolves.toBeNull();
+		mockSafeFetch.mockClear();
+		for (const id of ["no-separator", ":key", "a..b:key", "memories.u1:", "memories.u1:%E0%A4%A"]) {
+			await expect(adapter.get(id)).resolves.toBeNull();
+		}
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+		await expect(adapter.update("bad", { content: "x" })).rejects.toThrow(/could not be found/);
+		await expect(adapter.delete("bad")).rejects.toThrow(/could not be found/);
+	});
+
+	it("adds a plain-text memory as {content} and handles the 204 response", async () => {
+		mockSafeFetch.mockResolvedValue(undefined);
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const [record] = await adapter.add({ content: "  likes tea  ", sessionId: "memories.u1", userId: "ignored" });
+		const request = call(0);
+		expect(request.method).toBe("PUT");
+		expect(request.url).toBe(`${BASE}/store/items`);
+		expect(request.body.namespace).toEqual(["memories", "u1"]);
+		expect(typeof request.body.key).toBe("string");
+		expect(request.body.value).toEqual({ content: "likes tea" });
+		expect(request.body).not.toHaveProperty("index");
+		expect(record).toMatchObject({
+			id: `memories.u1:${encodeURIComponent(request.body.key)}`,
+			content: "likes tea",
+			sessionId: "memories.u1",
+		});
+		expect(record.userId).toBeUndefined();
+	});
+
+	it("writes caller metadata but never OpenLIT's langgraph projection", async () => {
+		mockSafeFetch.mockResolvedValue(undefined);
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		await adapter.add({
+			messages: [{ role: "user", content: "one" }, { role: "assistant", content: "two" }],
+			sessionId: "memories.u1",
+			metadata: { openlit: { port: { sourceMemoryId: "m1" } }, langgraph: { value: {} } },
+		});
+		expect(call(0).body.value).toEqual({
+			content: "one\ntwo",
+			metadata: { openlit: { port: { sourceMemoryId: "m1" } } },
+		});
+	});
+
+	it("rejects writes without content, namespace, or with invalid labels", async () => {
+		const adapter = new LangGraphAdapter(lgDescriptor({ namespaceTemplate: "memories" }));
+		await expect(adapter.add({ sessionId: "memories.u1" })).rejects.toThrow(/content or messages/);
+		await expect(adapter.add({ content: "x" })).rejects.toThrow(/session id is required/);
+		await expect(adapter.add({ content: "x", sessionId: "memories..u1" })).rejects.toThrow(/namespace labels/);
+		await expect(adapter.add({ content: "x", sessionId: "other.u1" })).rejects.toThrow(/namespace labels/);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("deletes an item with a JSON body", async () => {
+		mockSafeFetch.mockResolvedValue(undefined);
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		await expect(adapter.delete("memories.u1:k1")).resolves.toBeUndefined();
+		const request = call(0);
+		expect(request.method).toBe("DELETE");
+		expect(request.url).toBe(`${BASE}/store/items`);
+		expect(request.body).toEqual({ namespace: ["memories", "u1"], key: "k1" });
+	});
+
+	it("lists all namespaces and normalizes LangMem and arbitrary values", async () => {
+		const nested = { kind: "Memory", content: { content: "prefers dark mode", other: true } };
+		const arbitrary = { foo: 123 };
+		mockSafeFetch.mockResolvedValue({
+			items: [
+				item(["memories", "u1"], "a", { content: "likes tea", metadata: { source: "chat" } }, { score: null }),
+				item(["memories", "u1"], "b", nested),
+				item(["profiles"], "c", arbitrary),
+			],
+		});
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const records = await adapter.list({});
+		expect(call(0).body).toEqual({ namespace_prefix: [], limit: 25, offset: 0 });
+		expect(records.map((record) => record.content)).toEqual([
+			"likes tea",
+			"prefers dark mode",
+			JSON.stringify(arbitrary),
+		]);
+		expect(records[0].score).toBeUndefined();
+		expect(records[0].metadata).toEqual({
+			source: "chat",
+			langgraph: {
+				namespace: ["memories", "u1"],
+				key: "a",
+				value: { content: "likes tea", metadata: { source: "chat" } },
+			},
+		});
+		expect(records[1].metadata?.langgraph).toEqual({ namespace: ["memories", "u1"], key: "b", value: nested });
+		expect(records.map((record) => record.sessionId)).toEqual(["memories.u1", "memories.u1", "profiles"]);
+		expect(records.every((record) => !record.userId && !record.agentId)).toBe(true);
+	});
+
+	it("uses the session filter as an exact namespace without a template", async () => {
+		mockSafeFetch.mockResolvedValue({
+			items: [
+				item(["memories", "u1"], "a", { content: "kept" }),
+				item(["memories", "u1", "profile"], "b", { content: "child namespace" }),
+			],
+		});
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const records = await adapter.list({ sessionId: "memories.u1", limit: 5 });
+		expect(call(0).body).toEqual({ namespace_prefix: ["memories", "u1"], limit: 5, offset: 0 });
+		expect(records.map((record) => record.content)).toEqual(["kept"]);
+	});
+
+	it("matches nothing for user or agent filters when no template declares them", async () => {
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		await expect(adapter.list({ userId: "u1" })).resolves.toEqual([]);
+		await expect(adapter.search({ query: "tea", agentId: "a1" })).resolves.toEqual([]);
+		const templated = new LangGraphAdapter(lgDescriptor({ namespaceTemplate: "memories/{user_id}" }));
+		await expect(templated.list({ sessionId: "t1" })).resolves.toEqual([]);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("passes search queries through and keeps numeric scores", async () => {
+		mockSafeFetch.mockResolvedValue({
+			items: [item(["memories", "u1"], "a", { content: "likes tea" }, { score: 0.82 })],
+		});
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const records = await adapter.search({ query: "  tea  ", limit: 3 });
+		expect(call(0).url).toBe(`${BASE}/store/items/search`);
+		expect(call(0).body).toEqual({ namespace_prefix: [], limit: 3, offset: 0, query: "tea" });
+		expect(records[0].score).toBe(0.82);
+		await expect(adapter.search({ query: "  " })).rejects.toThrow(/search query is required/);
+	});
+
+	it("maps {user_id} from a template and drops items outside it", async () => {
+		mockSafeFetch.mockResolvedValue({
+			items: [
+				item(["memories", "u1"], "a", { content: "fits" }),
+				item(["memories", "u1", "profile"], "b", { content: "deeper namespace still fits" }),
+			],
+		});
+		const adapter = new LangGraphAdapter(lgDescriptor({ namespaceTemplate: "/memories/{user_id}/" }));
+		const records = await adapter.list({ userId: "u1" });
+		expect(call(0).body.namespace_prefix).toEqual(["memories", "u1"]);
+		expect(records.map((record) => [record.content, record.userId, record.sessionId])).toEqual([
+			["fits", "u1", undefined],
+			["deeper namespace still fits", "u1", undefined],
+		]);
+
+		mockSafeFetch.mockClear();
+		mockSafeFetch.mockResolvedValue({
+			items: [item(["memories"], "c", { content: "too shallow" }), item(["other", "u2"], "d", { content: "x" })],
+		});
+		await expect(adapter.list({})).resolves.toEqual([]);
+		expect(call(0).body.namespace_prefix).toEqual(["memories"]);
+	});
+
+	it("maps {thread_id} and {assistant_id} from a template", async () => {
+		mockSafeFetch.mockResolvedValue({
+			items: [item(["memories", "u1", "t1", "a1"], "k", { content: "fact" })],
+		});
+		const adapter = new LangGraphAdapter(
+			lgDescriptor({ namespaceTemplate: "memories/{user_id}/{thread_id}/{assistant_id}" })
+		);
+		const [record] = await adapter.list({ userId: "u1", sessionId: "t1", agentId: "a1" });
+		expect(call(0).body.namespace_prefix).toEqual(["memories", "u1", "t1", "a1"]);
+		expect(record).toMatchObject({ userId: "u1", sessionId: "t1", agentId: "a1", id: "memories.u1.t1.a1:k" });
+	});
+
+	it("writes into the template namespace and names missing placeholders", async () => {
+		mockSafeFetch.mockResolvedValue(undefined);
+		const adapter = new LangGraphAdapter(
+			lgDescriptor({ namespaceTemplate: "memories/{user_id}/{thread_id}" })
+		);
+		const [record] = await adapter.add({ content: "x", userId: "u1", sessionId: "t1" });
+		expect(call(0).body.namespace).toEqual(["memories", "u1", "t1"]);
+		expect(record).toMatchObject({ userId: "u1", sessionId: "t1" });
+		await expect(adapter.add({ content: "x", userId: "u1" })).rejects.toThrow(
+			"This connector's namespace template needs thread_id to write a memory."
+		);
+		await expect(adapter.add({ content: "x" })).rejects.toThrow(/needs user_id, thread_id/);
+		await expect(adapter.add({ content: "x", userId: "u.1", sessionId: "t1" })).rejects.toThrow(/namespace labels/);
+	});
+
+	it("resolves candidate namespaces when an earlier placeholder is missing", async () => {
+		mockSafeFetch
+			.mockResolvedValueOnce({
+				namespaces: [
+					["memories", "u1", "t1"],
+					["memories", "u2", "t1"],
+					["memories", "u3", "t9"],
+					["memories", "u4"],
+				],
+			})
+			.mockResolvedValueOnce({
+				items: [item(["memories", "u1", "t1"], "a", { content: "older" }, { updated_at: "2026-09-01T00:00:00Z" })],
+			})
+			.mockResolvedValueOnce({
+				items: [item(["memories", "u2", "t1"], "b", { content: "newer" }, { updated_at: "2026-09-03T00:00:00Z" })],
+			});
+		const adapter = new LangGraphAdapter(
+			lgDescriptor({ namespaceTemplate: "memories/{user_id}/{thread_id}" })
+		);
+		const records = await adapter.list({ sessionId: "t1" });
+		expect(call(0).url).toBe(`${BASE}/store/namespaces`);
+		expect(call(0).body).toEqual({ prefix: ["memories"], max_depth: 3, limit: 100, offset: 0 });
+		expect(call(1).body.namespace_prefix).toEqual(["memories", "u1", "t1"]);
+		expect(call(2).body.namespace_prefix).toEqual(["memories", "u2", "t1"]);
+		expect(mockSafeFetch).toHaveBeenCalledTimes(3);
+		expect(records.map((record) => [record.content, record.userId])).toEqual([
+			["newer", "u2"],
+			["older", "u1"],
+		]);
+	});
+
+	it("bounds namespace discovery pages and candidate searches", async () => {
+		const page = Array.from({ length: 100 }, (_, index) => ["memories", `u${index}`, "t1"]);
+		mockSafeFetch.mockImplementation((url: string) =>
+			Promise.resolve(String(url).endsWith("/store/namespaces") ? { namespaces: page } : { items: [] })
+		);
+		const adapter = new LangGraphAdapter(
+			lgDescriptor({ namespaceTemplate: "memories/{user_id}/{thread_id}" })
+		);
+		await adapter.list({ sessionId: "t1" });
+		const urls = mockSafeFetch.mock.calls.map(([url]) => String(url));
+		expect(urls.filter((url) => url.endsWith("/store/namespaces"))).toHaveLength(5);
+		expect(urls.filter((url) => url.endsWith("/store/items/search"))).toHaveLength(10);
+	});
+
+	it("discovers namespaces as session filters without a template", async () => {
+		mockSafeFetch.mockResolvedValue([["memories", "u2"], ["memories", "u1"], ["bad.label"]]);
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const filters = await adapter.listFilters();
+		expect(call(0).body).toEqual({ limit: 100, offset: 0 });
+		expect(filters).toEqual({
+			users: [],
+			sessions: [
+				{ id: "memories.u1", label: "memories.u1" },
+				{ id: "memories.u2", label: "memories.u2" },
+			],
+			agents: [],
+		});
+	});
+
+	it("discovers template users, threads, and assistants", async () => {
+		mockSafeFetch.mockResolvedValue({
+			namespaces: [
+				["memories", "u1", "t1", "a1"],
+				["memories", "u1", "t2", "a1"],
+				["other", "x", "y", "z"],
+			],
+		});
+		const adapter = new LangGraphAdapter(
+			lgDescriptor({ namespaceTemplate: "memories/{user_id}/{thread_id}/{assistant_id}" })
+		);
+		const filters = await adapter.listFilters();
+		expect(call(0).body).toEqual({ prefix: ["memories"], max_depth: 4, limit: 100, offset: 0 });
+		expect(filters.users).toEqual([{ id: "u1", label: "u1" }]);
+		expect(filters.sessions).toEqual([
+			{ id: "t1", label: "t1", userId: "u1" },
+			{ id: "t2", label: "t2", userId: "u1" },
+		]);
+		expect(filters.agents).toEqual([{ id: "a1", label: "a1" }]);
+	});
+
+	it("returns empty filters when namespace discovery fails", async () => {
+		mockSafeFetch.mockRejectedValue(new Error("down"));
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		await expect(adapter.listFilters()).resolves.toEqual({ users: [], sessions: [], agents: [] });
+	});
+
+	describe("update", () => {
+		async function runUpdate(existing: unknown, input: { content: string; metadata?: Record<string, unknown> }) {
+			mockSafeFetch
+				.mockResolvedValueOnce(item(["memories", "u1"], "k1", existing))
+				.mockResolvedValueOnce(undefined);
+			const adapter = new LangGraphAdapter(lgDescriptor());
+			const record = await adapter.update("memories.u1:k1", input);
+			expect(call(0).method).toBe("GET");
+			const put = call(1);
+			expect(put.method).toBe("PUT");
+			expect(put.body.namespace).toEqual(["memories", "u1"]);
+			expect(put.body.key).toBe("k1");
+			return { value: put.body.value, record };
+		}
+
+		it("replaces top-level content and keeps unrelated fields", async () => {
+			const { value, record } = await runUpdate({ content: "old", foo: 123 }, { content: "new" });
+			expect(value).toEqual({ content: "new", foo: 123 });
+			expect(record).toMatchObject({ id: "memories.u1:k1", content: "new" });
+		});
+
+		it("replaces nested LangMem content and keeps kind and sibling fields", async () => {
+			const { value } = await runUpdate(
+				{ kind: "Memory", content: { content: "old", other: true } },
+				{ content: "new" }
+			);
+			expect(value).toEqual({ kind: "Memory", content: { content: "new", other: true } });
+		});
+
+		it("adds top-level content to a JSON-fallback value without deleting data", async () => {
+			const { value, record } = await runUpdate({ foo: 123 }, { content: "new" });
+			expect(value).toEqual({ foo: 123, content: "new" });
+			expect(record.content).toBe("new");
+		});
+
+		it("merges metadata into an existing metadata object", async () => {
+			const { value } = await runUpdate(
+				{ content: "old", metadata: { a: 1 } },
+				{ content: "new", metadata: { b: 2, langgraph: { value: {} } } }
+			);
+			expect(value).toEqual({ content: "new", metadata: { a: 1, b: 2 } });
+		});
+
+		it("refuses updates that would overwrite a non-text content or metadata field", async () => {
+			const adapter = new LangGraphAdapter(lgDescriptor());
+			mockSafeFetch.mockResolvedValueOnce(item(["memories", "u1"], "k1", { content: { text: "old" } }));
+			await expect(adapter.update("memories.u1:k1", { content: "new" })).rejects.toThrow(/cannot edit/);
+			mockSafeFetch.mockResolvedValueOnce(item(["memories", "u1"], "k1", { content: "old", metadata: "note" }));
+			await expect(
+				adapter.update("memories.u1:k1", { content: "new", metadata: { a: 1 } })
+			).rejects.toThrow(/cannot edit/);
+			expect(mockSafeFetch).toHaveBeenCalledTimes(2);
+			expect(mockSafeFetch.mock.calls.every(([, options]) => options.method === undefined || options.method === "GET")).toBe(true);
+		});
+
+		it("reports a missing item without writing", async () => {
+			mockSafeFetch.mockResolvedValueOnce(null);
+			const adapter = new LangGraphAdapter(lgDescriptor());
+			await expect(adapter.update("memories.u1:k1", { content: "new" })).rejects.toThrow(/could not be found/);
+			expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	it("keeps arbitrary object values in metadata and uses the JSON fallback for content", async () => {
+		const value = { profile: { tags: ["a", "b"] }, count: 2, active: true };
+		mockSafeFetch.mockResolvedValue(item(["profiles", "u1"], "k1", value));
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const record = await adapter.get("profiles.u1:k1");
+		expect(record?.content).toBe(JSON.stringify(value));
+		expect(record?.metadata).toEqual({
+			langgraph: { namespace: ["profiles", "u1"], key: "k1", value },
+		});
+	});
+
+	it("keeps array and primitive Store values instead of coercing them to an empty object", async () => {
+		const values = [["tea", "coffee"], "likes tea", 3, false, null];
+		mockSafeFetch.mockResolvedValue({
+			items: values.map((value, index) => item(["memories", "u1"], `k${index}`, value)),
+		});
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		const records = await adapter.list({});
+		expect(records.map((record) => record.content)).toEqual(values.map((value) => JSON.stringify(value)));
+		expect(
+			records.map((record) => (record.metadata?.langgraph as { value: unknown }).value)
+		).toEqual(values);
+
+		mockSafeFetch.mockClear();
+		mockSafeFetch.mockResolvedValue(item(["profiles", "u1"], "k1", "raw note"));
+		const record = await adapter.get("profiles.u1:k1");
+		expect(record?.content).toBe(JSON.stringify("raw note"));
+		expect(record?.metadata).toEqual({
+			langgraph: { namespace: ["profiles", "u1"], key: "k1", value: "raw note" },
+		});
+	});
+
+	it("refuses to update a non-object Store value", async () => {
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		mockSafeFetch.mockResolvedValueOnce(item(["memories", "u1"], "k1", ["tea"]));
+		await expect(adapter.update("memories.u1:k1", { content: "new" })).rejects.toThrow(/cannot edit/);
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+		expect(call(0).method).toBe("GET");
+	});
+
+	describe("namespace scope for direct ids", () => {
+		it("does not get items outside a fixed namespace prefix", async () => {
+			const adapter = new LangGraphAdapter(lgDescriptor({ namespaceTemplate: "memories" }));
+			await expect(adapter.get("other.u1:k1")).resolves.toBeNull();
+			await expect(adapter.get("memoriesx.u1:k1")).resolves.toBeNull();
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+
+			mockSafeFetch.mockResolvedValue(item(["memories", "u1"], "k1", { content: "in scope" }));
+			await expect(adapter.get("memories.u1:k1")).resolves.toMatchObject({ content: "in scope" });
+			expect(call(0).url).toBe(`${BASE}/store/items?namespace=memories.u1&key=k1`);
+		});
+
+		it("does not get items outside a placeholder template", async () => {
+			const adapter = new LangGraphAdapter(
+				lgDescriptor({ namespaceTemplate: "memories/{user_id}/{thread_id}" })
+			);
+			for (const id of ["other.u1.t1:k1", "memories.u1:k1", "memories:k1"]) {
+				await expect(adapter.get(id)).resolves.toBeNull();
+			}
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+
+			mockSafeFetch.mockResolvedValue(item(["memories", "u1", "t1"], "k1", { content: "in scope" }));
+			await expect(adapter.get("memories.u1.t1:k1")).resolves.toMatchObject({
+				content: "in scope",
+				userId: "u1",
+				sessionId: "t1",
+			});
+		});
+
+		it("does not update or delete out-of-scope items and sends no request", async () => {
+			for (const namespaceTemplate of ["memories", "memories/{user_id}"]) {
+				const adapter = new LangGraphAdapter(lgDescriptor({ namespaceTemplate }));
+				await expect(adapter.update("other.u1:k1", { content: "new" })).rejects.toThrow(
+					/could not be found/
+				);
+				await expect(adapter.delete("other.u1:k1")).rejects.toThrow(/could not be found/);
+			}
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+		});
+
+		it("still updates and deletes in-scope items", async () => {
+			const adapter = new LangGraphAdapter(lgDescriptor({ namespaceTemplate: "memories/{user_id}" }));
+			mockSafeFetch
+				.mockResolvedValueOnce(item(["memories", "u1"], "k1", { content: "old", foo: 1 }))
+				.mockResolvedValueOnce(undefined)
+				.mockResolvedValueOnce(undefined);
+			await expect(adapter.update("memories.u1:k1", { content: "new" })).resolves.toMatchObject({
+				content: "new",
+				userId: "u1",
+			});
+			expect(call(1).body).toEqual({
+				namespace: ["memories", "u1"],
+				key: "k1",
+				value: { content: "new", foo: 1 },
+			});
+			await expect(adapter.delete("memories.u1:k1")).resolves.toBeUndefined();
+			expect(call(2)).toMatchObject({
+				method: "DELETE",
+				body: { namespace: ["memories", "u1"], key: "k1" },
+			});
+		});
+
+		it("allows any valid namespace when no template is configured", async () => {
+			mockSafeFetch.mockResolvedValue(undefined);
+			const adapter = new LangGraphAdapter(lgDescriptor());
+			await expect(adapter.delete("anything.at.all:k1")).resolves.toBeUndefined();
+			expect(call(0).body).toEqual({ namespace: ["anything", "at", "all"], key: "k1" });
+		});
+	});
+
+	it("does not support feedback", async () => {
+		const adapter = new LangGraphAdapter(lgDescriptor());
+		expect(adapter.capabilities().feedback).toBe(false);
+		await expect(adapter.feedback("memories.u1:k1", { rating: "positive" })).rejects.toBeInstanceOf(
+			UnsupportedMemoryCapabilityError
+		);
+	});
+});
+
+describe("Letta adapter", () => {
+	it("describes agent-scoped archival memory", () => {
+		const described = lettaAdapterFactory.describe();
+		expect(described.type).toBe("letta");
+		expect(described.capabilities).toEqual({
+			add: true,
+			search: true,
+			get: false,
+			list: true,
+			update: false,
+			delete: true,
+			feedback: false,
+		});
+		expect(described.configFields.map((field) => field.key)).toEqual(
+			expect.arrayContaining(["url", "apiKey"])
+		);
+		expect(described.configFields.find((field) => field.key === "apiKey")?.group).toBe(
+			"credentials"
+		);
+		expect(described.filterFields?.map((field) => field.key)).toEqual(["agentId"]);
+		expect(described.filterFields?.[0]).toMatchObject({
+			key: "agentId",
+			required: true,
+			allowCustom: true,
+		});
+	});
+
+	it("advertises the same capabilities on the adapter as on the factory", () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		const capabilities = adapter.capabilities();
+		expect(capabilities).toEqual(lettaAdapterFactory.describe().capabilities);
+		capabilities.update = true;
+		expect(adapter.capabilities().update).toBe(false);
+	});
+
+	it("returns nothing when the server answers with a non-list payload", async () => {
+		mockSafeFetch.mockResolvedValue({ detail: "agent not found" });
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.list({ agentId: "agent-1" })).resolves.toEqual([]);
+	});
+
+	it("does not treat a bare passage object as a one-row page", async () => {
+		mockSafeFetch.mockResolvedValue({ id: "passage-1", text: "Ada ships on Fridays" });
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.list({ agentId: "agent-1" })).resolves.toEqual([]);
+	});
+
+	it("health-checks agents with Bearer auth", async () => {
+		mockSafeFetch.mockResolvedValue([]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: true })
+		);
+		const [url, options] = mockSafeFetch.mock.calls[0];
+		expect(String(url)).toBe("https://api.letta.com/v1/agents/?limit=1");
+		expect(options.headers.Authorization).toBe("Bearer secret-key");
+	});
+
+	it("fails the health check on a rejected credential instead of probing the unauthenticated health route", async () => {
+		mockSafeFetch.mockImplementation(async (url: string) => {
+			if (String(url).includes("/v1/agents/")) {
+				throw new SourceResponseError(401, "Data source responded 401: Unauthorized");
+			}
+			return { status: "ok" };
+		});
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false })
+		);
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+		expect(
+			mockSafeFetch.mock.calls.some(([url]: [string]) =>
+				String(url).includes("/v1/health/")
+			)
+		).toBe(false);
+	});
+
+	it("reports an unreachable server", async () => {
+		mockSafeFetch.mockRejectedValue(new Error("letta down"));
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: "letta down" })
+		);
+	});
+
+	it("uses the raw rejection value as the message when it has no .message property", async () => {
+		mockSafeFetch.mockRejectedValue("letta unreachable");
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.healthCheck()).resolves.toEqual(
+			expect.objectContaining({ ok: false, message: "letta unreachable" })
+		);
+	});
+
+	it("falls back to Letta Cloud when the connector carries no URL", async () => {
+		mockSafeFetch.mockResolvedValue([]);
+		const adapter = new LettaAdapter(descriptor("letta", { url: "" }));
+		await adapter.healthCheck();
+		expect(String(mockSafeFetch.mock.calls[0][0])).toBe(
+			"https://api.letta.com/v1/agents/?limit=1"
+		);
+	});
+
+	it("sends no Authorization header for an unsecured self-hosted server", async () => {
+		(resolveSourceSecret as jest.Mock).mockResolvedValueOnce({
+			raw: "",
+			credentials: {},
+		});
+		mockSafeFetch.mockResolvedValue([]);
+		const adapter = new LettaAdapter(
+			descriptor("letta", { url: "http://letta.internal:8283" })
+		);
+		await adapter.healthCheck();
+		const [, options] = mockSafeFetch.mock.calls[0];
+		expect(options.headers.Authorization).toBeUndefined();
+	});
+
+	it("lists newest passages first and keys records by agent and passage", async () => {
+		mockSafeFetch.mockResolvedValue([
+			{
+				id: "passage-1",
+				text: "Ada ships on Fridays",
+				created_at: "2026-09-01T10:00:00Z",
+				updated_at: "2026-09-02T10:00:00Z",
+				archive_id: "archive-1",
+				tags: ["release"],
+				metadata: { source: "chat" },
+			},
+		]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.list({ agentId: "agent-1", limit: 5 })).resolves.toEqual([
+			{
+				id: "agent-1:passage-1",
+				content: "Ada ships on Fridays",
+				agentId: "agent-1",
+				metadata: {
+					source: "chat",
+					passage_id: "passage-1",
+					archive_id: "archive-1",
+				},
+				categories: ["release"],
+				score: undefined,
+				createdAt: "2026-09-01T10:00:00Z",
+				updatedAt: "2026-09-02T10:00:00Z",
+			},
+		]);
+		const url = String(mockSafeFetch.mock.calls[0][0]);
+		expect(url).toContain("/v1/agents/agent-1/archival-memory?");
+		expect(url).toContain("limit=5");
+		expect(url).toContain("ascending=false");
+	});
+
+	it("asks for the default page size when the caller sets no limit", async () => {
+		mockSafeFetch.mockResolvedValue([]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await adapter.list({ agentId: "agent-1" });
+		expect(String(mockSafeFetch.mock.calls[0][0])).toContain("limit=25");
+	});
+
+	it("truncates a page that ignores the requested limit", async () => {
+		mockSafeFetch.mockResolvedValue([
+			{ id: "passage-1", text: "one" },
+			{ id: "passage-2", text: "two" },
+			{ id: "passage-3", text: "three" },
+		]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		const records = await adapter.list({ agentId: "agent-1", limit: 2 });
+		expect(records.map((record) => record.id)).toEqual([
+			"agent-1:passage-1",
+			"agent-1:passage-2",
+		]);
+	});
+
+	it("does not list or search without an agent", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.list({})).rejects.toThrow(/user, agent, or session/i);
+		await expect(adapter.search({ query: "tea" })).rejects.toThrow(
+			/user, agent, or session/i
+		);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("searches the embedding route and normalizes trimmed hits", async () => {
+		mockSafeFetch.mockResolvedValue({
+			count: 1,
+			results: [
+				{
+					id: "passage-9",
+					content: "Ada prefers TypeScript",
+					timestamp: "2026-09-03T08:00:00Z",
+					tags: ["language"],
+				},
+			],
+		});
+		const adapter = new LettaAdapter(descriptor("letta"));
+		// Letta's agent search route scores nothing and nests nothing: the hit is
+		// flat and `score` stays unset.
+		await expect(
+			adapter.search({ query: "typescript", agentId: "agent-1", limit: 3 })
+		).resolves.toEqual([
+			{
+				id: "agent-1:passage-9",
+				content: "Ada prefers TypeScript",
+				agentId: "agent-1",
+				metadata: { passage_id: "passage-9" },
+				categories: ["language"],
+				score: undefined,
+				createdAt: "2026-09-03T08:00:00Z",
+				updatedAt: undefined,
+			},
+		]);
+		const url = String(mockSafeFetch.mock.calls[0][0]);
+		expect(url).toContain("/v1/agents/agent-1/archival-memory/search?");
+		expect(url).toContain("query=typescript");
+		expect(url).toContain("top_k=3");
+	});
+
+	it("falls back to the text search filter when the embedding route is missing", async () => {
+		mockSafeFetch.mockImplementation(async (url: string) => {
+			if (String(url).includes("/archival-memory/search")) {
+				throw new SourceResponseError(404, "Data source responded 404: not found");
+			}
+			return [{ id: "passage-2", text: "Ada prefers TypeScript" }];
+		});
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.search({ query: "typescript", agentId: "agent-1" })
+		).resolves.toEqual([
+			expect.objectContaining({
+				id: "agent-1:passage-2",
+				content: "Ada prefers TypeScript",
+			}),
+		]);
+		const fallbackUrl = String(mockSafeFetch.mock.calls[1][0]);
+		expect(fallbackUrl).toContain("/v1/agents/agent-1/archival-memory?");
+		expect(fallbackUrl).toContain("search=typescript");
+		expect(fallbackUrl).toContain("limit=10");
+	});
+
+	it("truncates search hits beyond the requested limit", async () => {
+		mockSafeFetch.mockResolvedValue({
+			count: 3,
+			results: [
+				{ id: "passage-1", content: "one" },
+				{ id: "passage-2", content: "two" },
+				{ id: "passage-3", content: "three" },
+			],
+		});
+		const adapter = new LettaAdapter(descriptor("letta"));
+		const records = await adapter.search({
+			query: "tea",
+			agentId: "agent-1",
+			limit: 1,
+		});
+		expect(records.map((record) => record.id)).toEqual(["agent-1:passage-1"]);
+	});
+
+	it("rejects an empty search query before any request", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.search({ query: "   ", agentId: "agent-1" })
+		).rejects.toThrow(/query is required/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("keeps the file name of a passage that came from a source file", async () => {
+		mockSafeFetch.mockResolvedValue([
+			{
+				id: "passage-8",
+				text: "Chapter one",
+				file_name: "handbook.pdf",
+				archive_id: "archive-2",
+			},
+		]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		// A tagless passage carries no categories at all, not an empty list.
+		await expect(adapter.list({ agentId: "agent-1" })).resolves.toEqual([
+			{
+				id: "agent-1:passage-8",
+				content: "Chapter one",
+				agentId: "agent-1",
+				metadata: {
+					passage_id: "passage-8",
+					archive_id: "archive-2",
+					file_name: "handbook.pdf",
+				},
+				categories: undefined,
+				score: undefined,
+				createdAt: undefined,
+				updatedAt: undefined,
+			},
+		]);
+	});
+
+	it("surfaces an auth failure from the embedding route without falling back", async () => {
+		mockSafeFetch.mockRejectedValue(
+			new SourceResponseError(401, "Data source responded 401: Unauthorized")
+		);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		// read.ts maps a 401 to the auth_failed hint, so the status has to survive
+		// rather than collapse into an empty result, and a rejected credential
+		// must not silently downgrade semantic search to a text filter.
+		await expect(
+			adapter.search({ query: "tea", agentId: "agent-1" })
+		).rejects.toMatchObject({ status: 401 });
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+
+		mockSafeFetch.mockReset();
+		mockSafeFetch.mockRejectedValue(
+			new SourceResponseError(503, "Data source responded 503: Service Unavailable")
+		);
+		await expect(
+			adapter.search({ query: "tea", agentId: "agent-1" })
+		).rejects.toMatchObject({ status: 503 });
+		expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+
+		mockSafeFetch.mockReset();
+		mockSafeFetch.mockRejectedValue(
+			new SourceResponseError(404, "Data source responded 404: not found")
+		);
+		await expect(
+			adapter.search({ query: "tea", agentId: "agent-1" })
+		).rejects.toMatchObject({ status: 404 });
+		expect(mockSafeFetch).toHaveBeenCalledTimes(2);
+
+		mockSafeFetch.mockReset();
+		mockSafeFetch.mockRejectedValue("letta unreachable");
+		await expect(
+			adapter.search({ query: "tea", agentId: "agent-1" })
+		).rejects.toThrow("letta unreachable");
+	});
+
+	it("drops rows without an id or text", async () => {
+		mockSafeFetch.mockResolvedValue([
+			{ id: "passage-1", text: "kept" },
+			{ id: "passage-2" },
+			{ text: "no id" },
+		]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		const records = await adapter.list({ agentId: "agent-1" });
+		expect(records.map((record) => record.id)).toEqual(["agent-1:passage-1"]);
+	});
+
+	it("adds a passage from content and forwards metadata tags", async () => {
+		mockSafeFetch.mockResolvedValue([{ id: "passage-3", text: "User likes tea" }]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.add({
+				content: "User likes tea",
+				agentId: "agent-1",
+				metadata: { tags: ["drink", 7, "  "] },
+			})
+		).resolves.toEqual([
+			expect.objectContaining({ id: "agent-1:passage-3", content: "User likes tea" }),
+		]);
+		const [url, options] = mockSafeFetch.mock.calls[0];
+		expect(String(url)).toBe("https://api.letta.com/v1/agents/agent-1/archival-memory");
+		expect(options.method).toBe("POST");
+		expect(JSON.parse(options.body)).toEqual({
+			text: "User likes tea",
+			tags: ["drink"],
+		});		// A retry after a timeout could store the passage twice.
+		expect(options.retry).toBe(false);
+	});
+
+	it("reads a create answered with a bare passage, not only a list", async () => {
+		// The text may become several passages, so a list is the usual answer, but a
+		// single one comes back bare depending on the server version. Reading that as
+		// no rows would report a successful write as nothing written.
+		mockSafeFetch.mockResolvedValue({ id: "passage-9", text: "User likes tea" });
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(
+			adapter.add({ content: "User likes tea", agentId: "agent-1" })
+		).resolves.toEqual([
+			expect.objectContaining({ id: "agent-1:passage-9", content: "User likes tea" }),
+		]);
+	});
+
+	it("joins messages into one passage and omits empty tags", async () => {
+		mockSafeFetch.mockResolvedValue([{ id: "passage-4", text: "hi\nthere" }]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await adapter.add({
+			messages: [
+				{ role: "user", content: "hi" },
+				{ role: "assistant", content: "there" },
+			],
+			agentId: "agent-1",
+		});
+		expect(JSON.parse(mockSafeFetch.mock.calls[0][1].body)).toEqual({
+			text: "hi\nthere",
+		});
+	});
+
+	it("requires an agent and content before writing", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.add({ content: "hello" })).rejects.toThrow(/agent id/i);
+		await expect(adapter.add({ agentId: "agent-1" })).rejects.toThrow(
+			/content or messages/i
+		);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("deletes a passage through its agent", async () => {
+		mockSafeFetch.mockResolvedValue(undefined);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await adapter.delete("agent-1:passage-5");
+		const [url, options] = mockSafeFetch.mock.calls[0];
+		expect(String(url)).toBe(
+			"https://api.letta.com/v1/agents/agent-1/archival-memory/passage-5"
+		);
+		expect(options.method).toBe("DELETE");
+		expect(options.retry).toBe(false);
+	});
+
+	it("keeps retrying reads", async () => {
+		mockSafeFetch.mockResolvedValue([]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await adapter.list({ agentId: "agent-1" });
+		expect(mockSafeFetch.mock.calls[0][1].retry).toBe(true);
+	});
+
+	it("refuses to delete an id that carries no agent or no passage", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.delete("passage-5")).rejects.toThrow(/could not be found/i);
+		await expect(adapter.delete(":passage-5")).rejects.toThrow(/could not be found/i);
+		await expect(adapter.delete("agent-1:")).rejects.toThrow(/could not be found/i);
+		await expect(adapter.delete("   ")).rejects.toThrow(/could not be found/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
+	});
+
+	it("populates the agent dropdown and falls back to empty on failure", async () => {
+		mockSafeFetch.mockResolvedValue([
+			{ id: "agent-2", name: "Researcher" },
+			{ id: "agent-1", name: "Archivist" },
+			{ id: "agent-3" },
+			{ name: "no id" },
+		]);
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.listFilters()).resolves.toEqual({
+			users: [],
+			sessions: [],
+			agents: [
+				{ id: "agent-3", label: "agent-3" },
+				{ id: "agent-1", label: "Archivist" },
+				{ id: "agent-2", label: "Researcher" },
+			],
+		});
+		expect(String(mockSafeFetch.mock.calls[0][0])).toBe(
+			"https://api.letta.com/v1/agents/?limit=100"
+		);
+
+		mockSafeFetch.mockReset();
+		mockSafeFetch.mockRejectedValue(new Error("nope"));
+		await expect(adapter.listFilters()).resolves.toEqual({
+			users: [],
+			sessions: [],
+			agents: [],
+		});
+	});
+
+	it("keeps get and update unsupported", async () => {
+		const adapter = new LettaAdapter(descriptor("letta"));
+		await expect(adapter.get("agent-1:passage-1")).rejects.toThrow(
+			/not supported by memory connector "letta"/i
+		);
+		await expect(
+			adapter.update("agent-1:passage-1", { content: "new" })
+		).rejects.toThrow(/not supported by memory connector "letta"/i);
+		await expect(
+			adapter.feedback("agent-1:passage-1", { rating: "positive" })
+		).rejects.toThrow(/not supported by memory connector "letta"/i);
+		expect(mockSafeFetch).not.toHaveBeenCalled();
 	});
 });
