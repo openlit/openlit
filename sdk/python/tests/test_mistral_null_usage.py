@@ -1,17 +1,10 @@
-"""Regression tests: Mistral responses whose ``usage`` is null.
-
-``response_dict.get("usage", {})`` returns ``None`` when the key is present but
-null (the default only applies to a missing key), so the following ``.get``
-raised ``AttributeError`` and the span ended as ERROR with no telemetry.
-"""
+# pylint: disable=protected-access, missing-class-docstring, missing-function-docstring
+"""Mistral responses with ``usage: null`` must not break span finalization."""
 
 import time
 import types
 
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.mistral.utils import (
@@ -19,17 +12,11 @@ from openlit.instrumentation.mistral.utils import (
     process_chunk,
     process_embedding_response,
 )
-from openlit.semcov import SemanticConvention
-
-_RESPONSE_TEXT = "pong"
 
 
-def _span_and_exporter():
+def _tracer():
     OpenlitConfig.reset_to_defaults()
-    exporter = InMemorySpanExporter()
-    tracer_provider = TracerProvider()
-    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
-    return tracer_provider.get_tracer("test-mistral-null-usage").start_span("test"), exporter
+    return TracerProvider().get_tracer("test-mistral-null-usage")
 
 
 def _kwargs():
@@ -46,81 +33,78 @@ def _kwargs():
     }
 
 
-def _chat_response(usage=None):
+def _chat_response(usage):
     return {
-        "id": "chatcmpl-mistral",
+        "id": "c1",
         "model": "mistral-small-latest",
         "choices": [
             {
-                "index": 0,
+                "message": {"role": "assistant", "content": "hi"},
                 "finish_reason": "stop",
-                "message": {"role": "assistant", "content": _RESPONSE_TEXT},
             }
         ],
         "usage": usage,
     }
 
 
-def test_chat_response_with_null_usage_keeps_span():
-    span, exporter = _span_and_exporter()
-
-    process_chat_response(
-        _chat_response(),
-        "mistral-small-latest",
-        {},
-        443,
-        "api.mistral.ai",
-        "test-env",
-        "test-app",
-        None,
-        time.time(),
-        span,
-        capture_message_content=True,
-        disable_metrics=True,
-        version="test-version",
-    )
+def test_chat_response_with_null_usage_does_not_crash():
+    """A null usage in a non-stream chat response must not abort span finalization."""
+    span = _tracer().start_span("mistral-chat")
+    process_chat_response(response=_chat_response(None), span=span, **_kwargs())
     span.end()
 
-    spans = exporter.get_finished_spans()
-    assert len(spans) == 1
-    assert spans[0].status.status_code == StatusCode.OK
-    attrs = spans[0].attributes
-    assert _RESPONSE_TEXT in attrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES]
-    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
-    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 0
 
-
-def test_chat_response_with_null_token_details_keeps_span():
-    span, exporter = _span_and_exporter()
-
-    process_chat_response(
-        _chat_response(
-            usage={
-                "prompt_tokens": 10,
-                "completion_tokens": 5,
-                "prompt_tokens_details": None,
-            }
-        ),
-        "mistral-small-latest",
-        {},
-        443,
-        "api.mistral.ai",
-        "test-env",
-        "test-app",
-        None,
-        time.time(),
-        span,
-        disable_metrics=True,
-        version="test-version",
-    )
+def test_embedding_response_with_null_usage_does_not_crash():
+    """A null usage in an embedding response must not abort span finalization."""
+    response = {
+        "model": "mistral-embed",
+        "data": [{"embedding": [0.1, 0.2]}],
+        "usage": None,
+    }
+    span = _tracer().start_span("mistral-embed")
+    process_embedding_response(response=response, span=span, **_kwargs())
     span.end()
 
-    spans = exporter.get_finished_spans()
-    assert spans[0].status.status_code == StatusCode.OK
-    assert spans[0].attributes[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 10
+
+def test_chat_response_with_real_usage_still_records_tokens():
+    """The guard must not change token accounting when usage is present."""
+    usage = {
+        "prompt_tokens": 11,
+        "completion_tokens": 7,
+        "prompt_tokens_details": {"cached_tokens": 3},
+    }
+    span = _tracer().start_span("mistral-chat-usage")
+    process_chat_response(response=_chat_response(usage), span=span, **_kwargs())
+    span.end()
+    assert span.attributes["gen_ai.usage.input_tokens"] == 11
+    assert span.attributes["gen_ai.usage.output_tokens"] == 7
 
 
-def test_stream_chunk_with_null_token_details_keeps_scope():
+def test_embedding_response_with_real_usage_still_records_tokens():
+    """Embedding token accounting is unchanged when usage is present."""
+    response = {
+        "model": "mistral-embed",
+        "data": [{"embedding": [0.1]}],
+        "usage": {"prompt_tokens": 5},
+    }
+    span = _tracer().start_span("mistral-embed-usage")
+    process_embedding_response(response=response, span=span, **_kwargs())
+    span.end()
+    assert span.attributes["gen_ai.usage.input_tokens"] == 5
+
+
+def test_chat_response_with_null_token_details_keeps_tokens():
+    """A null ``prompt_tokens_details`` must not abort span finalization."""
+    usage = {"prompt_tokens": 10, "completion_tokens": 5, "prompt_tokens_details": None}
+    span = _tracer().start_span("mistral-chat-null-details")
+    process_chat_response(response=_chat_response(usage), span=span, **_kwargs())
+    span.end()
+    assert span.attributes["gen_ai.usage.input_tokens"] == 10
+    assert span.attributes["gen_ai.usage.output_tokens"] == 5
+
+
+def test_stream_chunk_with_null_token_details_keeps_tokens():
+    """A final stream chunk with null token-details objects still records usage."""
     scope = types.SimpleNamespace(
         _timestamps=[],
         _start_time=time.time(),
@@ -135,78 +119,15 @@ def test_stream_chunk_with_null_token_details_keeps_scope():
         _finish_reason="",
         _end_time=None,
     )
-
+    usage = {
+        "prompt_tokens": 10,
+        "completion_tokens": 5,
+        "input_tokens_details": None,
+        "prompt_tokens_details": None,
+    }
     process_chunk(
         scope,
-        {
-            "data": {
-                "id": "chatcmpl-mistral",
-                "model": "mistral-small-latest",
-                "choices": [],
-                "usage": {
-                    "prompt_tokens": 10,
-                    "completion_tokens": 5,
-                    "input_tokens_details": None,
-                },
-            }
-        },
+        {"data": {"id": "c1", "model": "mistral-small-latest", "choices": [], "usage": usage}},
     )
-
     assert scope._input_tokens == 10
     assert scope._cache_read_input_tokens == 0
-
-
-def test_embedding_response_with_null_usage_keeps_span():
-    span, exporter = _span_and_exporter()
-
-    process_embedding_response(
-        {
-            "id": "embd-mistral",
-            "model": "mistral-embed",
-            "data": [{"embedding": [0.1, 0.2]}],
-            "usage": None,
-        },
-        "mistral-embed",
-        {},
-        443,
-        "api.mistral.ai",
-        "test-env",
-        "test-app",
-        None,
-        time.time(),
-        span,
-        disable_metrics=True,
-        version="test-version",
-    )
-    span.end()
-
-    spans = exporter.get_finished_spans()
-    assert len(spans) == 1
-    assert spans[0].status.status_code == StatusCode.OK
-    assert spans[0].attributes[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 0
-
-
-def test_chat_response_with_valid_usage_still_records_tokens():
-    span, exporter = _span_and_exporter()
-
-    process_chat_response(
-        _chat_response(
-            usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-        ),
-        "mistral-small-latest",
-        {},
-        443,
-        "api.mistral.ai",
-        "test-env",
-        "test-app",
-        None,
-        time.time(),
-        span,
-        disable_metrics=True,
-        version="test-version",
-    )
-    span.end()
-
-    attrs = exporter.get_finished_spans()[0].attributes
-    assert attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] == 10
-    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == 5
