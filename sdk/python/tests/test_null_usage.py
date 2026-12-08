@@ -14,7 +14,6 @@ ERROR and dropping all response telemetry.
 import time
 from unittest.mock import MagicMock
 
-import pytest
 from opentelemetry.sdk.trace import TracerProvider
 
 from openlit._config import OpenlitConfig
@@ -61,20 +60,20 @@ def _span():
 
 def _run(process_chat_response, response, **extra):
     span = _span()
-    kwargs = dict(
-        request_model="test-model",
-        pricing_info={},
-        server_port=443,
-        server_address="api.test",
-        environment="test-env",
-        application_name="test-app",
-        metrics=_metrics_dict(),
-        start_time=time.time(),
-        span=span,
-        capture_message_content=False,
-        disable_metrics=False,
-        version="test-version",
-    )
+    kwargs = {
+        "request_model": "test-model",
+        "pricing_info": {},
+        "server_port": 443,
+        "server_address": "api.test",
+        "environment": "test-env",
+        "application_name": "test-app",
+        "metrics": _metrics_dict(),
+        "start_time": time.time(),
+        "span": span,
+        "capture_message_content": False,
+        "disable_metrics": False,
+        "version": "test-version",
+    }
     kwargs.update(extra)
     try:
         process_chat_response(response, **kwargs)
@@ -83,24 +82,28 @@ def _run(process_chat_response, response, **extra):
 
 
 def test_litellm_chat_null_usage_does_not_crash():
+    """Litellm chat null usage does not crash."""
     from openlit.instrumentation.litellm.utils import process_chat_response
 
     _run(process_chat_response, dict(OPENAI_SHAPED_RESPONSE))
 
 
 def test_mistral_chat_null_usage_does_not_crash():
+    """Mistral chat null usage does not crash."""
     from openlit.instrumentation.mistral.utils import process_chat_response
 
     _run(process_chat_response, dict(OPENAI_SHAPED_RESPONSE))
 
 
 def test_cohere_chat_null_usage_does_not_crash():
+    """Cohere chat null usage does not crash."""
     from openlit.instrumentation.cohere.utils import process_chat_response
 
     _run(process_chat_response, dict(COHERE_RESPONSE))
 
 
 def test_sarvam_chat_null_usage_does_not_crash():
+    """Sarvam chat null usage does not crash."""
     from openlit.instrumentation.sarvam.utils import process_chat_response
 
     _run(process_chat_response, dict(OPENAI_SHAPED_RESPONSE))
