@@ -10,13 +10,18 @@ export async function register() {
 
 		try {
 			// Run ClickHouse migrations before server starts
-			const { runClickhouseMigrations } = await import(
+			const { runClickhouseMigrationsForAllConfigs } = await import(
 				"@/lib/platform/clickhouse/helpers"
 			);
 
 			console.log("📦 Running ClickHouse migrations...");
-			await runClickhouseMigrations();
-			console.log("✅ ClickHouse migrations completed successfully");
+			const { migrated, failed } = await runClickhouseMigrationsForAllConfigs();
+			if (failed) {
+				console.error(
+					`❌ ClickHouse migrations failed for ${failed} database config(s); they will retry on the next connection check`
+				);
+			}
+			console.log(`✅ ClickHouse migrations completed for ${migrated} database config(s)`);
 		} catch (error) {
 			console.error("❌ Error running ClickHouse migrations on startup:", error);
 			// Don't throw - allow server to start even if migrations fail
