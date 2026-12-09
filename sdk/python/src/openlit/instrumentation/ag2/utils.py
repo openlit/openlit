@@ -7,6 +7,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     get_chat_model_cost,
     common_span_attributes,
     record_completion_metrics,
@@ -121,7 +122,7 @@ def common_agent_logic(
             SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
             scope._input_tokens + scope._output_tokens,
         )
-        scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, scope._cost)
+        set_span_cost(scope._span, scope._cost)
 
     # Span Attributes for Content
     if capture_message_content and hasattr(scope, "_chat_history"):

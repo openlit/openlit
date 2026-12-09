@@ -15,6 +15,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode, SpanKind
 from opentelemetry import context as context_api
 from openlit.__helpers import (
+    set_span_cost,
     _apply_custom_span_attributes,
     handle_exception,
     truncate_content,
@@ -520,7 +521,7 @@ def add_business_intelligence_attributes(
                     prompt_tokens_include_cache=True,
                 )
                 if cost > 0:
-                    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+                    set_span_cost(span, cost)
             except Exception as e:
                 logger.debug("Failed to calculate cost: %s", e)
 

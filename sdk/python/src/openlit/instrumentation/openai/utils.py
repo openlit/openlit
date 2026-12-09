@@ -14,6 +14,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     _apply_custom_span_attributes,
     apply_agent_version_attributes,
     calculate_ttft,
@@ -788,7 +789,7 @@ def _set_usage_attributes(scope, request_model, pricing_info):
             cache_creation_tokens=cache_creation or 0,
             prompt_tokens_include_cache=True,
         )
-        scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(scope._span, cost)
     return input_tokens, output_tokens, cost
 
 
@@ -1887,7 +1888,7 @@ def common_embedding_logic(
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, scope._input_tokens
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content (OTel: array structure for gen_ai.input.messages)
     if capture_message_content:
@@ -2052,7 +2053,7 @@ def common_image_logic(
         )
 
     # Span Attributes for Cost
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content (OTel: array structure)
     if capture_message_content:
@@ -2193,7 +2194,7 @@ def common_audio_logic(
     )
 
     # Span Attributes for Cost
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content (OTel: array structure)
     if capture_message_content:
@@ -2470,7 +2471,7 @@ def common_transcription_logic(
             scope._input_tokens + scope._output_tokens,
         )
 
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     if capture_message_content:
         file_obj = scope._kwargs.get("file")

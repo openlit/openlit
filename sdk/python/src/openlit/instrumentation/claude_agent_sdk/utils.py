@@ -14,6 +14,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    set_span_cost,
     common_framework_span_attributes,
     get_chat_model_cost,
     get_server_address_for_provider,
@@ -335,7 +336,7 @@ def set_chat_span_attributes(
             cache_read_tokens=cache_read_tokens,
             cache_creation_tokens=cache_creation_tokens,
         )
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(span, cost)
 
         output_messages = None
         if capture_message_content:
@@ -550,7 +551,7 @@ def process_result_message(span, message, capture_message_content):
         cost = getattr(message, "total_cost_usd", None)
         if cost is not None:
             try:
-                span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, float(cost))
+                set_span_cost(span, float(cost))
             except (TypeError, ValueError):
                 pass
 

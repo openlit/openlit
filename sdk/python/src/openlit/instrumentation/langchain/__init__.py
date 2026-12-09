@@ -19,6 +19,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.trace import set_span_in_context
 from wrapt import wrap_function_wrapper
 
+from openlit.__helpers import set_span_cost
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.langchain.utils import (
     build_input_messages,
@@ -2259,7 +2260,7 @@ def _embed_common(
 
     cost = get_embed_model_cost(model_name, pricing_info, input_tokens)
     if cost > 0:
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(span, cost)
 
     if capture_message_content and input_data is not None:
         if isinstance(input_data, list):

@@ -6,6 +6,7 @@ import json
 import time
 from opentelemetry.trace import Status, StatusCode
 from openlit.__helpers import (
+    set_span_cost,
     common_framework_span_attributes,
     handle_exception,
     get_chat_model_cost,
@@ -421,7 +422,7 @@ def _calculate_cost(span, response, pricing_info, model_name):
                 usage.prompt_tokens,
                 usage.completion_tokens,
             )
-            span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+            set_span_cost(span, cost)
     except Exception:
         pass
 

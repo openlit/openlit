@@ -1057,6 +1057,19 @@ def format_and_concatenate(messages):
     )
 
 
+def set_span_cost(span, cost, currency="USD"):
+    """
+    Set gen_ai.usage.cost and gen_ai.usage.cost.currency on a span.
+
+    OpenLIT prices every model in USD (assets/pricing.json), so the currency
+    defaults to USD. A cost of None records neither attribute.
+    """
+    if cost is None or span is None:
+        return
+    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST_CURRENCY, currency)
+
+
 def common_span_attributes(
     scope,
     gen_ai_operation,
