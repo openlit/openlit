@@ -1,0 +1,15 @@
+### 3. Explore your traces in cetra
+
+Run your application and open your cetra project. Each call OpenLIT instruments appears as a span:
+
+- **LLM spans** for chat calls, with the provider, the request and response models, the token counts, the request parameters, and the input and output messages
+- **Embedding spans** for embedding calls, with the input token count
+- **Retriever spans** for vector database reads, and plain spans for writes
+
+cetra computes the cost of each LLM span from its own price table when OpenLIT reports a cost of 0.
+
+### Related links
+
+- [OpenLIT configuration](/latest/sdk/configuration)
+- [cetra OpenLIT integration](https://cetra.sh/docs/integrations/openlit/)
+- [cetra vector database tracing](https://cetra.sh/docs/integrations/vector-databases/)

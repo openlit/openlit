@@ -1,0 +1,48 @@
+### 2. Instrument your application
+
+<Tabs>
+<Tab title="Function Arguments">
+```python
+import openlit
+
+openlit.init(
+  otlp_endpoint="YOUR_CETRA_URL",
+  otlp_headers="Authorization=Bearer YOUR_CETRA_API_KEY",
+  disable_metrics=True,
+  disabled_instrumentors=["httpx", "requests", "urllib3", "aiohttp"]
+)
+```
+
+Replace:
+
+1. `YOUR_CETRA_URL` with your cetra URL from Step 1, without `/v1/traces`.
+2. `YOUR_CETRA_API_KEY` with your `sk-cetra-...` API key from Step 1.
+
+`disable_metrics=True` keeps the metrics exporter off: cetra accepts metrics but stores spans only. `disabled_instrumentors` turns off OpenLIT's HTTP client instrumentors, which would otherwise add a child `POST` span to each model call.
+</Tab>
+
+<Tab title="Environment Variables">
+```python
+import openlit
+
+openlit.init()
+```
+
+Set these environment variables:
+
+```shell
+export OTEL_EXPORTER_OTLP_ENDPOINT="YOUR_CETRA_URL"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_CETRA_API_KEY"
+export OTEL_SERVICE_NAME="my-ai-service"
+export OPENLIT_DISABLE_METRICS="true"
+export OPENLIT_DISABLED_INSTRUMENTORS="httpx,requests,urllib3,aiohttp"
+```
+
+Replace:
+
+1. `YOUR_CETRA_URL` with your cetra URL from Step 1, without `/v1/traces`.
+2. `YOUR_CETRA_API_KEY` with your `sk-cetra-...` API key from Step 1.
+</Tab>
+</Tabs>
+
+See the OpenLIT [Python SDK repository](https://github.com/openlit/openlit/tree/main/sdk/python) for more configuration options.
