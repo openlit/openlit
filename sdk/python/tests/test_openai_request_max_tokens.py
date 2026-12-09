@@ -71,14 +71,17 @@ def _max_tokens_attribute(**kwargs):
 
 
 def test_max_completion_tokens_reaches_the_span():
+    """max_completion_tokens is recorded as gen_ai.request.max_tokens."""
     assert _max_tokens_attribute(max_completion_tokens=256) == 256
 
 
 def test_max_output_tokens_reaches_the_span():
+    """max_output_tokens is recorded as gen_ai.request.max_tokens."""
     assert _max_tokens_attribute(max_output_tokens=512) == 512
 
 
 def test_max_tokens_wins_over_the_aliases():
+    """An explicit max_tokens takes precedence over both aliases."""
     assert (
         _max_tokens_attribute(
             max_tokens=128, max_output_tokens=512, max_completion_tokens=256
