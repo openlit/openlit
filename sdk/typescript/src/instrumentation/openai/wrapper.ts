@@ -1144,6 +1144,18 @@ class OpenAIWrapper extends BaseWrapper {
           };
           result.usage.output_tokens_details.reasoning_tokens = 
             usage.output_tokens_details?.reasoning_tokens || 0;
+
+          if (chunk.type === 'response.failed') {
+            const failure = responseData.error;
+            const error = new Error(
+              failure?.message || 'OpenAI Responses stream failed'
+            );
+            OpenLitHelper.handleException(span, error);
+            const errorType = failure?.code || failure?.type;
+            if (errorType) {
+              span.setAttribute(SemanticConvention.ERROR_TYPE, errorType);
+            }
+          }
         }
 
         yield chunk;
