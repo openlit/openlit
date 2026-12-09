@@ -158,7 +158,11 @@ class Guard(ABC):
             return GuardResult(guard_name=self.name)
 
         truncated_tail = ""
-        if self._max_scan_length and len(text) > self._max_scan_length:
+        # Redaction transforms the text it is given, so it must see all of it:
+        # scanning only the prefix would leave matches past the cap unredacted.
+        if self._action != GuardAction.REDACT and (
+            self._max_scan_length and len(text) > self._max_scan_length
+        ):
             capped = text[: self._max_scan_length]
             truncated_tail = text[self._max_scan_length :]
         else:
@@ -168,9 +172,9 @@ class Guard(ABC):
         result = self.evaluate(capped)
         elapsed_ms = (time.perf_counter() - start) * 1000
 
-        # When the scan cap truncated the input and the guard redacted, re-append
-        # the untouched tail so redaction never silently drops content beyond the
-        # cap. (Detection past the cap is still best-effort — see max_scan_length.)
+        # Only warn/deny guards are capped. If such a guard still returns
+        # transformed text, re-append the unscanned tail so content beyond the
+        # cap is never silently dropped.
         transformed_text = result.transformed_text
         if transformed_text is not None and truncated_tail:
             transformed_text = transformed_text + truncated_tail

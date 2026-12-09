@@ -152,6 +152,14 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "atlascloud", displayName: "Atlas Cloud", description: "OpenAI-compatible gateway to 100+ LLMs from a single endpoint", requiresVault: true,
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
 		providerId: "runcrate", displayName: "Runcrate", description: "OpenAI-compatible inference for open-weight models", requiresVault: true,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
@@ -1318,6 +1326,68 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			capabilities: ["function-calling", "vision", "streaming", "thinking"],
 		},
 	],
+	// TypeSafe Jev — native System One decision model. Prices from
+	// https://docs.typesafe.ai/models ($0.042 / M input, $0 output, 64k).
+	typesafe: [
+		{
+			id: "jev-latest",
+			displayName: "Jev Latest",
+			modelType: "chat",
+			contextWindow: 64000,
+			inputPricePerMToken: 0.042,
+			outputPricePerMToken: 0,
+			capabilities: [],
+		},
+		{
+			id: "jev-1.13.0",
+			displayName: "Jev 1.13.0",
+			modelType: "chat",
+			contextWindow: 64000,
+			inputPricePerMToken: 0.042,
+			outputPricePerMToken: 0,
+			capabilities: [],
+		},
+		{
+			id: "jev-preview",
+			displayName: "Jev Preview",
+			modelType: "chat",
+			contextWindow: 64000,
+			inputPricePerMToken: 0.042,
+			outputPricePerMToken: 0,
+			capabilities: [],
+		},
+	],
+	// Atlas Cloud model IDs are vendor-prefixed (`openai/…`, `anthropic/…`).
+	// Prices from https://api.atlascloud.ai/v1/models.
+	atlascloud: [
+		{
+			id: "openai/gpt-4.1-mini",
+			displayName: "GPT-4.1 Mini",
+			contextWindow: 1047576,
+			inputPricePerMToken: 0.4,
+			outputPricePerMToken: 1.6,
+			cacheReadPricePerMToken: 0.1,
+			capabilities: ["function-calling", "vision", "streaming"],
+		},
+		{
+			id: "anthropic/claude-sonnet-4.6",
+			displayName: "Claude Sonnet 4.6",
+			contextWindow: 200000,
+			inputPricePerMToken: 3.0,
+			outputPricePerMToken: 15.0,
+			cacheReadPricePerMToken: 0.3,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
+			id: "deepseek-ai/deepseek-v3.2",
+			displayName: "DeepSeek V3.2",
+			contextWindow: 163840,
+			inputPricePerMToken: 0.26,
+			outputPricePerMToken: 0.38,
+			cacheReadPricePerMToken: 0.13,
+			capabilities: ["function-calling", "streaming"],
+		},
+	],
 	// Runcrate model IDs are Hugging Face style (`org/model`). Context windows
 	// and per-token prices from GET https://api.runcrate.ai/v1/models,
 	// converted to USD per million tokens.
@@ -1353,37 +1423,6 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
 			capabilities: ["function-calling", "streaming"],
-		},
-	],
-	// TypeSafe Jev — native System One decision model. Prices from
-	// https://docs.typesafe.ai/models ($0.042 / M input, $0 output, 64k).
-	typesafe: [
-		{
-			id: "jev-latest",
-			displayName: "Jev Latest",
-			modelType: "chat",
-			contextWindow: 64000,
-			inputPricePerMToken: 0.042,
-			outputPricePerMToken: 0,
-			capabilities: [],
-		},
-		{
-			id: "jev-1.13.0",
-			displayName: "Jev 1.13.0",
-			modelType: "chat",
-			contextWindow: 64000,
-			inputPricePerMToken: 0.042,
-			outputPricePerMToken: 0,
-			capabilities: [],
-		},
-		{
-			id: "jev-preview",
-			displayName: "Jev Preview",
-			modelType: "chat",
-			contextWindow: 64000,
-			inputPricePerMToken: 0.042,
-			outputPricePerMToken: 0,
-			capabilities: [],
 		},
 	],
 };

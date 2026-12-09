@@ -362,9 +362,9 @@ export default class CohereWrapper extends BaseWrapper {
       user,
       tools: _tools,
     } = args[0];
-    const frequency_penalty = frequencyPenaltyCamel ?? frequencyPenaltySnake ?? 0;
+    const frequency_penalty = frequencyPenaltyCamel ?? frequencyPenaltySnake ?? null;
     const max_tokens = maxTokensCamel ?? maxTokensSnake ?? null;
-    const presence_penalty = presencePenaltyCamel ?? presencePenaltySnake ?? 0;
+    const presence_penalty = presencePenaltyCamel ?? presencePenaltySnake ?? null;
     const stop_sequences = stopSequencesCamel ?? stopSequencesSnake ?? null;
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, topP ?? 1);
@@ -375,10 +375,10 @@ export default class CohereWrapper extends BaseWrapper {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, max_tokens);
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, temperature);
-    if (presence_penalty) {
+    if (presence_penalty != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, presence_penalty);
     }
-    if (frequency_penalty) {
+    if (frequency_penalty != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, frequency_penalty);
     }
     if (seed != null) {

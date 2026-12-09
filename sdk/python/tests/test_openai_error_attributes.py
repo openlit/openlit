@@ -3,9 +3,8 @@
 
 from types import SimpleNamespace
 
-import httpx
 import pytest
-from openai import APITimeoutError
+from openai import APITimeoutError, DefaultHttpxClient
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -68,7 +67,10 @@ def _chat_kwargs(stream=False):
 
 
 def _openai_timeout_error():
-    request = httpx.Request("POST", "http://localhost:11434/v1/chat/completions")
+    with DefaultHttpxClient() as client:
+        request = client.build_request(
+            "POST", "http://localhost:11434/v1/chat/completions"
+        )
     return APITimeoutError(request=request)
 
 

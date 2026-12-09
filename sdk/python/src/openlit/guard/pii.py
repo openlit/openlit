@@ -139,12 +139,16 @@ class PII(Guard):
                     spans[-1] = (prev_label, prev_start, max(prev_end, m.end()))
                 else:
                     spans.append((label, m.start(), m.end()))
-            result_text = text
-            for label, start, end in reversed(spans):
-                result_text = (
-                    result_text[:start] + f"[REDACTED:{label}]" + result_text[end:]
-                )
-            transformed = result_text
+            # Spans are sorted and merged, so one pass over the original text
+            # avoids rebuilding the whole string for every match.
+            pieces: List[str] = []
+            cursor = 0
+            for label, start, end in spans:
+                pieces.append(text[cursor:start])
+                pieces.append(f"[REDACTED:{label}]")
+                cursor = end
+            pieces.append(text[cursor:])
+            transformed = "".join(pieces)
 
         return GuardResult(
             action=self._action,

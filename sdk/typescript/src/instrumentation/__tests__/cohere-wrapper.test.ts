@@ -290,6 +290,8 @@ describe('CohereWrapper', () => {
           max_tokens: 10,
           frequencyPenalty: 0,
           frequency_penalty: 0.9,
+          presencePenalty: 0,
+          presence_penalty: 0.7,
         },
       ];
       const mockResult = {
@@ -319,9 +321,13 @@ describe('CohereWrapper', () => {
         SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
         10
       );
-      expect(span.setAttribute).not.toHaveBeenCalledWith(
+      expect(span.setAttribute).toHaveBeenCalledWith(
         SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
-        expect.anything()
+        0
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY,
+        0
       );
     });
 

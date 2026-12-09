@@ -374,8 +374,10 @@ def process_chunk(scope, chunk):
             )
             scope._end_time = time.time()
             # Handle token usage including reasoning tokens and cached tokens
-            input_tokens_details = usage.get("input_tokens_details") or usage.get(
-                "prompt_tokens_details", {}
+            input_tokens_details = (
+                usage.get("input_tokens_details")
+                or usage.get("prompt_tokens_details")
+                or {}
             )
             scope._cache_read_input_tokens = input_tokens_details.get(
                 "cached_tokens", 0
@@ -733,8 +735,10 @@ def process_chat_response(
 
     # Handle token usage including reasoning tokens and cached tokens
     usage = response_dict.get("usage") or {}
-    input_tokens_details = usage.get("input_tokens_details") or usage.get(
-        "prompt_tokens_details", {}
+    input_tokens_details = (
+        usage.get("input_tokens_details")
+        or usage.get("prompt_tokens_details")
+        or {}
     )
     scope._cache_read_input_tokens = input_tokens_details.get("cached_tokens", 0)
     scope._cache_creation_input_tokens = usage.get("cache_creation_input_tokens", 0)
