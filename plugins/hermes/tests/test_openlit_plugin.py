@@ -607,6 +607,129 @@ def test_string_responses_input_is_a_user_message():
     ]
 
 
+def test_responses_input_items_keep_tool_calls_outputs_and_reasoning():
+    # Hermes codex_responses sends top-level items without a role for tool calls, outputs and reasoning.
+    observer, exporter = make_observer(capture_content=True)
+    request = {"method": "POST", "body": {"input": [
+        {"role": "user", "content": [{"type": "input_text", "text": "read notes.txt"}]},
+        {"type": "reasoning", "summary": [{"type": "summary_text", "text": "check the file"}]},
+        {"type": "function_call", "call_id": "call_1", "name": "read_file",
+         "arguments": '{"path": "notes.txt"}'},
+        {"type": "function_call_output", "call_id": "call_1",
+         "output": [{"type": "text", "text": "file body"}]},
+        {"type": "custom_tool_call", "call_id": "call_2", "name": "apply_patch",
+         "input": "false"},
+        {"type": "custom_tool_call_output", "call_id": "call_2", "output": "patched"},
+        {"type": "local_shell_call", "call_id": "call_3",
+         "action": {"type": "exec", "command": ["ls", "-la"]}},
+        {"type": "local_shell_call_output", "call_id": "call_3", "output": "total 8"},
+    ]}}
+    observer.llm_call(**llm_payload(request=request))
+
+    messages = json.loads(by_name(exporter)["chat gpt-5"].attributes[SC.GEN_AI_INPUT_MESSAGES])
+    assert messages == [
+        {"role": "user", "parts": [{"type": "text", "content": "read notes.txt"}]},
+        {"role": "assistant", "parts": [{"type": "reasoning", "content": "check the file"}]},
+        {"role": "assistant", "parts": [{
+            "type": "tool_call", "id": "call_1", "name": "read_file",
+            "arguments": {"path": "notes.txt"},
+        }]},
+        {"role": "tool", "parts": [{
+            "type": "tool_call_response", "id": "call_1", "response": "file body",
+        }]},
+        {"role": "assistant", "parts": [{
+            "type": "tool_call", "id": "call_2", "name": "apply_patch",
+            "arguments": {"input": "false"},
+        }]},
+        {"role": "tool", "parts": [{
+            "type": "tool_call_response", "id": "call_2", "response": "patched",
+        }]},
+        {"role": "assistant", "parts": [{
+            "type": "tool_call", "id": "call_3", "name": "local_shell",
+            "arguments": {"type": "exec", "command": ["ls", "-la"]},
+        }]},
+        {"role": "tool", "parts": [{
+            "type": "tool_call_response", "id": "call_3", "response": "total 8",
+        }]},
+    ]
+
+
+def test_model_tool_call_arguments_respect_max_content_length(monkeypatch):
+    from openlit._config import OpenlitConfig
+
+    monkeypatch.setattr(OpenlitConfig, "max_content_length", 18, raising=False)
+    observer, exporter = make_observer(capture_content=True)
+    request = {"method": "POST", "body": {"input": [
+        {"type": "function_call", "call_id": "c1", "name": "ok_tool",
+         "arguments": '{"a": "1"}'},
+        {"type": "function_call", "call_id": "c2", "name": "big_tool",
+         "arguments": '{"secret": "0123456789abcdef"}'},
+        {"type": "custom_tool_call", "call_id": "c3", "name": "patch_tool",
+         "input": '{"raw_json": "0123456789abcdef"}'},
+    ]}}
+    observer.llm_call(**llm_payload(request=request))
+
+    raw = by_name(exporter)["chat gpt-5"].attributes[SC.GEN_AI_INPUT_MESSAGES]
+    assert "0123456789abcdef" not in raw
+    messages = json.loads(raw)
+    assert messages[0]["parts"][0]["arguments"] == {"a": "1"}
+    assert messages[1]["parts"][0]["arguments"] == {"raw": '{"secret": "012345...'}
+    assert messages[2]["parts"][0]["arguments"] == {"input": '{"raw_json": "0123...'}
+
+
+def test_multimodal_user_message_on_turn_start_omits_image_data():
+    observer, exporter = make_observer(capture_content=True)
+    user_blocks = [
+        {"type": "text", "text": "inspect this"},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGVsbG8="}},
+    ]
+    observer.turn_start(session_id="s1", turn_id="t1", model="gpt-5", user_message=user_blocks)
+    observer.turn_end(turn_id="t1")
+
+    raw = by_name(exporter)["invoke_agent hermes"].attributes[SC.GEN_AI_INPUT_MESSAGES]
+    assert "aGVsbG8=" not in raw
+    assert json.loads(raw) == [{
+        "role": "user",
+        "parts": [{"type": "text", "content": "inspect this"}, {"type": "image_url"}],
+    }]
+
+
+def test_tool_call_respects_max_content_length_and_preserves_none_result(monkeypatch):
+    from openlit._config import OpenlitConfig
+
+    monkeypatch.setattr(OpenlitConfig, "max_content_length", 10, raising=False)
+    observer, exporter = make_observer(capture_content=True)
+    observer.tool_call(**tool_payload(args={"command": "0123456789abcdef"}, result="0123456789abcdef"))
+    observer.tool_call(**tool_payload(tool_name="noop", result=None))
+
+    spans = by_name(exporter)
+    span = spans["execute_tool terminal"]
+    assert span.attributes[SC.GEN_AI_TOOL_CALL_ARGUMENTS] == '{"command"...'
+    assert span.attributes[SC.GEN_AI_TOOL_CALL_RESULT] == "0123456789..."
+    assert spans["execute_tool noop"].attributes[SC.GEN_AI_TOOL_CALL_RESULT] == "None"
+
+
+@pytest.mark.parametrize("mode", ["metadata_only", "minimal"])
+def test_coding_content_capture_mode_gates_body_export(monkeypatch, mode):
+    monkeypatch.setenv("OPENLIT_CODING_CONTENT_CAPTURE", mode)
+    observer, exporter = make_observer(capture_content=True)
+    request = {"method": "POST", "body": {"input": [
+        {"type": "reasoning", "summary": [{"type": "summary_text", "text": "secret thought"}]},
+        {"type": "function_call", "call_id": "c1", "name": "read_file",
+         "arguments": '{"path": "secret.txt"}'},
+        {"type": "function_call_output", "call_id": "c1", "output": "secret body"},
+    ]}}
+    observer.turn_start(session_id="s1", turn_id="t1", user_message="secret prompt")
+    observer.llm_call(**llm_payload(turn_id="t1", request=request))
+    observer.tool_call(**tool_payload(turn_id="t1"))
+    observer.turn_end(turn_id="t1")
+
+    assert "post_llm_call" not in observer.hooks()
+    for span in exporter.get_finished_spans():
+        assert not set(CONTENT_ATTRIBUTES) & set(span.attributes)
+        assert "secret" not in json.dumps(dict(span.attributes), default=str)
+
+
 def test_system_prompt_in_messages_adds_no_system_instructions():
     observer, exporter = make_observer(capture_content=True)
     request = {"method": "POST", "body": {"messages": [
@@ -759,6 +882,7 @@ def clean_env(monkeypatch):
         "OTEL_SERVICE_NAME",
         "OTEL_DEPLOYMENT_ENVIRONMENT",
         "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+        "OPENLIT_CODING_CONTENT_CAPTURE",
         "OPENLIT_URL",
         "OPENLIT_API_KEY",
         "OPENLIT_ENVIRONMENT",
@@ -836,6 +960,20 @@ def test_register_falls_back_to_openlit_env(setup_calls, clean_env):
     assert setup_calls[0]["application_name"] == "hermes-agent"
     assert setup_calls[0]["environment"] == "default"
     assert "pre_api_request" in ctx.hooks
+    assert "post_llm_call" in ctx.hooks
+
+
+@pytest.mark.parametrize("mode", ["metadata_only", "minimal"])
+def test_register_suppresses_content_capture_when_coding_capture_is_not_full(
+    setup_calls, clean_env, mode
+):
+    clean_env.setenv("OPENLIT_URL", "https://openlit.example.com")
+    clean_env.setenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true")
+    clean_env.setenv("OPENLIT_CODING_CONTENT_CAPTURE", mode)
+    ctx = FakeContext()
+    plugin.register(ctx)
+
+    assert "post_llm_call" not in ctx.hooks
 
 
 def test_explicit_otlp_headers_win_over_the_api_key(setup_calls, clean_env):

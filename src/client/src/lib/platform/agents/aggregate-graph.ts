@@ -21,7 +21,11 @@ import {
 	OTEL_TRACES_TABLE_NAME,
 } from "@/lib/platform/common";
 import { buildVersionWhereClause } from "./version-filter";
-import { deploymentEnvironmentSqlPredicate } from "./agent-key";
+import { buildVersionTimeLowerBound } from "./version-where";
+import {
+	agentScopeSqlPredicate,
+	deploymentEnvironmentSqlPredicate,
+} from "./agent-key";
 import { agentsLogger } from "./logger";
 import type { VersionFilter } from "@/types/platform";
 import { escapeClickHouseString } from "@/lib/clickhouse-escape";
@@ -70,6 +74,10 @@ export interface AggregateGraph {
 
 export interface AggregateGraphParams {
 	serviceName: string;
+	/** Named agent inside the service; empty for a service-level agent. */
+	agentName?: string;
+	/** Cluster of the agent row; scopes named-agent membership. */
+	clusterId?: string;
 	environment?: string;
 	versionFilter?: VersionFilter | null;
 	dbConfigId?: string;
@@ -258,7 +266,21 @@ export async function getAggregateGraph(
 	const sampledTracesCte = `
 		SELECT DISTINCT TraceId
 		FROM ${OTEL_TRACES_TABLE_NAME}
-		WHERE ServiceName = '${escape(params.serviceName)}'
+		WHERE ${agentScopeSqlPredicate({
+			serviceName: params.serviceName,
+			agentName: params.agentName,
+			...(params.agentName
+				? { environment: params.environment, clusterId: params.clusterId }
+				: {}),
+			table: OTEL_TRACES_TABLE_NAME,
+			// Membership must see the span that names the agent even when
+			// only its children carry the version stamp, so bound it by time
+			// alone rather than by the version predicate.
+			timePredicate: versionClause
+				? buildVersionTimeLowerBound(params.versionFilter)
+				: recentFallback,
+			escape,
+		})}
 			AND ${envPredicate}
 			${versionClause ? `AND ${versionClause}` : ""}
 			AND ${recentFallback}

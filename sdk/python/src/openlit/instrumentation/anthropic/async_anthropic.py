@@ -3,6 +3,9 @@ Module for monitoring Anthropic API calls.
 """
 
 import asyncio
+from contextlib import aclosing
+import inspect
+import json
 import time
 from opentelemetry import trace as trace_api, context as context_api
 from opentelemetry.trace import SpanKind
@@ -21,6 +24,93 @@ from openlit.instrumentation.anthropic.utils import (
     set_anthropic_request_span_attributes,
 )
 from openlit.semcov import SemanticConvention
+
+
+def _trace_raw_response(response, finish):
+    """Observe a Messages body only when the caller reads or closes it."""
+    original_read = response.read
+    original_parse = response.parse
+    original_close = response.close
+    iterators = {
+        name: getattr(response, name)
+        for name in ("iter_bytes", "iter_text", "iter_lines")
+        if hasattr(response, name)
+    }
+    body = None
+    finished = False
+
+    def finish_once(message=None, error=None):
+        nonlocal finished
+        if not finished:
+            finished = True
+            response.read = original_read
+            response.parse = original_parse
+            response.close = original_close
+            for name, iterator in iterators.items():
+                setattr(response, name, iterator)
+            finish(message, error)
+
+    def finish_buffered():
+        if finished:
+            return
+        if body is None:
+            finish_once()
+            return
+        try:
+            message = json.loads(body)
+        except (ValueError, RecursionError) as error:
+            finish_once(error=error)
+        else:
+            finish_once(message)
+
+    async def read():
+        nonlocal body
+        try:
+            body = await original_read()
+        except BaseException as error:
+            finish_once(error=error)
+            raise
+        return body
+
+    async def parse(*args, **kwargs):
+        try:
+            message = await original_parse(*args, **kwargs)
+        except BaseException as error:
+            finish_once(error=error)
+            raise
+        if kwargs.get("to") is None:
+            finish_once(message)
+        else:
+            # A caller may ask for a custom type containing only part of the Message.
+            finish_buffered()
+        return message
+
+    async def close():
+        try:
+            return await original_close()
+        except BaseException as error:
+            finish_once(error=error)
+            raise
+        finally:
+            finish_buffered()
+
+    def trace_iterator(iterator):
+        async def iterate(*args, **kwargs):
+            try:
+                async with aclosing(iterator(*args, **kwargs)) as chunks:
+                    async for chunk in chunks:
+                        yield chunk
+            except (Exception, asyncio.CancelledError) as error:
+                finish_once(error=error)
+                raise
+
+        return iterate
+
+    for name, iterator in iterators.items():
+        setattr(response, name, trace_iterator(iterator))
+    response.read = read
+    response.parse = parse
+    response.close = close
 
 
 def async_messages(
@@ -234,11 +324,68 @@ def async_messages(
                 event_provider,
             )
 
-        else:
-            with tracer.start_as_current_span(
-                span_name, kind=SpanKind.CLIENT, record_exception=False
-            ) as span:
-                start_time = time.time()
+        span = tracer.start_span(span_name, kind=SpanKind.CLIENT)
+        start_time = time.time()
+
+        # OpenTelemetry decorates use_span with its sync/async context manager.
+        # pylint: disable=not-context-manager
+        def finish(message=None, error=None):
+            with trace_api.use_span(
+                span,
+                end_on_exit=True,
+                record_exception=False,
+                set_status_on_exception=False,
+            ):
+                if message is not None:
+                    try:
+                        process_chat_response(
+                            response=message,
+                            request_model=request_model,
+                            pricing_info=pricing_info,
+                            server_port=server_port,
+                            server_address=server_address,
+                            environment=environment,
+                            application_name=application_name,
+                            metrics=metrics,
+                            start_time=start_time,
+                            span=span,
+                            capture_message_content=capture_message_content,
+                            disable_metrics=disable_metrics,
+                            version=version,
+                            event_provider=event_provider,
+                            **kwargs,
+                        )
+                        return
+                    except Exception as exc:
+                        error = exc
+
+                if error is not None:
+                    handle_exception(span, error)
+                if not disable_metrics and metrics:
+                    record_completion_metrics(
+                        metrics,
+                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                        SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
+                        server_address,
+                        server_port,
+                        request_model,
+                        "unknown",
+                        environment,
+                        application_name,
+                        start_time,
+                        time.time(),
+                        None,
+                        None,
+                        0 if error is not None else None,
+                        None,
+                        None,
+                        error_type=type(error).__name__ if error is not None else None,
+                    )
+
+        with trace_api.use_span(
+            span, record_exception=False, set_status_on_exception=False
+        ):
+            try:
                 set_anthropic_request_span_attributes(
                     span,
                     server_address,
@@ -250,75 +397,20 @@ def async_messages(
                     version,
                     kwargs,
                 )
-                try:
-                    response = await wrapped(*args, **kwargs)
-                except Exception as e:
-                    handle_exception(span, e)
-                    if not disable_metrics and metrics:
-                        record_completion_metrics(
-                            metrics,
-                            SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                            SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
-                            server_address,
-                            server_port,
-                            request_model,
-                            "unknown",
-                            environment,
-                            application_name,
-                            start_time,
-                            time.time(),
-                            0,
-                            0,
-                            0,
-                            None,
-                            None,
-                            error_type=type(e).__name__ or "_OTHER",
-                        )
-                    raise
+                response = await wrapped(*args, **kwargs)
+            except BaseException as error:
+                finish(error=error)
+                raise
 
-                try:
-                    response = process_chat_response(
-                        response=response,
-                        request_model=request_model,
-                        pricing_info=pricing_info,
-                        server_port=server_port,
-                        server_address=server_address,
-                        environment=environment,
-                        application_name=application_name,
-                        metrics=metrics,
-                        start_time=start_time,
-                        span=span,
-                        capture_message_content=capture_message_content,
-                        disable_metrics=disable_metrics,
-                        version=version,
-                        event_provider=event_provider,
-                        **kwargs,
-                    )
-
-                except Exception as e:
-                    handle_exception(span, e)
-                    if not disable_metrics and metrics:
-                        record_completion_metrics(
-                            metrics,
-                            SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                            SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
-                            server_address,
-                            server_port,
-                            request_model,
-                            "unknown",
-                            environment,
-                            application_name,
-                            start_time,
-                            time.time(),
-                            0,
-                            0,
-                            0,
-                            None,
-                            None,
-                            error_type=type(e).__name__ or "_OTHER",
-                        )
-
-            return response
+        if all(
+            inspect.iscoroutinefunction(getattr(response, method, None))
+            for method in ("read", "parse", "close")
+        ):
+            # The SDK's async raw response defers reading until parse/read/text/json.
+            _trace_raw_response(response, finish)
+        else:
+            finish(response)
+        return response
 
     return wrapper
 

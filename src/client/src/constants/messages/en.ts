@@ -1180,6 +1180,9 @@ export const AGENTS_AGENT_DISABLING_FOR = (serviceName: string) => `Disabling Ag
 export const AGENTS_PODS_ACK_PROGRESS = (ack: number, total: number) =>
 	`Pods: ${ack}/${total} acknowledged`;
 export const AGENTS_COLUMN_SERVICE = "Name";
+export const AGENTS_AGENT_IN_SERVICE = (serviceName: string) => `Service: ${serviceName}`;
+export const AGENTS_SERVICE_WIDE_SCOPE_NOTE = (serviceName: string) =>
+	`Shows all traffic for the ${serviceName} service, including its other agents.`;
 export const AGENTS_COLUMN_SYSTEM = "System";
 export const AGENTS_COLUMN_RUNTIME = "Runtime";
 export const AGENTS_COLUMN_PROVIDERS = "Providers";
@@ -2054,6 +2057,13 @@ export const AUTH_CONTINUE_WITH_GOOGLE = "Continue with Google";
 export const AUTH_CONTINUE_WITH_GITHUB = "Continue with Github";
 export const AUTH_CONTINUE_WITH_MICROSOFT = "Continue with Microsoft";
 export const AUTH_CONTINUE_WITH_OKTA = "Continue with Okta";
+export const AUTH_ENTRA_TOKEN_ENDPOINT_MISSING = "Microsoft sign-in metadata has no token endpoint.";
+export const AUTH_ENTRA_CERTIFICATE_INVALID = (reason: string) =>
+	`Microsoft sign-in is off: the client certificate credentials can't be used (${reason}).`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRED = (date: string) =>
+	`The Microsoft sign-in certificate expired on ${date}. Microsoft Entra ID rejects sign-ins until a renewed certificate is uploaded and configured.`;
+export const AUTH_ENTRA_CERTIFICATE_EXPIRING = (date: string) =>
+	`The Microsoft sign-in certificate expires on ${date}. Upload a renewed certificate to the app registration and configure it before then.`;
 export const AUTH_OR = "Or";
 export const AUTH_EMAIL = "Email";
 export const AUTH_EMAIL_PLACEHOLDER = "user@openlit.io";
@@ -2853,6 +2863,8 @@ export const MEMORY_CONNECTOR_CONTENT_REQUIRED =
 export const MEMORY_CONNECTOR_QUERY_REQUIRED = "A memory search query is required.";
 export const MEMORY_CONNECTOR_SESSION_REQUIRED =
 	"A session id is required for this memory connector.";
+export const MEMORY_CONNECTOR_AGENT_REQUIRED =
+	"An agent id is required for this memory connector.";
 export const MEMORY_CONNECTOR_FILTER_REQUIRED =
 	"A user, agent, or session is required to list memories.";
 export const MEMORY_CONNECTOR_INLINE_SECRET_REQUIRED =
@@ -3096,6 +3108,8 @@ export const SCANNER_LAST_REF = "Last scanned ref";
 export const SCANNER_LAST_DURATION = "Last job duration";
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
+export const MEMORY_CONNECTOR_LETTA_DESCRIPTION =
+	"Browse and search agent archival memory stored in Letta.";
 export const MEMORY_CONNECTOR_MEM0_DESCRIPTION =
 	"Store and search long-term agent memories with Mem0.";
 export const MEMORY_CONNECTOR_MEMCODE_DESCRIPTION =
@@ -3107,6 +3121,8 @@ export const MEMORY_CONNECTOR_FIELD_PROJECT_ID = "Mem0 project ID";
 export const MEMORY_CONNECTOR_FIELD_STORE_ID = "Memory store";
 export const MEMORY_CONNECTOR_AUTH_HELP_CLAUDE =
 	"Use an Anthropic API key. Memory store calls send x-api-key with the agent-memory beta header.";
+export const MEMORY_CONNECTOR_AUTH_HELP_LETTA =
+	"Use a Letta Cloud API key. A self-hosted Letta server uses its server password with the same Bearer authentication.";
 export const MEMORY_CONNECTOR_AUTH_HELP_MEM0 =
 	"Use a Mem0 Platform API key. Self-hosted Mem0 can use a custom endpoint with the same Token authentication.";
 export const MEMORY_CONNECTOR_MEMCODE_NO_TEST_ROUTE =
@@ -3123,6 +3139,36 @@ export const MEMORY_CONNECTOR_AUTH_HELP_MEMCODE =
 	"Use a MemCode API key from memory.memcode.in. Calls send Authorization: Bearer.";
 export const MEMORY_CONNECTOR_AUTH_HELP_ZEP =
 	"Use a Zep Cloud API key. Self-hosted Zep can use a custom endpoint with the same Api-Key authentication.";
+export const MEMORY_CONNECTOR_COGNEE_DESCRIPTION =
+	"Browse, search, and edit the documents and knowledge graph in a Cognee dataset.";
+export const MEMORY_CONNECTOR_SUPERMEMORY_DESCRIPTION =
+	"Store and search long-term agent memories with Supermemory.";
+export const MEMORY_CONNECTOR_AUTH_HELP_COGNEE =
+	"Leave the API key empty for a self-hosted Cognee server with authentication disabled. For Cognee Cloud or a server that requires an API key, paste it; it is sent as X-Api-Key. Login tokens (Bearer) are not supported.";
+export const MEMORY_CONNECTOR_COGNEE_API_KEY_HELP =
+	"Optional. Sent as X-Api-Key when set.";
+export const MEMORY_CONNECTOR_AUTH_HELP_SUPERMEMORY =
+	"Use a Supermemory API key. Calls send Authorization: Bearer. A self-hosted Supermemory server can use a custom endpoint with the same authentication. The key must be allowed to list namespaces.";
+export const MEMORY_CONNECTOR_FIELD_DATASET = "Dataset";
+export const MEMORY_CONNECTOR_FIELD_SUPERMEMORY_NAMESPACE = "Namespace";
+export const MEMORY_CONNECTOR_BAD_RESPONSE =
+	"The memory service returned a response OpenLIT could not read.";
+export const MEMORY_CONNECTOR_COGNEE_URL_REQUIRED =
+	"A Cognee server URL is required.";
+export const MEMORY_CONNECTOR_COGNEE_AUTH_FAILED =
+	"Cognee rejected the credentials. Check the API key, or clear it for servers without authentication.";
+export const MEMORY_CONNECTOR_COGNEE_API_NOT_FOUND =
+	"The Cognee API was not found at this URL. Check the server URL.";
+export const MEMORY_CONNECTOR_COGNEE_DATASET_NOT_FOUND =
+	"No Cognee dataset with this name or id is visible to this API key.";
+export const MEMORY_CONNECTOR_COGNEE_LOOKUP_LIMIT =
+	"This Cognee dataset is too large to look up one document by id. Open the memory from the list instead.";
+export const MEMORY_CONNECTOR_COGNEE_COGNIFY_FAILED = (reason: string) =>
+	`Cognee stored the memory but could not start building its graph (${reason}). Adding the same text again retries it.`;
+export const MEMORY_CONNECTOR_SUPERMEMORY_AUTH_FAILED =
+	"Supermemory rejected the API key. Check the key and that it can list namespaces.";
+export const MEMORY_CONNECTOR_SUPERMEMORY_ADD_FAILED =
+	"Supermemory accepted the request but marked the document as failed.";
 export const MEMORY_CONNECTOR_LANGGRAPH_DESCRIPTION =
 	"Browse and edit long-term memories in a LangGraph Store.";
 export const MEMORY_CONNECTOR_AUTH_HELP_LANGGRAPH =
@@ -3428,6 +3474,11 @@ export const DATA_SOURCE_SETUP_GUIDES: Record<string, { summary: string; steps: 
 		steps: ["Create an Anthropic API key with access to Memory Stores.", "Paste the API key into the credentials field.", "Save the connector, then pick a memory store when browsing or adding memories."],
 		docsUrl: "https://platform.claude.com/docs/en/managed-agents/memory",
 	},
+	letta: {
+		summary: "Connect OpenLIT to Letta for agent archival memory.",
+		steps: ["Create a Letta Cloud API key, or point the endpoint at a self-hosted Letta server and use its server password.", "Paste the key into the credentials field.", "Save the connector, then pick an agent on the Memory page — Letta scopes archival passages per agent."],
+		docsUrl: "https://docs.letta.com/api-reference",
+	},
 	mem0: {
 		summary: "Connect OpenLIT to Mem0 for long-term agent memory.",
 		steps: ["Create a Mem0 Platform API key, or point the endpoint at a self-hosted Mem0 service.", "Paste the API key into the credentials field. It is stored in the OpenLIT vault.", "Optionally set organization and project IDs for a Mem0 Platform workspace, then test the connection."],
@@ -3447,6 +3498,16 @@ export const DATA_SOURCE_SETUP_GUIDES: Record<string, { summary: string; steps: 
 		summary: "Connect OpenLIT to the Store API of a LangGraph server.",
 		steps: ["Enter the LangGraph server URL, for example a LangGraph Platform deployment or a self-hosted server such as http://localhost:2024.", "For LangGraph Platform, paste a LangSmith API key. Leave it empty for self-hosted servers without authentication.", "Optionally set a namespace template such as memories/{user_id}, then test the connection."],
 		docsUrl: "https://docs.langchain.com/langsmith/agent-server",
+	},
+	cognee: {
+		summary: "Connect OpenLIT to Cognee to browse a dataset's documents and knowledge graph.",
+		steps: ["Enter the Cognee server URL, for example a Cognee Cloud tenant or a self-hosted server such as http://localhost:8000.", "Paste an API key if the server requires one. Leave it empty for self-hosted servers with authentication disabled.", "Save the connector, then pick a dataset on the Memory page. Adding a memory also starts building the dataset's graph, which uses the LLM configured on your Cognee server."],
+		docsUrl: "https://docs.cognee.ai/api-reference/introduction",
+	},
+	supermemory: {
+		summary: "Connect OpenLIT to Supermemory for long-term agent memory.",
+		steps: ["Create a Supermemory API key in the developer console, or point the endpoint at a self-hosted Supermemory server.", "Paste the API key into the credentials field. It is stored in the OpenLIT vault.", "Save the connector, then pick a namespace on the Memory page. Added text becomes searchable memories after Supermemory finishes processing it."],
+		docsUrl: "https://api.supermemory.ai/v5/reference",
 	},
 	trustabl: {
 		summary: "Connect OpenLIT to Trustabl for agent reliability scans.",

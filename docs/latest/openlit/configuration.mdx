@@ -159,6 +159,34 @@ For detailed OAuth setup instructions, see the [OAuth Authentication Setup](/lat
   ```
 </ResponseField>
 
+<ResponseField name="AZURE_AD_CLIENT_CERTIFICATE">
+  Optional. PEM certificate uploaded to the Microsoft Entra ID app registration, used with `AZURE_AD_CLIENT_PRIVATE_KEY` instead of a client secret. Newlines may be written as `\n`; for a chain, the first certificate is used. When the certificate and key are set, OpenLIT ignores `AZURE_AD_CLIENT_SECRET`. If either is set but unusable, Microsoft sign-in is turned off. See [Use a certificate instead of a client secret](/latest/openlit/oauth#use-a-certificate-instead-of-a-client-secret).
+
+  **Example**:
+  ```yaml
+  export AZURE_AD_CLIENT_CERTIFICATE="$(cat openlit-entra.crt)"
+  ```
+</ResponseField>
+
+<ResponseField name="AZURE_AD_CLIENT_PRIVATE_KEY">
+  Optional. Unencrypted RSA private key (PEM) for `AZURE_AD_CLIENT_CERTIFICATE`.
+
+  **Example**:
+  ```yaml
+  export AZURE_AD_CLIENT_PRIVATE_KEY="$(cat openlit-entra.key)"
+  ```
+</ResponseField>
+
+<ResponseField name="AZURE_AD_CLIENT_CERTIFICATE_PATH">
+  Optional. Path, inside the OpenLIT container, to a mounted PEM certificate file, used when `AZURE_AD_CLIENT_CERTIFICATE` is not set. `AZURE_AD_CLIENT_PRIVATE_KEY_PATH` does the same for the private key. The files must be mounted into the container; see [the Compose example](/latest/openlit/oauth#use-a-certificate-instead-of-a-client-secret).
+
+  **Example**:
+  ```yaml
+  export AZURE_AD_CLIENT_CERTIFICATE_PATH=/run/secrets/openlit-entra.crt
+  export AZURE_AD_CLIENT_PRIVATE_KEY_PATH=/run/secrets/openlit-entra.key
+  ```
+</ResponseField>
+
 <ResponseField name="AZURE_AD_TENANT_ID">
   Optional. The Microsoft Entra directory (tenant) ID or a verified domain, such as `contoso.onmicrosoft.com`. Defaults to `common`, which accepts work, school, and personal Microsoft accounts from any directory. Set a single directory to limit sign-in to your organisation: OpenLIT only links a Microsoft sign-in to an existing account by email when this names one directory. `organizations` and `consumers` are also accepted.
 
@@ -570,6 +598,8 @@ GITHUB_CLIENT_SECRET="your-github-client-secret"
 AZURE_AD_CLIENT_ID="your-azure-client-id"
 AZURE_AD_CLIENT_SECRET="your-azure-client-secret"
 AZURE_AD_TENANT_ID="your-directory-id"   # optional, defaults to common
+# AZURE_AD_CLIENT_CERTIFICATE_PATH="/run/secrets/openlit-entra.crt"   # certificate instead of a secret
+# AZURE_AD_CLIENT_PRIVATE_KEY_PATH="/run/secrets/openlit-entra.key"
 OKTA_CLIENT_ID="your-okta-client-id"
 OKTA_CLIENT_SECRET="your-okta-client-secret"
 OKTA_ISSUER="https://your-domain.okta.com/oauth2/default"
