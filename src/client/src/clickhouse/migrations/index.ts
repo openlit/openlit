@@ -40,6 +40,7 @@ import AddOpenAICompatibleProviderMigration from "./add-openai-compatible-provid
 import SeedOrcaRouterProviderMigration from "./seed-orcarouter-provider-migration";
 import SeedTypeSafeProviderMigration from "./seed-typesafe-provider-migration";
 import SeedGoogleMediaModelsMigration from "./seed-google-media-models-migration";
+import SeedAtlasCloudProviderMigration from "./seed-atlascloud-provider-migration";
 import CreateTelemetryRollupsMigration from "./create-telemetry-rollups-migration";
 import AlterTelemetryRollupsDimensionsMigration from "./alter-telemetry-rollups-dimensions-migration";
 
@@ -114,6 +115,7 @@ export default async function migrations(databaseConfigId?: string) {
 	await runMigration("seed-typesafe-provider", () => SeedTypeSafeProviderMigration(databaseConfigId));
 	await runMigration("add-openai-compatible-provider", () => AddOpenAICompatibleProviderMigration(databaseConfigId));
 	await runMigration("seed-google-media-models", () => SeedGoogleMediaModelsMigration(databaseConfigId));
+	await runMigration("seed-atlascloud-provider", () => SeedAtlasCloudProviderMigration(databaseConfigId));
 
 	await runMigration("encrypt-vault-values", () => EncryptVaultValuesMigration(databaseConfigId));
 	await runMigration("add-chat-conversation-type", () => AddChatConversationTypeMigration(databaseConfigId));

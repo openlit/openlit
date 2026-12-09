@@ -22,6 +22,7 @@ export const CHAT_PROVIDER_IDS = [
 	"replicate",
 	"minimax",
 	"orcarouter",
+	"atlascloud",
 	OPENAI_COMPATIBLE_PROVIDER_ID,
 ] as const;
 
