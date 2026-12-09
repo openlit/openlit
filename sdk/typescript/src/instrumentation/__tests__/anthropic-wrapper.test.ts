@@ -519,10 +519,53 @@ describe('AnthropicWrapper', () => {
         { type: 'tool_use', id: 'a', name: 'get_weather', input: { city: 'Paris' } },
         { type: 'tool_use', id: 'b', name: 'get_time', input: { tz: 'UTC' } },
       ]);
-      expect(captured.content.filter((b: any) => b.type === 'text')).toHaveLength(1);
+      expect(captured.content.filter((b: any) => b.type === 'text')).toEqual([
+        { type: 'text', text: 'Checking.' },
+      ]);
+    });
+
+    it('records text and tool_use blocks in stream order', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+      const toolChunks = streamToolChunks([
+        { index: 0, id: 'a', name: 'get_weather', parts: ['{"city":"Paris"}'] },
+      ]);
+      const textChunks = [
+        { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Done.' } },
+        { type: 'content_block_stop', index: 1 },
+      ];
+
+      await drainToolStream([toolChunks[0], ...toolChunks.slice(1, -2), ...textChunks, ...toolChunks.slice(-2)]);
+
+      expect(captured.content).toEqual([
+        { type: 'tool_use', id: 'a', name: 'get_weather', input: { city: 'Paris' } },
+        { type: 'text', text: 'Done.' },
+      ]);
+    });
+
+    it('does not export streamed tool arguments when message content capture is off', async () => {
+      (OpenlitConfig as any).captureMessageContent = false;
+      const setAttributeSpy = jest.spyOn(span, 'setAttribute');
+
+      await drainToolStream(
+        streamToolChunks([{ index: 0, id: 'a', name: 'get_weather', parts: ['{"city":"Paris"}'] }])
+      );
+
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_NAME, 'get_weather');
+      expect(setAttributeSpy).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        expect.anything()
+      );
     });
 
     it('sets joined tool call attributes for several streamed tool_use blocks', async () => {
+      (OpenlitConfig as any).captureMessageContent = true;
       const setAttributeSpy = jest.spyOn(span, 'setAttribute');
 
       const seen = await drainToolStream(
