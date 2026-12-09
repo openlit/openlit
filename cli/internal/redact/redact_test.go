@@ -45,6 +45,12 @@ var shouldRedactTier1 = []struct {
 	{"npm_token", "npm_abcdefghijklmnopqrstuvwxyz012345"},
 	{"postgres_url", "postgres://app:s3cret-Pa55@db.internal:5432/main"},
 	{"mysql_url", "mysql://root:hunter2hunter2@10.0.0.5/orders"},
+	{"rediss_url", "rediss://default:hunter2hunter2@cache.example.com:6379"},
+	{"amqps_url", "amqps://app:hunter2hunter2@mq.example.com:5671/vhost"},
+	{"sqlalchemy_driver_url", "postgresql+asyncpg://app:hunter2hunter2@db/main"},
+	{"clickhouse_url", "clickhouse://default:hunter2hunter2@localhost:9000/openlit"},
+	{"https_userinfo", "git clone https://deploy:hunter2hunter2@git.example.com/org/repo.git"},
+	{"basic_auth_header", `curl -H "Authorization: Basic YXBwOmh1bnRlcjJodW50ZXIy" https://api.example.com`},
 }
 
 func TestStringTier1RedactsKnownSecrets(t *testing.T) {
@@ -74,9 +80,24 @@ func TestPostgresURLKeepsHostDropsCreds(t *testing.T) {
 	}
 }
 
+func TestConnectionURLsKeepHostDropCreds(t *testing.T) {
+	cases := map[string]string{
+		"rediss://default:pw123456@cache.example.com:6379":     "rediss://[REDACTED]:[REDACTED]@cache.example.com:6379",
+		"clickhouse://default:pw123456@localhost:9000/openlit": "clickhouse://[REDACTED]:[REDACTED]@localhost:9000/openlit",
+		"postgresql+asyncpg://app:pw123456@db/main":            "postgresql+asyncpg://[REDACTED]:[REDACTED]@db/main",
+	}
+	for in, want := range cases {
+		if got := String(in); got != want {
+			t.Errorf("String(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestStringTier1LeavesNonSecretsAlone(t *testing.T) {
 	cases := []string{
 		"hello world",
+		"https://example.com:8080/path@v2",   // port + '@' in the path is not userinfo
+		"git@github.com:openlit/openlit.git", // scp-style remote, no password
 		"User clicked the merge button",
 		"no secrets here, just an explanation about authentication",
 		"sk-",   // too short to match

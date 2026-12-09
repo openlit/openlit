@@ -89,13 +89,22 @@ var tier1CaptureRewrites = []struct {
 	re   *regexp.Regexp
 	repl string
 }{
-	// Postgres / MySQL / Mongo / Redis / AMQP connection URLs carry
-	// the password inline in the userinfo segment. Keep the scheme
-	// and host so dashboards can still tell which DB the agent was
-	// touching; mask the credentials.
+	// Connection URLs carry the password inline in the userinfo
+	// segment (postgres://, rediss://, amqps://, clickhouse://,
+	// postgresql+asyncpg://, https://user:pass@...). Match any scheme
+	// so TLS and driver-suffixed variants are covered too. Keep the
+	// scheme and host so dashboards can still tell which DB the agent
+	// was touching; mask the credentials. The password stops at '/'
+	// so "host:8080/path@x" is not mistaken for userinfo.
 	{
-		re:   regexp.MustCompile(`(?i)((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://)[^:\s/@]+:[^@\s]+@`),
+		re:   regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.\-]*://)[^:\s/@]+:[^@\s/]+@`),
 		repl: "${1}[REDACTED]:[REDACTED]@",
+	},
+	// HTTP Basic credentials (base64 of user:password). Keep the
+	// prefix like the Bearer pattern does.
+	{
+		re:   regexp.MustCompile(`(?i)(authorization\s*:\s*basic\s+)[A-Za-z0-9+/=]+`),
+		repl: "${1}[REDACTED]",
 	},
 }
 
