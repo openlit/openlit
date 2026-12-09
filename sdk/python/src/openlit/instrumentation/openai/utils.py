@@ -23,7 +23,6 @@ from openlit.__helpers import (
     get_embed_model_cost,
     get_audio_model_cost,
     get_image_model_cost,
-    general_tokens,
     record_completion_metrics,
     record_embedding_metrics,
     record_audio_metrics,
@@ -729,6 +728,70 @@ def emit_inference_event(
         logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
 
+def _read_usage(scope, usage, input_key, output_key):
+    """Retain the latest reported value for each count across usage chunks."""
+    if not isinstance(usage, dict):
+        return
+    details = usage.get(f"{input_key}_details")
+    if not isinstance(details, dict):
+        details = {}
+    for field, value in (
+        ("_input_tokens", usage.get(input_key)),
+        ("_output_tokens", usage.get(output_key)),
+        ("_reasoning_tokens", extract_reasoning_tokens(usage, f"{output_key}_details")),
+        ("_cache_read_input_tokens", details.get("cached_tokens")),
+        ("_cache_creation_input_tokens", details.get("cache_write_tokens")),
+    ):
+        if value is not None or not hasattr(scope, field):
+            setattr(scope, field, value)
+
+
+def _set_usage_attributes(scope, request_model, pricing_info):
+    """Attach reported counts and price a request only when both counts are known."""
+    input_tokens = getattr(scope, "_input_tokens", None)
+    output_tokens = getattr(scope, "_output_tokens", None)
+    if input_tokens is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+        )
+    if output_tokens is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
+        )
+    if hasattr(scope, "_reasoning_tokens"):
+        set_reasoning_subset_attributes(
+            scope._span, output_tokens, scope._reasoning_tokens
+        )
+
+    cache_read = getattr(scope, "_cache_read_input_tokens", None)
+    cache_creation = getattr(scope, "_cache_creation_input_tokens", None)
+    if cache_read is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cache_read
+        )
+    if cache_creation is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS, cache_creation
+        )
+
+    cost = None
+    if input_tokens is not None and output_tokens is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
+        )
+        cost = get_chat_model_cost(
+            request_model,
+            pricing_info,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens=cache_read or 0,
+            cache_creation_tokens=cache_creation or 0,
+            prompt_tokens_include_cache=True,
+        )
+        scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    return input_tokens, output_tokens, cost
+
+
 def process_chat_chunk(scope, chunk):
     """
     Process a chunk of chat response data and update state.
@@ -801,24 +864,7 @@ def process_chat_chunk(scope, chunk):
     # Extract token usage from the final streaming chunk (sent when
     # stream_options={"include_usage": True}).  The usage chunk typically
     # has an empty choices list, so this must run outside the choices block.
-    usage = chunked.get("usage")
-    if usage:
-        scope._input_tokens = usage.get("prompt_tokens", 0)
-        scope._output_tokens = usage.get("completion_tokens", 0)
-        prompt_tokens_details = usage.get("prompt_tokens_details") or {}
-        if not isinstance(prompt_tokens_details, dict):
-            prompt_tokens_details = {}
-        scope._cache_read_input_tokens = (
-            prompt_tokens_details.get("cached_tokens", 0) or 0
-        )
-        scope._cache_creation_input_tokens = (
-            prompt_tokens_details.get("cache_write_tokens", 0) or 0
-        )
-        # Reasoning tokens (subset of completion_tokens) from the final
-        # streaming chunk (stream_options={"include_usage": True}).
-        scope._reasoning_tokens = extract_reasoning_tokens(
-            usage, "completion_tokens_details"
-        )
+    _read_usage(scope, chunked.get("usage"), "prompt_tokens", "completion_tokens")
 
     scope._system_fingerprint = (
         chunked.get("system_fingerprint") or scope._system_fingerprint
@@ -926,26 +972,7 @@ def process_response_chunk(scope, chunk):
             else None
         )
 
-        usage = response_data.get("usage") or {}
-        scope._input_tokens = usage.get("input_tokens", 0)
-        scope._output_tokens = usage.get("output_tokens", 0)
-
-        # Handle reasoning tokens
-        scope._reasoning_tokens = extract_reasoning_tokens(
-            usage, "output_tokens_details"
-        )
-
-        # Cached tokens (OTel: gen_ai.usage.cache_read.input_tokens)
-        # Cache writes (OTel: gen_ai.usage.cache_creation.input_tokens)
-        input_tokens_details = usage.get("input_tokens_details", {}) or {}
-        if not isinstance(input_tokens_details, dict):
-            input_tokens_details = {}
-        scope._cache_read_input_tokens = (
-            input_tokens_details.get("cached_tokens", 0) or 0
-        )
-        scope._cache_creation_input_tokens = (
-            input_tokens_details.get("cache_write_tokens", 0) or 0
-        )
+        _read_usage(scope, response_data.get("usage"), "input_tokens", "output_tokens")
 
 
 def common_response_logic(
@@ -968,30 +995,8 @@ def common_response_logic(
     if len(scope._timestamps) > 1:
         scope._tbt = calculate_tbt(scope._timestamps)
 
-    # For responses API, format input using the same function as chat completions
     input_data = scope._kwargs.get("input", "")
-    prompt = format_content(input_data)
     request_model = scope._kwargs.get("model", "gpt-4o")
-
-    # Calculate tokens and cost
-    if hasattr(scope, "_input_tokens") and scope._input_tokens:
-        input_tokens = scope._input_tokens
-        output_tokens = scope._output_tokens
-    else:
-        input_tokens = general_tokens(prompt)
-        output_tokens = general_tokens(scope._llmresponse)
-
-    # OpenAI reports prompt_tokens inclusive of cached (cache read) tokens and
-    # cache_write_tokens, so flag the prompt tokens as cache-inclusive.
-    cost = get_chat_model_cost(
-        request_model,
-        pricing_info,
-        input_tokens,
-        output_tokens,
-        cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
-        cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
-        prompt_tokens_include_cache=True,
-    )
 
     # Common Span Attributes
     common_span_attributes(
@@ -1119,38 +1124,9 @@ def common_response_logic(
             scope._web_search_citations_count,
         )
 
-    # Span Attributes for Cost and Tokens
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+    input_tokens, output_tokens, cost = _set_usage_attributes(
+        scope, request_model, pricing_info
     )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
-    )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
-
-    # Reasoning tokens. OTel: gen_ai.usage.reasoning.output_tokens is a subset
-    # of gen_ai.usage.output_tokens (already set above), so it is recorded as a
-    # separate attribute and never added on top of the output total. Missing
-    # details surface as unknown (marker false), never as a guessed 0.
-    if hasattr(scope, "_reasoning_tokens"):
-        set_reasoning_subset_attributes(
-            scope._span, output_tokens, scope._reasoning_tokens
-        )
-
-    # OTel cached token attributes (set even when 0)
-    if hasattr(scope, "_cache_read_input_tokens"):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-            scope._cache_read_input_tokens,
-        )
-    if hasattr(scope, "_cache_creation_input_tokens"):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
-            scope._cache_creation_input_tokens,
-        )
 
     # Always extract instructions/tools so the agent version hash can be
     # computed even when content capture is disabled.
@@ -1211,10 +1187,10 @@ def common_response_logic(
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
-                    scope, "_cache_read_input_tokens", 0
+                    scope, "_cache_read_input_tokens", None
                 ),
                 "cache_creation_input_tokens": getattr(
-                    scope, "_cache_creation_input_tokens", 0
+                    scope, "_cache_creation_input_tokens", None
                 ),
                 **responses_version_extras,
             }
@@ -1265,6 +1241,7 @@ def common_response_logic(
             scope._ttft,
             is_stream=is_stream,
             time_per_chunk_observations=inter_chunk_durations,
+            record_zero_tokens=True,
         )
 
 
@@ -1406,22 +1383,7 @@ def process_response_response(
     scope._response_id = response_dict.get("id", "")
     scope._response_model = response_dict.get("model", "")
 
-    # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage") or {}
-    scope._input_tokens = usage.get("input_tokens", 0)
-    scope._output_tokens = usage.get("output_tokens", 0)
-
-    scope._reasoning_tokens = extract_reasoning_tokens(
-        usage, "output_tokens_details"
-    )
-
-    input_tokens_details = usage.get("input_tokens_details", {}) or {}
-    if not isinstance(input_tokens_details, dict):
-        input_tokens_details = {}
-    scope._cache_read_input_tokens = input_tokens_details.get("cached_tokens", 0) or 0
-    scope._cache_creation_input_tokens = (
-        input_tokens_details.get("cache_write_tokens", 0) or 0
-    )
+    _read_usage(scope, response_dict.get("usage"), "input_tokens", "output_tokens")
 
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
@@ -1471,36 +1433,7 @@ def common_chat_logic(
     if len(scope._timestamps) > 1:
         scope._tbt = calculate_tbt(scope._timestamps)
 
-    # Format messages for chat operations
-    if hasattr(scope, "_operation_type") and scope._operation_type == "responses":
-        # Handle responses API input format using format_content
-        input_data = scope._kwargs.get("input", "")
-        prompt = format_content(input_data)
-    else:
-        # Handle standard chat format
-        prompt = format_content(scope._kwargs.get("messages", []))
-
     request_model = scope._kwargs.get("model", "gpt-4o")
-
-    # Calculate tokens and cost
-    if hasattr(scope, "_input_tokens") and scope._input_tokens:
-        input_tokens = scope._input_tokens
-        output_tokens = scope._output_tokens
-    else:
-        input_tokens = general_tokens(prompt)
-        output_tokens = general_tokens(scope._llmresponse)
-
-    # OpenAI reports prompt_tokens inclusive of cached (cache read) tokens and
-    # cache_write_tokens, so flag the prompt tokens as cache-inclusive.
-    cost = get_chat_model_cost(
-        request_model,
-        pricing_info,
-        input_tokens,
-        output_tokens,
-        cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
-        cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
-        prompt_tokens_include_cache=True,
-    )
 
     # Common Span Attributes
     common_span_attributes(
@@ -1636,38 +1569,9 @@ def common_chat_logic(
                 SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
             )
 
-    # Span Attributes for Cost and Tokens
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+    input_tokens, output_tokens, cost = _set_usage_attributes(
+        scope, request_model, pricing_info
     )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
-    )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
-
-    # Reasoning tokens (OTel: gen_ai.usage.reasoning.output_tokens is a subset
-    # of gen_ai.usage.output_tokens above, so it is recorded separately and
-    # never added on top of the output total / token-usage metric). Missing
-    # details surface as unknown (marker false), never as a guessed 0.
-    if hasattr(scope, "_reasoning_tokens"):
-        set_reasoning_subset_attributes(
-            scope._span, output_tokens, scope._reasoning_tokens
-        )
-
-    # OTel cached token attributes (set even when 0)
-    if hasattr(scope, "_cache_read_input_tokens"):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-            scope._cache_read_input_tokens,
-        )
-    if hasattr(scope, "_cache_creation_input_tokens"):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
-            scope._cache_creation_input_tokens,
-        )
 
     # Always extract messages/tools so the agent version hash can be computed
     # even when content capture is disabled. We never set the raw content as
@@ -1750,10 +1654,10 @@ def common_chat_logic(
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
-                    scope, "_cache_read_input_tokens", 0
+                    scope, "_cache_read_input_tokens", None
                 ),
                 "cache_creation_input_tokens": getattr(
-                    scope, "_cache_creation_input_tokens", 0
+                    scope, "_cache_creation_input_tokens", None
                 ),
                 **version_extras,
             }
@@ -1804,6 +1708,7 @@ def common_chat_logic(
             scope._ttft,
             is_stream=is_stream,
             time_per_chunk_observations=inter_chunk_durations,
+            record_zero_tokens=True,
         )
 
 
@@ -1876,25 +1781,7 @@ def process_chat_response(
         scope._reasoning_content = reasoning_content
     scope._response_id = response_dict.get("id", "")
     scope._response_model = response_dict.get("model", "")
-    usage = response_dict.get("usage") or {}
-    scope._input_tokens = usage.get("prompt_tokens", 0)
-    scope._output_tokens = usage.get("completion_tokens", 0)
-
-    # OpenAI chat completions report reasoning tokens under
-    # usage.completion_tokens_details.reasoning_tokens (o1/o3 family). These are
-    # a subset of completion_tokens, which already includes them.
-    scope._reasoning_tokens = extract_reasoning_tokens(
-        usage, "completion_tokens_details"
-    )
-
-    # Extract cache tokens (OpenAI prompt caching)
-    prompt_tokens_details = usage.get("prompt_tokens_details", {}) or {}
-    if not isinstance(prompt_tokens_details, dict):
-        prompt_tokens_details = {}
-    scope._cache_read_input_tokens = prompt_tokens_details.get("cached_tokens", 0) or 0
-    scope._cache_creation_input_tokens = (
-        prompt_tokens_details.get("cache_write_tokens", 0) or 0
-    )
+    _read_usage(scope, response_dict.get("usage"), "prompt_tokens", "completion_tokens")
 
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
