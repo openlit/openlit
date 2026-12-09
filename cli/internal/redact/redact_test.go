@@ -15,6 +15,9 @@ import (
 var (
 	stripeSkLiveFake = "sk_live_" + strings.Repeat("a", 30)
 	stripeRkLiveFake = "rk_live_" + strings.Repeat("a", 30)
+	// Same trick for the curl/Basic fixtures (betterleaks curl-auth-*).
+	basicFake    = "Basic " + "YXBwOmh1bnRlcjJodW50ZXIy"
+	curlUserFake = "admin:" + "hunter2hunter2"
 )
 
 // shouldRedactTier1 lists strings that contain a secret tier-1 should
@@ -50,13 +53,13 @@ var shouldRedactTier1 = []struct {
 	{"sqlalchemy_driver_url", "postgresql+asyncpg://app:hunter2hunter2@db/main"},
 	{"clickhouse_url", "clickhouse://default:hunter2hunter2@localhost:9000/openlit"},
 	{"https_userinfo", "git clone https://deploy:hunter2hunter2@git.example.com/org/repo.git"},
-	{"basic_auth_header", `curl -H "Authorization: Basic YXBwOmh1bnRlcjJodW50ZXIy" https://api.example.com`},
-	{"basic_auth_json", `{"headers":{"Authorization":"Basic YXBwOmh1bnRlcjJodW50ZXIy"}}`},
+	{"basic_auth_header", `curl -H "Authorization: ` + basicFake + `" https://api.example.com`},
+	{"basic_auth_json", `{"headers":{"Authorization":"` + basicFake + `"}}`},
 	{"redis_empty_user", "redis-cli -u redis://:hunter2hunter2@cache.example.com:6379"},
 	{"at_in_password", "postgres://app:hunter2@hunter2@db.internal:5432/main"},
 	{"slash_in_password", "postgres://app:hunter2/hunter2@db.internal:5432/main"},
-	{"curl_user", "curl -u admin:hunter2hunter2 https://api.example.com"},
-	{"curl_user_long", "curl --user=admin:hunter2hunter2 https://api.example.com"},
+	{"curl_user", "curl -u " + curlUserFake + " https://api.example.com"},
+	{"curl_user_long", "curl --user=" + curlUserFake + " https://api.example.com"},
 }
 
 // secretParts are the raw credential bytes in shouldRedactTier1 inputs
