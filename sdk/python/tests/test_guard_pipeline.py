@@ -273,6 +273,20 @@ class TestModerationRedaction:
 
         assert result.transformed_text == "[REDACTED:toxicity] and more text"
 
+    def test_long_input_redacts_matches_past_the_scan_cap(self):
+        """Redaction sees the whole input, not just the capped prefix."""
+        guard = Moderation(action="redact")
+        text = "damn " + "lorem ipsum " * 13_000 + "this is shit. Final words to keep."
+        assert len(text) > 150_000
+
+        result = guard.run(text, GuardPhase.PREFLIGHT)
+
+        assert result.action == GuardAction.REDACT
+        assert result.transformed_text is not None
+        assert "damn" not in result.transformed_text
+        assert "shit" not in result.transformed_text
+        assert result.transformed_text.endswith("Final words to keep.")
+
     def test_later_guard_receives_redacted_toxicity(self):
         """Downstream guards see the placeholder instead of the original phrase."""
         seen: List[str] = []

@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     append_scope_reasoning,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
@@ -483,7 +484,7 @@ def common_chat_logic(
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -789,7 +790,7 @@ def common_audio_logic(
     )
 
     # Span Attributes for Cost
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content (OTel: array structure)
     if capture_message_content:
@@ -960,7 +961,7 @@ def common_transcription_logic(
             scope._input_tokens + scope._output_tokens,
         )
 
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     if capture_message_content:
         file_obj = scope._kwargs.get("file")

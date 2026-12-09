@@ -1,3 +1,4 @@
+# pylint: disable=redefined-outer-name
 """Reusing ``ClaudeAgentOptions`` must not accumulate tracing hooks.
 
 ``_inject_hooks`` used to append its callbacks to the caller's
@@ -109,7 +110,7 @@ def _user_hook(*_args, **_kwargs):
 async def _run_query(wrapper, options, captured):
     async def wrapped(*_args, **kwargs):
         captured.append(kwargs["options"])
-        if False:  # pragma: no cover - makes this an async generator
+        for _ in ():  # pragma: no cover - makes this an async generator
             yield
 
     return [
@@ -122,6 +123,7 @@ async def _run_query(wrapper, options, captured):
 async def test_reusing_options_does_not_accumulate_instrumentation_hooks(
     fake_sdk,
 ):
+    """Reusing one options object gives each query a distinct instrumented copy."""
     tracer, _ = _tracer_and_exporter()
     wrapper = _wrapper(tracer)
     user_matcher = _FakeHookMatcher(hooks=[_user_hook])
@@ -157,7 +159,7 @@ async def test_positional_options_are_replaced_in_place(fake_sdk):
 
     async def wrapped(*args, **kwargs):
         seen.append((args, kwargs))
-        if False:  # pragma: no cover - makes this an async generator
+        for _ in ():  # pragma: no cover - makes this an async generator
             yield
 
     async for _message in wrapper(wrapped, None, ("hi", options), {}):
@@ -193,7 +195,7 @@ async def test_connect_injects_hooks_before_client_connects(fake_sdk):
     parent_before = tracker._parent_span
 
     async def receive_wrapped(*_args, **_kwargs):
-        if False:  # pragma: no cover - makes this an async generator
+        for _ in ():  # pragma: no cover - makes this an async generator
             yield
 
     messages = [msg async for msg in receive(receive_wrapped, instance, (), {})]

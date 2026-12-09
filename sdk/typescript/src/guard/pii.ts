@@ -110,12 +110,17 @@ export class PII extends Guard {
           spans.push({ label, start, end });
         }
       }
-      let resultText = text;
-      for (let i = spans.length - 1; i >= 0; i--) {
-        const { label, start, end } = spans[i];
-        resultText = resultText.slice(0, start) + `[REDACTED:${label}]` + resultText.slice(end);
+      // Spans are sorted and merged, so one pass over the original text avoids
+      // rebuilding the whole string for every match.
+      const pieces: string[] = [];
+      let cursor = 0;
+      for (const { label, start, end } of spans) {
+        pieces.push(text.slice(cursor, start));
+        pieces.push(`[REDACTED:${label}]`);
+        cursor = end;
       }
-      transformedText = resultText;
+      pieces.push(text.slice(cursor));
+      transformedText = pieces.join('');
     }
 
     return makeGuardResult({

@@ -13,6 +13,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     _apply_custom_span_attributes,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
@@ -281,7 +282,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         scope._input_tokens + scope._output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Tools
     if scope._tools:
@@ -538,9 +539,7 @@ def common_image_logic(
     scope._span.set_attribute(SemanticConvention.GEN_AI_RESPONSE_ID, scope._response_id)
     scope._span.set_attribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, "image")
     scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_IMAGE_SIZE, image_size)
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_COST, len(scope._response_data) * cost
-    )
+    set_span_cost(scope._span, len(scope._response_data) * cost)
 
     # Content attributes
     if capture_message_content:

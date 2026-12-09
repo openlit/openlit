@@ -1167,7 +1167,7 @@ export function getChatTools(userId: string, databaseConfigId: string, environme
 					provider: { type: "string", description: "Provider ID: openai, anthropic, google, mistral, cohere, groq, etc." },
 					model_id: { type: "string", description: "Model API identifier e.g. gpt-4o-mini" },
 					display_name: { type: "string", description: "Human-readable name" },
-					model_type: { type: "string", enum: ["chat", "embeddings", "images", "audio"], description: "Type of model. Default: chat" },
+					model_type: { type: "string", enum: ["chat", "embeddings", "images", "audio", "videos"], description: "Type of model. Default: chat" },
 					context_window: { type: "number" },
 					input_price_per_m_tokens: { type: "number", description: "USD per million input tokens" },
 					output_price_per_m_tokens: { type: "number", description: "USD per million output tokens" },

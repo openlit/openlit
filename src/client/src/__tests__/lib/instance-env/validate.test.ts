@@ -1,3 +1,4 @@
+import fixtures from "@/__tests__/fixtures/entra-certificate";
 import { parseInstanceEnvUpdates } from "@/lib/instance-env/validate";
 import { normalizeOktaIssuer } from "@/lib/instance-env/values";
 
@@ -82,5 +83,33 @@ describe("instance environment updates", () => {
 				updates: [{ key: "OKTA_CLIENT_SECRET", value: "line\nbreak" }],
 			})
 		).toEqual({ ok: false, error: "invalid_value" });
+	});
+	it("validates and normalizes Microsoft certificate PEMs", () => {
+		const escaped = fixtures.privateKey.trim().replace(/\n/g, "\\n");
+		expect(
+			parseInstanceEnvUpdates({
+				updates: [
+					{ key: "AZURE_AD_CLIENT_CERTIFICATE", value: fixtures.certificate },
+					{ key: "AZURE_AD_CLIENT_PRIVATE_KEY", value: escaped },
+				],
+			})
+		).toEqual({
+			ok: true,
+			changes: [
+				{ key: "AZURE_AD_CLIENT_CERTIFICATE", action: "set", value: fixtures.certificate.trim() + "\n" },
+				{ key: "AZURE_AD_CLIENT_PRIVATE_KEY", action: "set", value: fixtures.privateKey.trim() + "\n" },
+			],
+		});
+		expect(
+			parseInstanceEnvUpdates({ updates: [{ key: "AZURE_AD_CLIENT_CERTIFICATE", value: fixtures.privateKey }] })
+		).toEqual({ ok: false, error: "invalid_certificate" });
+		expect(
+			parseInstanceEnvUpdates({ updates: [{ key: "AZURE_AD_CLIENT_PRIVATE_KEY", value: "not a key" }] })
+		).toEqual({ ok: false, error: "invalid_private_key" });
+		// A blank secret field keeps the saved value, as for client secrets.
+		expect(parseInstanceEnvUpdates({ updates: [{ key: "AZURE_AD_CLIENT_PRIVATE_KEY", value: " " }] })).toEqual({
+			ok: true,
+			changes: [],
+		});
 	});
 });

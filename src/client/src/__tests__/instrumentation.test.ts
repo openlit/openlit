@@ -6,7 +6,7 @@ const mockRestoreTelemetrySnapshotCron = jest.fn();
 const mockSyncAllActiveLicensesIfDue = jest.fn();
 
 jest.mock("@/lib/platform/clickhouse/helpers", () => ({
-	runClickhouseMigrations: mockRunClickhouseMigrations,
+	runClickhouseMigrationsForAllConfigs: mockRunClickhouseMigrations,
 }));
 jest.mock("@/lib/platform/evaluation/config", () => ({
 	restoreEvaluationCronJobs: mockRestoreEvaluationCronJobs,
@@ -40,7 +40,7 @@ describe("register", () => {
 	beforeEach(() => {
 		jest.clearAllMocks();
 		process.env.NEXT_RUNTIME = "nodejs";
-		mockRunClickhouseMigrations.mockResolvedValue(undefined);
+		mockRunClickhouseMigrations.mockResolvedValue({ migrated: 1, failed: 0 });
 		mockSyncAllActiveLicensesIfDue.mockResolvedValue({ ran: false });
 		logSpy = jest.spyOn(console, "log").mockImplementation();
 		jest.spyOn(console, "error").mockImplementation();

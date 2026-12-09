@@ -17,11 +17,14 @@ only finalizer.
 import time
 
 import pytest
+from opentelemetry import trace as trace_api
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
+
+from opentelemetry.trace import StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.anthropic import anthropic as sync_mod
@@ -70,6 +73,24 @@ def _tracer_with_exporter():
 def _factory(tracer, *, is_async):
     mod = async_mod if is_async else sync_mod
     make = mod.async_messages_stream if is_async else mod.messages_stream
+    return make(
+        version="test",
+        environment="test",
+        application_name="test",
+        tracer=tracer,
+        pricing_info={},
+        capture_message_content=True,
+        metrics=None,
+        disable_metrics=True,
+    )
+
+
+def _direct_factory(tracer, *, is_async):
+    """`.create(stream=True)`'s wrapper, not the `.stream()` manager above:
+    it wraps the raw stream directly, so `TracedStream`/`TracedAsyncStream`
+    themselves are the with-block's context manager."""
+    mod = async_mod if is_async else sync_mod
+    make = mod.async_messages if is_async else mod.messages
     return make(
         version="test",
         environment="test",
@@ -137,6 +158,23 @@ class FakeAsyncRawStream:
         self.closed = True
         if self._close_error is not None:
             raise self._close_error
+
+
+class FakeSelfManagingStream(FakeRawStream):
+    """The `create(stream=True)` object is its own context manager, unlike
+    `.stream()`'s separate manager/stream pair modeled by `FakeManager`."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
 
 
 class FakeManager:
@@ -338,3 +376,107 @@ async def test_async_create_close_alone_finalizes_span():
     assert raw.closed
     assert len(exporter.get_finished_spans()) == 1
     assert "close" in type(stream).__dict__
+
+
+class FailingManager:
+    """Manager whose enter raises, like an HTTP 500 during the request."""
+
+    def __enter__(self):
+        raise RuntimeError("server error")
+
+    def __exit__(self, *exc):
+        return False
+
+    async def __aenter__(self):
+        raise RuntimeError("server error")
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def test_sync_enter_failure_ends_span_and_restores_context():
+    """A failed request inside manager __enter__ must not leak the span (#1765)."""
+    tracer, exporter = _tracer_with_exporter()
+    factory = _factory(tracer, is_async=False)
+
+    before = trace_api.get_current_span().get_span_context()
+    manager = factory(lambda *a, **k: FailingManager(), None, (), REQUEST_KWARGS)
+    with pytest.raises(RuntimeError, match="server error"):
+        with manager:
+            pass  # never reached: the request fails before the stream opens
+
+    time.sleep(0.1)
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1, "failed stream request must still end and export the span"
+    assert spans[0].status.status_code == StatusCode.ERROR
+    assert trace_api.get_current_span().get_span_context() == before, (
+        "the failed call's span context must not leak onto later calls"
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_enter_failure_ends_span_and_restores_context():
+    """A failed request inside manager __aenter__ must not leak the span (#1765)."""
+    tracer, exporter = _tracer_with_exporter()
+    factory = _factory(tracer, is_async=True)
+
+    before = trace_api.get_current_span().get_span_context()
+    manager = factory(lambda *a, **k: FailingManager(), None, (), REQUEST_KWARGS)
+    with pytest.raises(RuntimeError, match="server error"):
+        async with manager:
+            pass  # never reached: the request fails before the stream opens
+
+    time.sleep(0.1)
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1, "failed stream request must still end and export the span"
+    assert spans[0].status.status_code == StatusCode.ERROR
+    assert trace_api.get_current_span().get_span_context() == before, (
+        "the failed call's span context must not leak onto later calls"
+    )
+
+
+def test_sync_exception_through_with_block_still_ends_span():
+    """An exception raised inside the with-block never hits StopIteration
+    either, and must still end and export the span like an early break."""
+    tracer, exporter = _tracer_with_exporter()
+    wrapper = _direct_factory(tracer, is_async=False)
+
+    stream = wrapper(
+        lambda *a, **k: FakeSelfManagingStream(),
+        None,
+        (),
+        {**REQUEST_KWARGS, "stream": True},
+    )
+    with pytest.raises(RuntimeError):
+        with stream as s:
+            next(s)
+            raise RuntimeError("boom")
+
+    time.sleep(0.1)
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1, "an exception through the with-block must still end and export the span"
+    assert spans[0].status.status_code == StatusCode.ERROR
+    assert spans[0].attributes.get("error.type") == "RuntimeError"
+
+
+@pytest.mark.asyncio
+async def test_async_exception_through_with_block_still_ends_span():
+    """The async twin: an exception through the async with-block must still
+    end and export the span."""
+    tracer, exporter = _tracer_with_exporter()
+    wrapper = _direct_factory(tracer, is_async=True)
+
+    async def wrapped(*_a, **_k):
+        return FakeSelfManagingStream()
+
+    stream = await wrapper(wrapped, None, (), {**REQUEST_KWARGS, "stream": True})
+    with pytest.raises(RuntimeError):
+        async with stream as s:
+            await anext(s)
+            raise RuntimeError("boom")
+
+    time.sleep(0.1)
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1, "an exception through the async with-block must still end and export the span"
+    assert spans[0].status.status_code == StatusCode.ERROR
+    assert spans[0].attributes.get("error.type") == "RuntimeError"
