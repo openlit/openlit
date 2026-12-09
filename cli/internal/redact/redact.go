@@ -94,16 +94,34 @@ var tier1CaptureRewrites = []struct {
 	// postgresql+asyncpg://, https://user:pass@...). Match any scheme
 	// so TLS and driver-suffixed variants are covered too. Keep the
 	// scheme and host so dashboards can still tell which DB the agent
-	// was touching; mask the credentials. The password stops at '/'
-	// so "host:8080/path@x" is not mistaken for userinfo.
+	// was touching; mask the credentials.
+	//
+	// Userinfo is bounded to the authority: it cannot cross '/', '?',
+	// '#', whitespace or a quote, so "host:8080/path@x", query strings
+	// with emails and neighbouring JSON fields are left alone. The
+	// password class is greedy and allows '@', so it runs to the last
+	// '@' of the authority and an unescaped '@' in the password is
+	// still masked. The username may be empty (redis://:pass@host).
 	{
-		re:   regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.\-]*://)[^:\s/@]+:[^@\s/]+@`),
+		re:   regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/?#"'@:]*:[^\s/?#"']+@`),
 		repl: "${1}[REDACTED]:[REDACTED]@",
 	},
-	// HTTP Basic credentials (base64 of user:password). Keep the
-	// prefix like the Bearer pattern does.
+	// Known DB schemes keep the looser pre-existing match so a password
+	// with an unescaped '/' is still masked.
 	{
-		re:   regexp.MustCompile(`(?i)(authorization\s*:\s*basic\s+)[A-Za-z0-9+/=]+`),
+		re:   regexp.MustCompile(`(?i)((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://)[^:\s/@]*:[^@\s]+@`),
+		repl: "${1}[REDACTED]:[REDACTED]@",
+	},
+	// HTTP Basic credentials (base64 of user:password), as a plain
+	// header or a quoted JSON field. Keep the prefix like the Bearer
+	// pattern does.
+	{
+		re:   regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?basic\s+)[A-Za-z0-9+/=]+`),
+		repl: "${1}[REDACTED]",
+	},
+	// curl -u user:pass / --user user:pass / --user=user:pass.
+	{
+		re:   regexp.MustCompile(`((?:^|\s)(?:-u|--user)(?:\s+|=)["']?[^\s:"']*:)[^\s"']+`),
 		repl: "${1}[REDACTED]",
 	},
 }
