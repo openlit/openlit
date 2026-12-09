@@ -395,6 +395,7 @@ describe('MistralWrapper', () => {
       };
 
       (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).captureMessageContent = true;
       (OpenlitConfig as any).disableEvents = true;
       jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.5);
 
@@ -419,7 +420,7 @@ describe('MistralWrapper', () => {
       );
     });
 
-    it('should record tool calls returned in camelCase by the Mistral SDK', async () => {
+    it('should omit tool calls returned in camelCase by the Mistral SDK when content capture is off', async () => {
       const mockArgs = [
         {
           messages: [{ role: 'user', content: 'test message' }],
@@ -470,9 +471,9 @@ describe('MistralWrapper', () => {
         SemanticConvention.GEN_AI_TOOL_CALL_ID,
         'call_456'
       );
-      expect(span.setAttribute).toHaveBeenCalledWith(
+      expect(span.setAttribute).not.toHaveBeenCalledWith(
         SemanticConvention.GEN_AI_TOOL_ARGS,
-        '{"location":"SF"}'
+        expect.anything()
       );
     });
 
@@ -691,6 +692,55 @@ describe('MistralWrapper', () => {
 
       expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 2);
       expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 5);
+    });
+
+    it('should record observed usage when the consumer stops early', async () => {
+      (OpenLitHelper.openaiTokens as jest.Mock).mockReturnValue(999);
+
+      async function* source() {
+        yield {
+          data: {
+            id: 'cmpl-early',
+            model: 'mistral-small-latest',
+            choices: [{ index: 0, delta: { content: 'Hello' } }],
+            usage: { promptTokens: 5, completionTokens: 6, totalTokens: 11 },
+          },
+        };
+        yield {
+          data: {
+            id: 'cmpl-early',
+            model: 'mistral-small-latest',
+            choices: [
+              { index: 0, delta: { content: ' world' }, finishReason: 'stop' },
+            ],
+          },
+        };
+      }
+
+      const gen = MistralWrapper._chatCompletionGenerator({
+        args: [
+          {
+            model: 'mistral-small-latest',
+            messages: [{ role: 'user', content: 'hi' }],
+            stream: true,
+          },
+        ],
+        genAIEndpoint: 'mistral.chat.completions',
+        response: source(),
+        span,
+      });
+
+      await gen.next();
+      await gen.return(undefined);
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS,
+        5
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        6
+      );
     });
   });
 
