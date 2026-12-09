@@ -18,7 +18,12 @@ const CONNECTOR_DISPLAY_NAMES: Record<string, string> = {
 	jaeger: "Jaeger",
 	claude: "Claude",
 	mem0: "Mem0",
+	memcode: "MemCode",
 	zep: "Zep",
+	langgraph: "LangGraph",
+	letta: "Letta",
+	cognee: "Cognee",
+	supermemory: "Supermemory",
 };
 
 export function classifySignalRoutingChange(

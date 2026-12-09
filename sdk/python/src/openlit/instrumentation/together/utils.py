@@ -5,14 +5,20 @@ Together AI OpenTelemetry instrumentation utility functions
 import json
 import time
 
+from opentelemetry.sdk.resources import (
+    SERVICE_NAME,
+    TELEMETRY_SDK_NAME,
+    DEPLOYMENT_ENVIRONMENT,
+)
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
+    _apply_custom_span_attributes,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
     build_tool_definitions,
     calculate_ttft,
-    common_span_attributes,
     response_as_dict,
     calculate_tbt,
     get_chat_model_cost,
@@ -62,6 +68,8 @@ def process_chunk(scope, chunk):
     chunked = response_as_dict(chunk)
     # Collect message IDs and aggregated response from events
     choices = chunked.get("choices", [])
+    if choices and choices[0].get("finish_reason"):
+        scope._finish_reason = str(choices[0]["finish_reason"])
     if choices and "delta" in choices[0]:
         delta = choices[0].get("delta", {})
         content = delta.get("content")
@@ -72,7 +80,8 @@ def process_chunk(scope, chunk):
         if delta_tools:
             scope._tools = scope._tools or []
             for tool in delta_tools:
-                index = tool.get("index", 0)
+                # The Together SDK types `index` as a float.
+                index = int(tool.get("index") or 0)
                 scope._tools.extend([{}] * (index + 1 - len(scope._tools)))
                 function = tool.get("function") or {}
                 if tool.get("id"):
@@ -97,8 +106,46 @@ def process_chunk(scope, chunk):
         scope._response_model = chunked.get("model")
         scope._input_tokens = chunked.get("usage").get("prompt_tokens")
         scope._output_tokens = chunked.get("usage").get("completion_tokens")
-        scope._finish_reason = str(chunked.get("finish_reason"))
+        if chunked.get("finish_reason"):
+            scope._finish_reason = str(chunked["finish_reason"])
         scope._end_time = time.time()
+
+
+def common_span_attributes(
+    scope,
+    gen_ai_operation,
+    GEN_AI_PROVIDER_NAME,
+    server_address,
+    server_port,
+    request_model,
+    response_model,
+    environment,
+    application_name,
+    is_stream,
+    tbt,
+    ttft,
+    version,
+):
+    """
+    Set common span attributes for both chat and RAG operations.
+    """
+
+    scope._span.set_attribute(TELEMETRY_SDK_NAME, "openlit")
+    scope._span.set_attribute(SemanticConvention.GEN_AI_OPERATION, gen_ai_operation)
+    scope._span.set_attribute(
+        SemanticConvention.GEN_AI_PROVIDER_NAME, GEN_AI_PROVIDER_NAME
+    )
+    scope._span.set_attribute(SemanticConvention.SERVER_ADDRESS, server_address)
+    scope._span.set_attribute(SemanticConvention.SERVER_PORT, server_port)
+    scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_MODEL, request_model)
+    scope._span.set_attribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, response_model)
+    scope._span.set_attribute(DEPLOYMENT_ENVIRONMENT, environment)
+    scope._span.set_attribute(SERVICE_NAME, application_name)
+    scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_IS_STREAM, is_stream)
+    scope._span.set_attribute(SemanticConvention.GEN_AI_SERVER_TBT, tbt)
+    scope._span.set_attribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft)
+    scope._span.set_attribute(SemanticConvention.GEN_AI_SDK_VERSION, version)
+    _apply_custom_span_attributes(scope._span)
 
 
 def record_common_metrics(
@@ -187,7 +234,6 @@ def common_chat_logic(
         scope._tbt,
         scope._ttft,
         version,
-        cost=cost,
     )
 
     # Span Attributes for Response parameters
@@ -236,6 +282,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         scope._input_tokens + scope._output_tokens,
     )
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Tools
     if scope._tools:
@@ -311,7 +358,11 @@ def common_chat_logic(
             },
         )
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # OK is sticky in the OTel SDK: a later set_status(ERROR) is ignored.
+    # Stream failures set scope._stream_error before this runs, then
+    # handle_exception records ERROR once these attributes are written.
+    if getattr(scope, "_stream_error", None) is None:
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Metrics
     if not disable_metrics:
@@ -482,13 +533,13 @@ def common_image_logic(
         scope._tbt,
         scope._ttft,
         version,
-        cost=len(scope._response_data) * cost,
     )
 
     # Image-specific span attributes
     scope._span.set_attribute(SemanticConvention.GEN_AI_RESPONSE_ID, scope._response_id)
     scope._span.set_attribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, "image")
     scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_IMAGE_SIZE, image_size)
+    set_span_cost(scope._span, len(scope._response_data) * cost)
 
     # Content attributes
     if capture_message_content:

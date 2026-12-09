@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     get_chat_model_cost,
     get_embed_model_cost,
     common_span_attributes,
@@ -168,7 +169,6 @@ def common_chat_logic(
         0,
         scope._ttft,
         version,
-        cost=cost,
     )
 
     _set_request_params(scope._span, getattr(scope, "_request", None))
@@ -195,6 +195,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         scope._input_tokens + scope._output_tokens,
     )
+    set_span_cost(scope._span, cost)
 
     # OCI has no cache-token concept today; stamp 0 for parity with other providers.
     scope._span.set_attribute(
@@ -445,7 +446,6 @@ def process_embedding_response(
             0,
             scope._ttft,
             version,
-            cost=cost,
         )
 
         span.set_attribute(
@@ -454,6 +454,7 @@ def process_embedding_response(
         span.set_attribute(
             SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens
         )
+        set_span_cost(span, cost)
         span.set_attribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, "float")
 
         if capture_message_content:

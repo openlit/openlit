@@ -3,6 +3,7 @@ Optimized Pydantic AI OpenTelemetry instrumentation utility functions
 This version reduces code duplication and improves performance while maintaining all data.
 """
 
+import contextvars
 import logging
 import json
 from typing import Dict, Any, Optional, List, Tuple
@@ -14,6 +15,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode, SpanKind
 from opentelemetry import context as context_api
 from openlit.__helpers import (
+    set_span_cost,
     _apply_custom_span_attributes,
     handle_exception,
     truncate_content,
@@ -33,6 +35,31 @@ logger = logging.getLogger(__name__)
 
 # Constants for common node names to avoid hardcoding
 INTERNAL_NODE_NAMES = {"tool_calls_node", "model_request_node", "user_prompt_node"}
+
+# Agent.run_sync is implemented on top of Agent.run. Holds the agent whose
+# run_sync span is active so the inner Agent.run call does not open a second,
+# duplicate agent span (and report the run's token usage twice).
+_sync_agent_run_instance = contextvars.ContextVar(
+    "openlit_pydantic_ai_sync_agent_run_instance", default=None
+)
+
+
+def _system_prompt_text(system_prompts) -> Optional[str]:
+    """
+    Join Pydantic AI static system prompts into plain text.
+
+    ``Agent(system_prompt=...)`` accepts a string or a sequence of strings and
+    the agent stores them as a tuple, so ``str()`` would record the tuple repr.
+    Returns None when there is no system prompt text.
+    """
+    if isinstance(system_prompts, str):
+        return system_prompts or None
+    if isinstance(system_prompts, (list, tuple)):
+        text = "\n".join(
+            prompt for prompt in system_prompts if isinstance(prompt, str) and prompt
+        )
+        return text or None
+    return None
 
 
 class PydanticAIInstrumentationContext:
@@ -118,13 +145,11 @@ class PydanticAIInstrumentationContext:
                     messages.append({"role": "user", "content": user_message})
 
             # Extract system prompt if available
-            if (
-                hasattr(self.instance, "_system_prompts")
-                and self.instance._system_prompts
-            ):
-                system_prompt = str(self.instance._system_prompts)
-                if system_prompt:
-                    messages.insert(0, {"role": "system", "content": system_prompt})
+            system_prompt = _system_prompt_text(
+                getattr(self.instance, "_system_prompts", None)
+            )
+            if system_prompt:
+                messages.insert(0, {"role": "system", "content": system_prompt})
 
             # Extract additional context from kwargs
             if "message_history" in self.kwargs:
@@ -229,7 +254,8 @@ def set_span_attributes(
     # Set additional attributes
     if additional_attrs:
         for key, value in additional_attrs.items():
-            span.set_attribute(key, value)
+            if value is not None:
+                span.set_attribute(key, value)
 
     _apply_custom_span_attributes(span)
 
@@ -392,6 +418,31 @@ def extract_context_info(args, kwargs) -> Dict[str, Any]:
     return info
 
 
+def _cache_tokens(usage_obj):
+    """
+    Return ``(cache_read_tokens, cache_write_tokens)`` from a Pydantic AI usage.
+
+    Current Pydantic AI exposes ``cache_read_tokens`` / ``cache_write_tokens``
+    on ``RunUsage`` and ``RequestUsage``. Older releases (``Usage``) only kept
+    the provider's raw counts in ``usage.details``.
+    """
+
+    def _as_int(value):
+        return value if isinstance(value, int) and value > 0 else 0
+
+    cache_read = _as_int(getattr(usage_obj, "cache_read_tokens", 0))
+    cache_write = _as_int(getattr(usage_obj, "cache_write_tokens", 0))
+    details = getattr(usage_obj, "details", None)
+    if isinstance(details, dict):
+        if not cache_read:
+            cache_read = _as_int(details.get("cache_read_input_tokens")) or _as_int(
+                details.get("cached_tokens")
+            )
+        if not cache_write:
+            cache_write = _as_int(details.get("cache_creation_input_tokens"))
+    return cache_read, cache_write
+
+
 def add_business_intelligence_attributes(
     span, model_name: str, response, pricing_info, capture_message_content: bool
 ):
@@ -419,6 +470,12 @@ def add_business_intelligence_attributes(
             usage_info["total_tokens"] = (
                 usage_info["input_tokens"] + usage_info["output_tokens"]
             )
+            cache_read, cache_write = _cache_tokens(usage_obj)
+            usage_info["cache_read_tokens"] = cache_read
+            usage_info["cache_write_tokens"] = cache_write
+
+        cache_read_tokens = usage_info.get("cache_read_tokens", 0)
+        cache_write_tokens = usage_info.get("cache_write_tokens", 0)
 
         # Set usage attributes
         if usage_info["input_tokens"] > 0:
@@ -434,8 +491,20 @@ def add_business_intelligence_attributes(
             span.set_attribute(
                 SemanticConvention.GEN_AI_USAGE_TOTAL_TOKENS, usage_info["total_tokens"]
             )
+        if cache_read_tokens > 0:
+            span.set_attribute(
+                SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+                cache_read_tokens,
+            )
+        if cache_write_tokens > 0:
+            span.set_attribute(
+                SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
+                cache_write_tokens,
+            )
 
-        # Calculate cost
+        # Calculate cost. Pydantic AI's input token count already includes
+        # cache reads and writes, so the cache tokens are taken out of the
+        # prompt-priced base and billed at their own rates.
         if (
             ENHANCED_HELPERS_AVAILABLE
             and pricing_info
@@ -447,9 +516,12 @@ def add_business_intelligence_attributes(
                     pricing_info,
                     usage_info["input_tokens"],
                     usage_info["output_tokens"],
+                    cache_read_tokens=cache_read_tokens,
+                    cache_creation_tokens=cache_write_tokens,
+                    prompt_tokens_include_cache=True,
                 )
                 if cost > 0:
-                    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+                    set_span_cost(span, cost)
             except Exception as e:
                 logger.debug("Failed to calculate cost: %s", e)
 
@@ -507,12 +579,12 @@ def common_agent_run(
         # Set common attributes
         set_span_attributes(
             span=span,
-            operation_name=SemanticConvention.GEN_AI_OPERATION_TYPE_EXECUTE_AGENT_TASK,
+            operation_name=operation_type,
             ctx=ctx,
             lifecycle_phase=SemanticConvention.GEN_AI_AGENT_LIFECYCLE_PHASE_EXECUTE,
             additional_attrs={
-                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: str(
-                    getattr(instance, "_system_prompts", "")
+                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: _system_prompt_text(
+                    getattr(instance, "_system_prompts", None)
                 ),
                 SemanticConvention.GEN_AI_RESPONSE_MODEL: ctx.model_name,
             },
@@ -533,10 +605,14 @@ def common_agent_run(
                 json.dumps(ctx.model_params),
             )
 
-        # Execute with error handling
-        response = execute_with_error_handling(
-            span, wrapped, args, kwargs, capture_completion=False
-        )
+        # Execute with error handling; the inner Agent.run call reuses this span
+        token = _sync_agent_run_instance.set(instance)
+        try:
+            response = execute_with_error_handling(
+                span, wrapped, args, kwargs, capture_completion=False
+            )
+        finally:
+            _sync_agent_run_instance.reset(token)
 
         # Add business intelligence
         add_business_intelligence_attributes(
@@ -565,25 +641,34 @@ async def common_agent_run_async(
     if context_api.get_value(context_api._SUPPRESS_INSTRUMENTATION_KEY):
         return await wrapped(*args, **kwargs)
 
+    # Called from this agent's run_sync, which already holds the agent span.
+    # Clear the marker so agents invoked during the run still get their spans.
+    if _sync_agent_run_instance.get() is instance:
+        token = _sync_agent_run_instance.set(None)
+        try:
+            return await wrapped(*args, **kwargs)
+        finally:
+            _sync_agent_run_instance.reset(token)
+
     # Create cached context
     ctx = PydanticAIInstrumentationContext(
         instance, args, kwargs, version, environment, application_name
     )
 
     # Determine span name
-    operation_type = SemanticConvention.GEN_AI_OPERATION_TYPE_EXECUTE_AGENT_TASK
+    operation_type = SemanticConvention.GEN_AI_OPERATION_TYPE_AGENT
     span_name = f"{operation_type} {ctx.agent_name}"
 
     with tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span:
         # Set common attributes
         set_span_attributes(
             span=span,
-            operation_name=SemanticConvention.GEN_AI_OPERATION_TYPE_EXECUTE_AGENT_TASK,
+            operation_name=operation_type,
             ctx=ctx,
             lifecycle_phase=SemanticConvention.GEN_AI_AGENT_LIFECYCLE_PHASE_EXECUTE,
             additional_attrs={
-                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: str(
-                    getattr(instance, "_system_prompts", "")
+                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: _system_prompt_text(
+                    getattr(instance, "_system_prompts", None)
                 ),
                 SemanticConvention.GEN_AI_RESPONSE_MODEL: ctx.model_name,
             },
@@ -685,8 +770,8 @@ def common_agent_create(
             ctx=ctx,
             lifecycle_phase=SemanticConvention.GEN_AI_AGENT_LIFECYCLE_PHASE_CREATE,
             additional_attrs={
-                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: str(
-                    kwargs.get("system_prompt", "")
+                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: _system_prompt_text(
+                    kwargs.get("system_prompt")
                 ),
                 SemanticConvention.GEN_AI_RESPONSE_MODEL: model_name_str,
             },
@@ -738,8 +823,8 @@ def common_graph_execution(
             ctx=ctx,
             lifecycle_phase=SemanticConvention.GEN_AI_AGENT_LIFECYCLE_PHASE_GRAPH_EXECUTION,
             additional_attrs={
-                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: str(
-                    getattr(instance, "_system_prompts", "")
+                SemanticConvention.GEN_AI_AGENT_DESCRIPTION: _system_prompt_text(
+                    getattr(instance, "_system_prompts", None)
                 ),
             },
         )

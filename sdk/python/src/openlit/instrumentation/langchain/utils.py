@@ -11,6 +11,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    set_span_cost,
     LANGCHAIN_ROLE_MAPPING,
     common_span_attributes,
     get_chat_model_cost,
@@ -19,6 +20,7 @@ from openlit.__helpers import (
     general_tokens,
     otel_event,
     truncate_message_content,
+    set_reasoning_subset_attributes,
 )
 from openlit.semcov import SemanticConvention
 
@@ -400,7 +402,6 @@ def common_chat_logic(
         scope._tbt,
         scope._ttft,
         version,
-        cost=cost,
     )
 
     # Span Attributes for Request parameters (only set when actually present)
@@ -476,9 +477,11 @@ def common_chat_logic(
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_TOOL_CALL_ID, ", ".join(filter(None, ids))
         )
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS, ", ".join(filter(None, args))
-        )
+        if capture_message_content:
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
+                ", ".join(filter(None, args)),
+            )
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(
@@ -491,19 +494,14 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         input_tokens + output_tokens,
     )
+    set_span_cost(scope._span, cost)
 
-    # Reasoning tokens (optional)
-    if (
-        hasattr(scope, "_reasoning_tokens")
-        and scope._reasoning_tokens
-        and scope._reasoning_tokens > 0
-    ):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, scope._reasoning_tokens
-        )
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
-            input_tokens + output_tokens + scope._reasoning_tokens,
+    # Reasoning tokens (optional). OTel: gen_ai.usage.reasoning.output_tokens is
+    # a subset of gen_ai.usage.output_tokens above, so it is recorded separately
+    # and never added on top of the output total / gen_ai.client.token.usage.
+    if hasattr(scope, "_reasoning_tokens"):
+        set_reasoning_subset_attributes(
+            scope._span, output_tokens, scope._reasoning_tokens
         )
 
     # OTel cached token attributes (set even when 0)

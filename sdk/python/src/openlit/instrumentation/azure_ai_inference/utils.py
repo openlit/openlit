@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     apply_agent_version_attributes,
     calculate_ttft,
     response_as_dict,
@@ -21,6 +22,8 @@ from openlit.__helpers import (
     general_tokens,
     otel_event,
     truncate_message_content,
+    extract_reasoning_tokens,
+    set_reasoning_subset_attributes,
 )
 from openlit._config import OpenlitConfig
 from openlit.semcov import SemanticConvention
@@ -40,9 +43,11 @@ def format_content(messages):
 
         if isinstance(content, list):
             content_str = ", ".join(
-                f"{item['type']}: {item['text'] if 'text' in item else item.get('image_url', '')}"
-                if "type" in item
-                else f"text: {item.get('text', '')}"
+                (
+                    f"{item['type']}: {item['text'] if 'text' in item else item.get('image_url', '')}"
+                    if "type" in item
+                    else f"text: {item.get('text', '')}"
+                )
                 for item in content
             )
             formatted_messages.append(f"{role}: {content_str}")
@@ -214,16 +219,20 @@ def _set_span_messages_as_array(span, input_messages, output_messages):
         if input_messages is not None:
             span.set_attribute(
                 SemanticConvention.GEN_AI_INPUT_MESSAGES,
-                json.dumps(input_messages)
-                if isinstance(input_messages, list)
-                else input_messages,
+                (
+                    json.dumps(input_messages)
+                    if isinstance(input_messages, list)
+                    else input_messages
+                ),
             )
         if output_messages is not None:
             span.set_attribute(
                 SemanticConvention.GEN_AI_OUTPUT_MESSAGES,
-                json.dumps(output_messages)
-                if isinstance(output_messages, list)
-                else output_messages,
+                (
+                    json.dumps(output_messages)
+                    if isinstance(output_messages, list)
+                    else output_messages
+                ),
             )
     except Exception as e:
         logger.warning("Failed to set span message attributes: %s", e, exc_info=True)
@@ -350,6 +359,21 @@ def emit_inference_event(
         logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
 
+def _reasoning_tokens_from_usage(usage):
+    """Return reasoning tokens (a subset of completion_tokens) from usage.
+
+    None means the provider did not report them, which is not a measured 0.
+    The top-level ``usage.reasoning_tokens`` fallback gets the same numeric
+    check as ``completion_tokens_details``.
+    """
+    reasoning_tokens = extract_reasoning_tokens(usage, "completion_tokens_details")
+    if reasoning_tokens is None:
+        value = usage.get("reasoning_tokens")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            reasoning_tokens = value
+    return reasoning_tokens
+
+
 def process_chunk(scope, chunk):
     """
     Process a chunk of response data and update state.
@@ -364,6 +388,16 @@ def process_chunk(scope, chunk):
         scope._ttft = calculate_ttft(scope._timestamps, scope._start_time)
 
     chunked = response_as_dict(chunk)
+    # Identity is on every StreamingChatCompletionsUpdate, including deltas
+    # that have not carried usage yet. Non-streaming copies these in
+    # process_chat_response; streaming has to copy them here or exported
+    # spans and metrics keep an empty gen_ai.response.model.
+    response_id = chunked.get("id")
+    if response_id:
+        scope._response_id = response_id
+    response_model = chunked.get("model")
+    if response_model:
+        scope._response_model = response_model
 
     # Collect message IDs and aggregated response from events
     choices = chunked.get("choices", [])
@@ -400,25 +434,27 @@ def process_chunk(scope, chunk):
                 scope._tools.extend([{}] * (idx + 1 - len(scope._tools)))
 
                 if tool.get("id"):  # New tool (id exists)
-                    func = tool.get("function", {})
+                    func = tool.get("function") or {}
                     scope._tools[idx] = {
                         "id": tool["id"],
                         "function": {
-                            "name": func.get("name", ""),
-                            "arguments": func.get("arguments", ""),
+                            "name": func.get("name") or "",
+                            "arguments": func.get("arguments") or "",
                         },
                         "type": tool.get("type", "function"),
                     }
                 elif (
                     scope._tools[idx] and "function" in tool
                 ):  # Append args (id is None)
-                    scope._tools[idx]["function"]["arguments"] += tool["function"].get(
-                        "arguments", ""
-                    )
+                    new_args = (tool["function"] or {}).get("arguments") or ""
+                    scope._tools[idx]["function"]["arguments"] += new_args
 
     # Handle token usage including reasoning tokens and cached tokens
-    if chunked.get("usage"):
-        usage = chunked.get("usage", {})
+    if "usage" in chunked and chunked["usage"] is None:
+        scope._usage_tokens_unavailable = True
+    elif chunked.get("usage"):
+        usage = chunked["usage"]
+        scope._usage_tokens_unavailable = False
         scope._input_tokens = usage.get("prompt_tokens", 0)
         scope._output_tokens = usage.get("completion_tokens", 0)
         scope._cache_read_input_tokens = (usage.get("prompt_tokens_details") or {}).get(
@@ -427,11 +463,7 @@ def process_chunk(scope, chunk):
         scope._cache_creation_input_tokens = (
             usage.get("input_tokens_details") or {}
         ).get("cache_creation_tokens", 0) or 0
-        completion_details = usage.get("completion_tokens_details", {})
-        if "reasoning_tokens" in completion_details:
-            scope._reasoning_tokens = completion_details.get("reasoning_tokens", 0)
-        elif "reasoning_tokens" in usage:
-            scope._reasoning_tokens = usage.get("reasoning_tokens", 0)
+        scope._reasoning_tokens = _reasoning_tokens_from_usage(usage)
 
 
 def common_chat_logic(
@@ -457,7 +489,11 @@ def common_chat_logic(
     prompt = format_content(scope._kwargs.get("messages", []))
     request_model = scope._kwargs.get("model", "gpt-4o")
 
-    if (
+    tokens_unavailable = getattr(scope, "_usage_tokens_unavailable", False)
+    if tokens_unavailable:
+        input_tokens = None
+        output_tokens = None
+    elif (
         hasattr(scope, "_input_tokens")
         and scope._input_tokens is not None
         and hasattr(scope, "_output_tokens")
@@ -469,16 +505,18 @@ def common_chat_logic(
         input_tokens = general_tokens(prompt)
         output_tokens = general_tokens(scope._llmresponse)
 
-    # Azure AI Inference prompt_tokens are inclusive of cached tokens.
-    cost = get_chat_model_cost(
-        request_model,
-        pricing_info,
-        input_tokens,
-        output_tokens,
-        cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
-        cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
-        prompt_tokens_include_cache=True,
-    )
+    cost = None
+    if not tokens_unavailable:
+        cost = get_chat_model_cost(
+            request_model,
+            pricing_info,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
+            cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0)
+            or 0,
+            prompt_tokens_include_cache=True,
+        )
 
     # Common Span Attributes
     common_span_attributes(
@@ -495,7 +533,6 @@ def common_chat_logic(
         scope._tbt,
         scope._ttft,
         version,
-        cost=cost,
     )
 
     # Span Attributes for Request parameters
@@ -575,39 +612,39 @@ def common_chat_logic(
             SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
         )
 
-    # Span Attributes for Cost and Tokens
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
-        input_tokens + output_tokens,
-    )
-
-    # Span Attributes for Reasoning (if present)
-    if hasattr(scope, "_reasoning_tokens") and scope._reasoning_tokens > 0:
+    if not tokens_unavailable:
         scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, scope._reasoning_tokens
+            SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+        )
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
         )
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
-            input_tokens + output_tokens + scope._reasoning_tokens,
+            input_tokens + output_tokens,
         )
+        set_span_cost(scope._span, cost)
 
-    # OTel cached token attributes (set even when 0)
-    if hasattr(scope, "_cache_read_input_tokens"):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-            scope._cache_read_input_tokens,
-        )
-    if hasattr(scope, "_cache_creation_input_tokens"):
-        scope._span.set_attribute(
-            SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
-            scope._cache_creation_input_tokens,
-        )
+        # Reasoning tokens (OTel: gen_ai.usage.reasoning.output_tokens is a subset
+        # of gen_ai.usage.output_tokens above, so it is recorded separately and
+        # never added on top of the output total / gen_ai.client.token.usage).
+        # Missing details surface as unknown (marker false), never as a guessed 0.
+        if hasattr(scope, "_reasoning_tokens"):
+            set_reasoning_subset_attributes(
+                scope._span, output_tokens, scope._reasoning_tokens
+            )
+
+        # OTel cached token attributes (set even when 0)
+        if hasattr(scope, "_cache_read_input_tokens"):
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+                scope._cache_read_input_tokens,
+            )
+        if hasattr(scope, "_cache_creation_input_tokens"):
+            scope._span.set_attribute(
+                SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
+                scope._cache_creation_input_tokens,
+            )
 
     # Compute system instructions + tool definitions unconditionally so the
     # agent version hash is stable across content-capture toggles.
@@ -663,9 +700,9 @@ def common_chat_logic(
                 ),
                 "response_id": scope._response_id,
                 "finish_reasons": [scope._finish_reason],
-                "output_type": "text"
-                if isinstance(scope._llmresponse, str)
-                else "json",
+                "output_type": (
+                    "text" if isinstance(scope._llmresponse, str) else "json"
+                ),
                 "temperature": scope._kwargs.get("temperature"),
                 "max_tokens": scope._kwargs.get("max_tokens"),
                 "top_p": scope._kwargs.get("top_p"),
@@ -699,7 +736,11 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    # OK is sticky in the OTel SDK: set_status(ERROR) after OK is ignored.
+    # Leave the status unset when the stream already failed so the caller
+    # can record ERROR while the span is still recording.
+    if getattr(scope, "_stream_error", None) is None:
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Metrics
     if not disable_metrics:
@@ -709,6 +750,8 @@ def common_chat_logic(
                 scope._timestamps[i] - scope._timestamps[i - 1]
                 for i in range(1, len(scope._timestamps))
             ]
+        stream_error = getattr(scope, "_stream_error", None)
+        error_type = type(stream_error).__name__ if stream_error is not None else None
         record_completion_metrics(
             metrics,
             SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
@@ -726,6 +769,7 @@ def common_chat_logic(
             cost,
             scope._tbt,
             scope._ttft,
+            error_type=error_type,
             is_stream=is_stream,
             time_per_chunk_observations=inter_chunk_durations,
         )
@@ -745,6 +789,13 @@ def process_streaming_chat_response(
     """
     Process streaming chat request and generate Telemetry
     """
+
+    if (
+        getattr(scope, "_stream_error", None) is None
+        and not hasattr(scope, "_input_tokens")
+        and not getattr(scope, "_usage_tokens_unavailable", False)
+    ):
+        scope._usage_tokens_unavailable = True
 
     common_chat_logic(
         scope,
@@ -802,22 +853,22 @@ def process_chat_response(
         scope._reasoning_content = reasoning_content
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
-    scope._input_tokens = usage.get("prompt_tokens", 0)
-    scope._output_tokens = usage.get("completion_tokens", 0)
+    usage = response_dict.get("usage")
+    if usage is None:
+        scope._usage_tokens_unavailable = True
+        scope._input_tokens = None
+        scope._output_tokens = None
+        usage = {}
+    else:
+        scope._input_tokens = usage.get("prompt_tokens", 0)
+        scope._output_tokens = usage.get("completion_tokens", 0)
     scope._cache_read_input_tokens = (usage.get("prompt_tokens_details") or {}).get(
         "cached_tokens", 0
     ) or 0
     scope._cache_creation_input_tokens = (usage.get("input_tokens_details") or {}).get(
         "cache_creation_tokens", 0
     ) or 0
-    completion_details = usage.get("completion_tokens_details", {})
-    if "reasoning_tokens" in completion_details:
-        scope._reasoning_tokens = completion_details.get("reasoning_tokens", 0)
-    elif "reasoning_tokens" in response_dict.get("usage", {}):
-        scope._reasoning_tokens = response_dict.get("usage").get("reasoning_tokens", 0)
-    else:
-        scope._reasoning_tokens = 0
+    scope._reasoning_tokens = _reasoning_tokens_from_usage(usage)
     scope._response_id = response_dict.get("id")
     scope._response_model = response_dict.get("model")
     scope._finish_reason = str(
@@ -870,7 +921,10 @@ def common_embedding_logic(
 
     request_model = scope._kwargs.get("model", "text-embedding-3-small")
 
-    cost = get_embed_model_cost(request_model, pricing_info, scope._input_tokens)
+    tokens_unavailable = getattr(scope, "_usage_tokens_unavailable", False)
+    cost = None
+    if not tokens_unavailable:
+        cost = get_embed_model_cost(request_model, pricing_info, scope._input_tokens)
 
     # Common Span Attributes
     common_span_attributes(
@@ -887,7 +941,6 @@ def common_embedding_logic(
         0,
         scope._end_time - scope._start_time,
         version,
-        cost=cost,
     )
 
     # Span Attributes for Request parameters
@@ -900,12 +953,14 @@ def common_embedding_logic(
     )
 
     # Span Attributes for Cost and Tokens
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, scope._input_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, scope._input_tokens
-    )
+    if not tokens_unavailable:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, scope._input_tokens
+        )
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, scope._input_tokens
+        )
+        set_span_cost(scope._span, cost)
 
     # Span Attributes for Content
     if capture_message_content:
@@ -996,7 +1051,12 @@ def process_embedding_response(
     scope._start_time = start_time
     scope._end_time = time.time()
     scope._span = span
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    usage = response_dict.get("usage")
+    if usage is None:
+        scope._usage_tokens_unavailable = True
+        scope._input_tokens = None
+    else:
+        scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._response_model = response_dict.get("model")
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs

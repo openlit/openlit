@@ -31,9 +31,9 @@ export default function AgentConfigurationTab({
 	agent,
 	onRefresh,
 }: AgentConfigurationTabProps) {
-	const llmIntent = useAgentIntent(agent.agent_key, "llm");
-	const agentIntent = useAgentIntent(agent.agent_key, "agent");
-	const lifecycleIntent = useAgentIntent(agent.agent_key, "lifecycle");
+	const llmIntent = useAgentIntent(agent.agent_key, "llm", agent.controller_service_id);
+	const agentIntent = useAgentIntent(agent.agent_key, "agent", agent.controller_service_id);
+	const lifecycleIntent = useAgentIntent(agent.agent_key, "lifecycle", agent.controller_service_id);
 	const llmView = getObservabilityView(agent, "llm", llmIntent);
 	const agentView = getObservabilityView(agent, "agent", agentIntent);
 	const lifecycleView = getObservabilityView(

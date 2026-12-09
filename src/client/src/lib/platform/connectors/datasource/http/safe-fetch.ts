@@ -41,6 +41,17 @@ const METADATA_HOSTNAMES = new Set([
 	"instance-data",
 ]);
 
+/**
+ * Always blocked — metadata and platform services outside 169.254.0.0/16:
+ * Alibaba Cloud, Azure WireServer, and the AWS and GCP IPv6 metadata endpoints.
+ */
+const METADATA_ADDRESSES = new Set([
+	"100.100.100.200",
+	"168.63.129.16",
+	"fd00:ec2::254",
+	"fd20:ce::254",
+]);
+
 /** Loopback hostnames: blocked unless `allowPrivateNetwork` is set. */
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
 
@@ -70,13 +81,34 @@ export function isPrivateAddress(ip: string): boolean {
 		if (lower === "::1" || lower === "::") return true; // loopback / unspecified
 		if (lower.startsWith("fe80:")) return true; // link-local
 		if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // ULA
-		// IPv4-mapped IPv6 (::ffff:a.b.c.d)
-		const mapped = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-		if (mapped) return isPrivateAddress(mapped[1]);
+		const mapped = embeddedIPv4(lower);
+		if (mapped) return isPrivateAddress(mapped);
 		return false;
 	}
 	// Not an IP literal.
 	return false;
+}
+
+/**
+ * IPv4 address embedded in an IPv4-mapped (::ffff:0:0/96), IPv4-translated
+ * (::ffff:0:0:0/96) or NAT64 (64:ff9b::/96) IPv6 literal. WHATWG URL parsing
+ * rewrites [::ffff:169.254.169.254] to the hex form ::ffff:a9fe:a9fe, so both
+ * the dotted and the hex spellings must decode to the same IPv4 address.
+ */
+export function embeddedIPv4(ip: string): string | null {
+	const lower = ip.toLowerCase().replace(/^\[|\]$/g, "");
+	const prefix = lower.match(/^(?:::ffff:|64:ff9b::)(.+)$/);
+	if (!prefix) return null;
+	let rest = prefix[1];
+	if (net.isIP(rest) === 4) return rest;
+	// ::ffff:0:a.b.c.d / ::ffff:0:HHHH:HHHH (IPv4-translated)
+	if (rest.startsWith("0:") && rest.split(":").length === 3) rest = rest.slice(2);
+	if (net.isIP(rest) === 4) return rest;
+	const hex = rest.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+	if (!hex) return null;
+	const hi = parseInt(hex[1], 16);
+	const lo = parseInt(hex[2], 16);
+	return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join(".");
 }
 
 export class SsrfError extends Error {
@@ -209,12 +241,14 @@ export function isCloudMetadataAddress(ip: string): boolean {
 		if (p.length !== 4 || p.some((n) => Number.isNaN(n))) return true;
 		// AWS/GCP/Azure link-local metadata
 		if (p[0] === 169 && p[1] === 254) return true;
-		return false;
+		return METADATA_ADDRESSES.has(ip);
 	}
 	if (version === 6) {
 		const lower = ip.toLowerCase().replace(/^\[|\]$/g, "");
-		const mapped = lower.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-		if (mapped) return isCloudMetadataAddress(mapped[1]);
+		if (METADATA_ADDRESSES.has(lower)) return true;
+		if (/^fe[89ab]/.test(lower)) return true; // fe80::/10 link-local
+		const mapped = embeddedIPv4(lower);
+		if (mapped) return isCloudMetadataAddress(mapped);
 		return false;
 	}
 	return false;

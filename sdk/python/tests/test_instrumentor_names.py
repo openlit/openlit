@@ -10,6 +10,11 @@ and the instrumentation stays enabled, so every spelling a user can reasonably
 reach for has to normalize onto its canonical key.
 """
 
+from unittest.mock import Mock
+
+import pytest
+
+from openlit import apply_controller_mode_defaults, instrument_if_available
 from openlit._instrumentors import (
     INSTRUMENTOR_ALIASES,
     INSTRUMENTOR_MAP,
@@ -53,6 +58,11 @@ def test_distribution_names_resolve():
     assert normalize_instrumentor_name("llama-index") == "llama_index"
     assert normalize_instrumentor_name("pydantic-ai") == "pydantic_ai"
     assert normalize_instrumentor_name("reka-api") == "reka-api"
+    assert normalize_instrumentor_name("jev") == "typesafe"
+    assert normalize_instrumentor_name("typesafe-ai") == "typesafe"
+    assert normalize_instrumentor_name("typesafe_sdk") == "typesafe"
+    assert normalize_instrumentor_name("typesafe-sdk") == "typesafe"
+    assert MODULE_NAME_MAP["typesafe"] == "typesafe_sdk"
 
 
 def test_module_directory_names_resolve():
@@ -72,3 +82,31 @@ def test_unknown_names_pass_through_unchanged():
     assert normalize_instrumentor_name("not-an-instrumentor") == "not-an-instrumentor"
     assert not normalize_instrumentor_names([])
     assert not normalize_instrumentor_names(None)
+
+
+@pytest.mark.parametrize(
+    ("disabled", "controller_mode", "enabled"),
+    [
+        ([], None, True),
+        (["httpx2"], None, False),
+        (["httpx"], None, False),
+        (["http"], None, False),
+        ([], "agent_observability", False),
+    ],
+)
+def test_httpx2_transport_respects_http_settings(
+    monkeypatch, disabled, controller_mode, enabled
+):
+    """The official HTTPX2 transport follows HTTP tracing and controller settings."""
+    monkeypatch.setattr("openlit.module_exists", lambda module: module == "httpx2")
+    instrumentor = Mock()
+    instrument_if_available(
+        "httpx2",
+        instrumentor,
+        None,
+        apply_controller_mode_defaults(controller_mode, disabled),
+    )
+    if enabled:
+        instrumentor.instrument.assert_called_once_with()
+    else:
+        instrumentor.instrument.assert_not_called()

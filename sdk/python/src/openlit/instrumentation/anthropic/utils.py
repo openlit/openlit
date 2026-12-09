@@ -6,9 +6,16 @@ import json
 import logging
 import time
 
+from opentelemetry.sdk.resources import (
+    DEPLOYMENT_ENVIRONMENT,
+    SERVICE_NAME,
+    TELEMETRY_SDK_NAME,
+)
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
+    _apply_custom_span_attributes,
     apply_agent_version_attributes,
     calculate_ttft,
     response_as_dict,
@@ -24,6 +31,59 @@ from openlit.semcov import SemanticConvention
 from openlit._config import OpenlitConfig
 
 logger = logging.getLogger(__name__)
+
+
+def _given(kwargs, key):
+    """Return a request parameter only when the caller actually set it."""
+    value = kwargs.get(key)
+    if value is None or value.__class__.__name__ in ("NotGiven", "Omit"):
+        return None
+    return value
+
+
+def set_anthropic_request_span_attributes(
+    span,
+    server_address,
+    server_port,
+    request_model,
+    environment,
+    application_name,
+    is_stream,
+    version,
+    kwargs,
+):
+    """
+    Set Anthropic request attributes that are known before the provider returns.
+
+    Request parameters are written only when the caller sent them; provider
+    defaults are not facts about the request.
+    """
+
+    attributes = {
+        TELEMETRY_SDK_NAME: "openlit",
+        SemanticConvention.GEN_AI_OPERATION: SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+        SemanticConvention.GEN_AI_PROVIDER_NAME: SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
+        SemanticConvention.SERVER_ADDRESS: server_address,
+        SemanticConvention.SERVER_PORT: server_port,
+        DEPLOYMENT_ENVIRONMENT: environment,
+        SERVICE_NAME: application_name,
+        SemanticConvention.GEN_AI_REQUEST_IS_STREAM: is_stream,
+        SemanticConvention.GEN_AI_SDK_VERSION: version,
+        SemanticConvention.GEN_AI_REQUEST_MODEL: request_model or None,
+        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE: _given(kwargs, "temperature"),
+        SemanticConvention.GEN_AI_REQUEST_TOP_P: _given(kwargs, "top_p"),
+        SemanticConvention.GEN_AI_REQUEST_TOP_K: _given(kwargs, "top_k"),
+        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS: _given(kwargs, "max_tokens"),
+        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES: _given(
+            kwargs, "stop_sequences"
+        ),
+    }
+
+    for key, value in attributes.items():
+        if value is not None:
+            span.set_attribute(key, value)
+
+    _apply_custom_span_attributes(span)
 
 
 def format_content(messages):
@@ -57,6 +117,24 @@ def format_content(messages):
         formatted_messages.append(f"{role}: {content}")
 
     return "\n".join(formatted_messages)
+
+
+def normalize_system_blocks(kwargs):
+    """Materialize a one-shot ``system`` iterable before the SDK consumes it.
+
+    The Anthropic SDK accepts ``system`` as a string or any iterable of text
+    blocks. A generator is consumed by the SDK while sending the request, so
+    by the time the response is processed the exhausted generator is no
+    longer serializable and the span is wrongly marked failed (#1764).
+    Replacing a non-reiterable value with a list keeps the request payload
+    identical and leaves telemetry a serializable value.
+    """
+    system = kwargs.get("system")
+    if system is not None and not isinstance(system, (str, list, tuple)):
+        try:
+            kwargs["system"] = list(system)
+        except Exception:  # pylint: disable=broad-except
+            logger.debug("Could not materialize system blocks", exc_info=True)
 
 
 def build_input_messages(messages, system=None):
@@ -543,11 +621,27 @@ def process_chunk(scope, chunk):
         delta = chunked.get("delta") or {}
         scope._output_tokens = usage.get("output_tokens", 0) or 0
         scope._finish_reason = delta.get("stop_reason") or scope._finish_reason
-        # message_delta carries final usage; update cache token counts when present
-        scope._cache_creation_input_tokens = (
-            usage.get("cache_creation_input_tokens", 0) or 0
-        )
-        scope._cache_read_input_tokens = usage.get("cache_read_input_tokens", 0) or 0
+        # Anthropic sends updated cumulative input_tokens on message_delta when
+        # server tools are invoked. Like message_start's value, it excludes cache
+        # tokens; those are added back when the span is finalized. Only a positive
+        # value replaces the message_start count, so a proxy that sends an
+        # explicit 0 does not wipe it.
+        input_tokens = usage.get("input_tokens")
+        if input_tokens and input_tokens > 0:
+            scope._input_tokens = input_tokens
+        # message_delta carries final usage; update cache token counts when
+        # present. The comment always said "when present" and the code did not:
+        # a message_delta carrying only output_tokens reset both counters to
+        # zero, losing what message_start reported. `is not None` keeps a delta
+        # that does report a cache field authoritative while leaving the
+        # message_start values alone when it does not, which is what the Go SDK
+        # in this repository already does (sdk/go/.../anthropic/streaming.go).
+        cache_creation = usage.get("cache_creation_input_tokens")
+        if cache_creation is not None:
+            scope._cache_creation_input_tokens = cache_creation or 0
+        cache_read = usage.get("cache_read_input_tokens")
+        if cache_read is not None:
+            scope._cache_read_input_tokens = cache_read or 0
 
 
 def common_chat_logic(
@@ -593,6 +687,15 @@ def common_chat_logic(
         cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0),
     )
 
+    # OTel GenAI semconv: gen_ai.usage.input_tokens includes the cache read
+    # and creation counts. The cost call keeps its own raw/cache split, and
+    # the cache attributes are reported separately below.
+    semconv_input_tokens = (
+        input_tokens
+        + getattr(scope, "_cache_read_input_tokens", 0)
+        + getattr(scope, "_cache_creation_input_tokens", 0)
+    )
+
     # Common Span Attributes
     common_span_attributes(
         scope,
@@ -608,28 +711,21 @@ def common_chat_logic(
         scope._tbt,
         scope._ttft,
         version,
-        cost=cost,
     )
 
     # Span Attributes for Request parameters
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
-        scope._kwargs.get("max_tokens", -1),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-        scope._kwargs.get("stop_sequences", []),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
-        scope._kwargs.get("temperature", 1.0),
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_K, scope._kwargs.get("top_k", 1.0)
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P, scope._kwargs.get("top_p", 1.0)
-    )
+    # Only record parameters the caller actually set; the provider applies its
+    # own defaults, so inventing one here would misreport the request.
+    for attr, key in (
+        (SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, "max_tokens"),
+        (SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES, "stop_sequences"),
+        (SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, "temperature"),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_K, "top_k"),
+        (SemanticConvention.GEN_AI_REQUEST_TOP_P, "top_p"),
+    ):
+        value = _given(scope._kwargs, key)
+        if value is not None:
+            scope._span.set_attribute(attr, value)
 
     # Span Attributes for Response parameters
     if scope._response_id:
@@ -669,32 +765,37 @@ def common_chat_logic(
             _join_tool_field(ids),
         )
         joined_args = _join_tool_field(args)
-        scope._span.set_attribute(SemanticConvention.GEN_AI_TOOL_ARGS, joined_args)
-        # OTel GenAI attribute for tool-call parameters (JSON string on spans).
-        if len(calls) == 1:
-            scope._span.set_attribute(
-                SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
-                args[0] if args else "{}",
-            )
-        elif calls:
-            scope._span.set_attribute(
-                SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
-                json.dumps(
-                    [_normalize_tool_arguments(c.get("input", {})) for c in calls]
-                ),
-            )
+        # Tool arguments are model output and can carry user data, so they are
+        # only recorded when content capture is on (#1706). Tool names and
+        # call ids above are not content and always stay.
+        if capture_message_content:
+            scope._span.set_attribute(SemanticConvention.GEN_AI_TOOL_ARGS, joined_args)
+            # OTel GenAI attribute for tool-call parameters (JSON string on spans).
+            if len(calls) == 1:
+                scope._span.set_attribute(
+                    SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
+                    args[0] if args else "{}",
+                )
+            elif calls:
+                scope._span.set_attribute(
+                    SemanticConvention.GEN_AI_TOOL_CALL_ARGUMENTS,
+                    json.dumps(
+                        [_normalize_tool_arguments(c.get("input", {})) for c in calls]
+                    ),
+                )
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, semconv_input_tokens
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
-        input_tokens + output_tokens,
+        semconv_input_tokens + output_tokens,
     )
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -719,9 +820,9 @@ def common_chat_logic(
         tool_definitions=tool_defs,
         primary_model=scope._response_model or request_model,
         runtime_config={
-            "temperature": scope._kwargs.get("temperature"),
-            "top_p": scope._kwargs.get("top_p"),
-            "max_tokens": scope._kwargs.get("max_tokens"),
+            "temperature": _given(scope._kwargs, "temperature"),
+            "top_p": _given(scope._kwargs, "top_p"),
+            "max_tokens": _given(scope._kwargs, "max_tokens"),
             "provider": SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
         },
         providers=[SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC],
@@ -757,12 +858,15 @@ def common_chat_logic(
                 "response_id": scope._response_id,
                 "finish_reasons": [scope._finish_reason],
                 "output_type": output_type,
-                "temperature": scope._kwargs.get("temperature"),
-                "max_tokens": scope._kwargs.get("max_tokens"),
-                "top_p": scope._kwargs.get("top_p"),
-                "top_k": scope._kwargs.get("top_k"),
-                "stop_sequences": scope._kwargs.get("stop_sequences"),
-                "input_tokens": input_tokens,
+                "temperature": _given(scope._kwargs, "temperature"),
+                "max_tokens": _given(scope._kwargs, "max_tokens"),
+                "top_p": _given(scope._kwargs, "top_p"),
+                "top_k": _given(scope._kwargs, "top_k"),
+                "stop_sequences": _given(scope._kwargs, "stop_sequences"),
+                # Event `gen_ai.usage.input_tokens` reports the cache-inclusive
+                # semconv total to match the span; the raw count stays
+                # recoverable from the two cache keys below.
+                "input_tokens": semconv_input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
                     scope, "_cache_read_input_tokens", 0
@@ -781,7 +885,7 @@ def common_chat_logic(
                 response_model=scope._response_model,
                 input_messages=input_msgs if capture_message_content else [],
                 output_messages=output_msgs if capture_message_content else [],
-                tool_definitions=tool_defs,
+                tool_definitions=tool_defs if capture_message_content else None,
                 server_address=scope._server_address,
                 server_port=scope._server_port,
                 **extra,
@@ -789,7 +893,8 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Record metrics
     if not disable_metrics:
@@ -811,7 +916,7 @@ def common_chat_logic(
             application_name,
             scope._start_time,
             scope._end_time,
-            input_tokens,
+            semconv_input_tokens,
             output_tokens,
             cost,
             scope._tbt,

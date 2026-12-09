@@ -9,8 +9,10 @@ import inspect
 import os
 import json
 import logging
+import ntpath
 from collections import OrderedDict
 from contextvars import ContextVar
+from functools import lru_cache
 from urllib.parse import urlparse
 from typing import Any, Dict, List, Optional, Tuple, Union
 import math
@@ -89,8 +91,18 @@ def set_framework_llm_active():
 
 
 def reset_framework_llm_active(token):
-    """Reset the framework LLM flag using the token from set_framework_llm_active."""
-    _framework_llm_span_active.reset(token)
+    """Reset the framework LLM flag using the token from set_framework_llm_active.
+
+    Tolerates tokens created in a different ``Context``: async framework
+    callbacks (e.g. LangChain's ``@shielded``) run in a task with a copied
+    context, where ``ContextVar.reset()`` raises ``ValueError``. Clearing the
+    flag in the current context instead keeps cleanup from aborting span
+    teardown (issue #1762).
+    """
+    try:
+        _framework_llm_span_active.reset(token)
+    except ValueError:
+        _framework_llm_span_active.set(False)
 
 
 def is_framework_llm_active() -> bool:
@@ -238,6 +250,71 @@ def set_span_reasoning_content(span, scope, capture_message_content=True):
         )
 
 
+def extract_reasoning_tokens(usage, details_key):
+    """Return reasoning tokens (a subset of output tokens) from a usage dict,
+    or None when the provider did not report the details object.
+
+    Works for both chat completions (``completion_tokens_details``) and the
+    responses API (``output_tokens_details``). A missing or non-dict details
+    object means "unknown" and stays distinguishable from an explicit
+    ``reasoning_tokens: 0`` measurement (None vs 0): a reported 0 is a
+    measurement, an absent object is an unknown, and the two must not collapse
+    into the same value.
+    """
+    details = (usage or {}).get(details_key)
+    if not isinstance(details, dict):
+        return None
+    value = details.get("reasoning_tokens")
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    return value
+
+
+def set_reasoning_subset_attributes(span, output_tokens, reasoning_tokens):
+    """Emit reasoning-token attributes under the subset invariant.
+
+    ``gen_ai.usage.reasoning.output_tokens`` is a facet of the output total,
+    never an addend. Three states stay distinguishable:
+
+    * provider reported a value (including an explicit 0): the facet is
+      emitted, ``...output_tokens.reported`` is true, and the completed
+      figure can be derived when the output total is available;
+    * provider sent no details object: no facet value, marker false
+      (unknown, not a guessed 0);
+    * no usage at all (stream without include_usage): nothing emitted.
+
+    The completed figure is output minus reasoning and lives under the
+    ``gen_ai.usage.derived.*`` namespace so it can never be mistaken for a
+    provider-reported number.
+    """
+    if reasoning_tokens is None:
+        span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+            False,
+        )
+        return
+    span.set_attribute(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED,
+        True,
+    )
+    span.set_attribute(
+        SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+        reasoning_tokens,
+    )
+    # OpenLIT legacy alias (pre-OTel naming), kept for backward compat; only
+    # nonzero values so legacy consumers see no behavior change.
+    if reasoning_tokens > 0:
+        span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
+            reasoning_tokens,
+        )
+    if output_tokens is not None:
+        span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+            max(output_tokens - reasoning_tokens, 0),
+        )
+
+
 def truncate_message_content(messages):
     """Apply truncation to text content fields within OTel message structures.
 
@@ -327,9 +404,75 @@ def get_env_variable(name, arg_value, error_message):
 def general_tokens(text):
     """
     Calculate the number of tokens a given text would take up.
+
+    Returns 0 for None or empty input to avoid a TypeError from len(None).
     """
 
+    if text is None:
+        return 0
     return math.ceil(len(text) / 2)
+
+
+# Model makers whose own list prices may be used by ``_fallback_chat_pricing``.
+# Hosts of open-weight models (Groq, Together AI, Fireworks AI) are left out so
+# a self-hosted model served by Ollama or vLLM under the same id is never billed
+# at a third party's rate.
+_FALLBACK_PRICING_PROVIDERS = frozenset(
+    {"anthropic", "openai", "google", "deepseek", "mistral", "xai", "cohere"}
+)
+
+
+def _load_llm_prices():
+    """
+    Import the optional ``llm-prices`` package, or return ``None``.
+
+    It is a third-party pricing table, so it is an opt-in extra
+    (``pip install "openlit[pricing]"``) pinned to one reviewed release rather
+    than a required dependency every OpenLIT install pulls in and imports.
+    Without it, models missing from ``pricing.json`` cost 0 as before.
+    """
+
+    try:
+        import llm_prices  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return None
+    return llm_prices
+
+
+@lru_cache(maxsize=512)
+def _fallback_chat_pricing(model):
+    """
+    Price a chat model that the OpenLIT pricing file does not list.
+
+    Uses the optional ``llm-prices`` table (the ``pricing`` extra), which needs no network access and
+    resolves dated snapshots, ``-latest`` ids, provider prefixes and Bedrock /
+    Vertex ids. Returns an entry shaped like a ``pricing.json`` ``chat`` row
+    (USD per 1K tokens, cache read and 5-minute cache write included when the
+    provider lists them), or ``None`` when the model is unknown.
+    """
+
+    llm_prices = _load_llm_prices()
+    if llm_prices is None:
+        return None
+    try:
+        price = llm_prices.lookup(model)
+    except Exception:
+        return None
+    if price is None or price.provider not in _FALLBACK_PRICING_PROVIDERS:
+        return None
+    if price.input is None or price.output is None:
+        return None
+
+    model_pricing = {
+        "promptPrice": price.input / 1000,
+        "completionPrice": price.output / 1000,
+    }
+    if price.cache_read is not None:
+        model_pricing["cacheReadPrice"] = price.cache_read / 1000
+    cache_write = price.cache_write.get("5m")
+    if cache_write is not None:
+        model_pricing["cacheCreationPrice"] = cache_write / 1000
+    return model_pricing
 
 
 def get_chat_model_cost(
@@ -364,13 +507,21 @@ def get_chat_model_cost(
     subtracted) when a dedicated cache price exists. This keeps the result
     identical to the legacy behaviour for every model that has no cache pricing
     configured, regardless of the token-accounting convention.
+
+    Offline fallback:
+        A model missing from ``pricing_info`` (or every model, when the pricing
+        file could not be fetched and ``pricing_info`` is empty) is priced from
+        the optional ``llm-prices`` table, see ``_fallback_chat_pricing``.
+        Entries in ``pricing_info`` always take precedence.
     """
 
     try:
-        chat_pricing = pricing_info["chat"]
+        chat_pricing = (pricing_info or {}).get("chat") or {}
         model_pricing = chat_pricing.get(model)
         if model_pricing is None and "/" in model:
             model_pricing = chat_pricing.get(model.split("/", 1)[1])
+        if model_pricing is None:
+            model_pricing = _fallback_chat_pricing(model)
         if model_pricing is None:
             return 0
 
@@ -431,7 +582,7 @@ def get_image_model_cost(model, pricing_info, size, quality):
 
     try:
         cost = pricing_info["images"][model][quality][size]
-    except:
+    except Exception:
         cost = 0
     return cost
 
@@ -442,11 +593,14 @@ def get_audio_model_cost(model, pricing_info, prompt, duration=None):
     """
 
     try:
+        audio_pricing = pricing_info["audio"][model]
         if prompt:
-            cost = (len(prompt) / 1000) * pricing_info["audio"][model]
+            cost = (len(prompt) / 1000) * audio_pricing
+        elif duration is not None:
+            cost = duration * audio_pricing
         else:
-            cost = duration * pricing_info["audio"][model]
-    except:
+            cost = 0
+    except Exception:
         cost = 0
     return cost
 
@@ -457,7 +611,10 @@ def fetch_pricing_info(pricing_json=None):
     """
 
     if pricing_json:
-        is_url = urlparse(pricing_json).scheme != ""
+        is_url = (
+            bool(urlparse(pricing_json).scheme)
+            and not ntpath.splitdrive(pricing_json)[0]
+        )
         if is_url:
             pricing_url = pricing_json
         else:
@@ -743,6 +900,7 @@ PROVIDER_DEFAULT_ENDPOINTS = {
     "mistral_ai": ("api.mistral.ai", 443),
     "groq": ("api.groq.com", 443),
     "together": ("api.together.xyz", 443),
+    "typesafe": ("api.typesafe.ai", 443),
     "fireworks": ("api.fireworks.ai", 443),
     "perplexity": ("api.perplexity.ai", 443),
     "deepinfra": ("api.deepinfra.com", 443),
@@ -899,16 +1057,17 @@ def format_and_concatenate(messages):
     )
 
 
-def set_span_cost(scope_or_span, cost, currency="USD"):
+def set_span_cost(span, cost, currency="USD"):
     """
-    Set gen_ai.usage.cost and gen_ai.usage.cost.currency attributes on span.
+    Set gen_ai.usage.cost and gen_ai.usage.cost.currency on a span.
+
+    OpenLIT prices every model in USD (assets/pricing.json), so the currency
+    defaults to USD. A cost of None records neither attribute.
     """
-    if cost is None:
+    if cost is None or span is None:
         return
-    span = getattr(scope_or_span, "_span", scope_or_span)
-    if span is not None:
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST_CURRENCY, currency)
+    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST_CURRENCY, currency)
 
 
 def common_span_attributes(
@@ -925,8 +1084,6 @@ def common_span_attributes(
     tbt,
     ttft,
     version,
-    cost=None,
-    currency="USD",
 ):
     """
     Set common span attributes for both chat and RAG operations.
@@ -953,10 +1110,6 @@ def common_span_attributes(
     scope._span.set_attribute(SemanticConvention.GEN_AI_SERVER_TBT, tbt)
     scope._span.set_attribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft)
     scope._span.set_attribute(SemanticConvention.GEN_AI_SDK_VERSION, version)
-    if cost is None and hasattr(scope, "_cost") and scope._cost is not None:
-        cost = scope._cost
-    if cost is not None:
-        set_span_cost(scope, cost, currency)
     _apply_custom_span_attributes(scope._span)
 
 
@@ -980,6 +1133,7 @@ def record_completion_metrics(
     error_type=None,
     is_stream=False,
     time_per_chunk_observations=None,
+    record_zero_tokens=False,
 ):
     """
     Record completion metrics for the operation with proper OTel token type attributes.
@@ -987,6 +1141,9 @@ def record_completion_metrics(
     For gen_ai.client.token.usage, only gen_ai.token.type "input" and "output" are
     used per OTel GenAI semantic conventions; reasoning/total must not be recorded
     on this metric.
+
+    Set record_zero_tokens when the caller distinguishes a provider's zero from
+    missing usage (None). Other callers may use zero as their missing value.
 
     When the operation ended in an error, pass error_type so that
     gen_ai.client.operation.duration is recorded with error.type (OTel semconv
@@ -1014,14 +1171,14 @@ def record_completion_metrics(
     )
 
     # Record token usage with proper token type (OTel compliant)
-    if input_tokens:
+    if input_tokens or (record_zero_tokens and input_tokens == 0):
         input_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_INPUT,
         }
         metrics["genai_client_usage_tokens"].record(input_tokens, input_attributes)
 
-    if output_tokens:
+    if output_tokens or (record_zero_tokens and output_tokens == 0):
         output_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_OUTPUT,
@@ -1064,7 +1221,7 @@ def record_completion_metrics(
         )
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
-    if "genai_cost" in metrics:
+    if "genai_cost" in metrics and cost is not None:
         metrics["genai_cost"].record(cost, base_attributes)
 
 
@@ -1135,7 +1292,7 @@ def _apply_custom_span_attributes(span):
     Global attributes (from init) are applied first; context attributes
     (from using_attributes / inject_additional_attributes) override on conflict.
     """
-    global_attrs = getattr(OpenlitConfig, "custom_span_attributes", None)
+    global_attrs = OpenlitConfig.custom_span_attributes
     if global_attrs:
         for key, value in global_attrs.items():
             span.set_attribute(key, value)
@@ -1253,7 +1410,7 @@ def record_embedding_metrics(
     )
 
     # Cost (OpenLIT vendor extension; not in OTel GenAI semconv)
-    if "genai_cost" in metrics:
+    if "genai_cost" in metrics and cost is not None:
         metrics["genai_cost"].record(cost, base_attributes)
 
 

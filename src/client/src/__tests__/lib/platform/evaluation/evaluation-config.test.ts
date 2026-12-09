@@ -36,6 +36,7 @@ jest.mock('@/utils/error', () => ({
 }));
 jest.mock('@/lib/platform/vault', () => ({
   getSecretById: jest.fn(),
+  isOwnSecret: jest.fn(),
 }));
 jest.mock('@/helpers/server/cron', () => {
   return {
@@ -71,7 +72,7 @@ import { getDBConfigByUser } from '@/lib/db-config';
 import prisma from '@/lib/prisma';
 import asaw from '@/utils/asaw';
 import { throwIfError } from '@/utils/error';
-import { getSecretById } from '@/lib/platform/vault';
+import { getSecretById, isOwnSecret } from '@/lib/platform/vault';
 import Cron from '@/helpers/server/cron';
 import getMessage from '@/constants/messages';
 import { randomUUID } from 'crypto';
@@ -81,7 +82,7 @@ const mockDBConfig = { id: 'db-1', name: 'test-db' };
 
 // Factory function to always get a fresh copy, preventing cross-test mutation
 // (the source mutates updatedConfig.vaultId directly on the object reference)
-const makeMockEvalConfig = () => ({
+const makeMockEvalConfig = (overrides: Record<string, unknown> = {}) => ({
   id: 'eval-cfg-1',
   vaultId: 'vault-1',
   databaseConfigId: 'db-1',
@@ -90,6 +91,7 @@ const makeMockEvalConfig = () => ({
   meta: '{}',
   provider: 'openai',
   model: 'gpt-4',
+  ...overrides,
 });
 
 const mockSecret = { id: 'secret-1', key: 'OPENAI_API_KEY', value: 'sk-xxx' };
@@ -181,6 +183,17 @@ describe('getEvaluationConfig', () => {
     );
   });
 
+  it('does not require a vault secret for the OpenAI-compatible provider', async () => {
+    (asaw as jest.Mock)
+      .mockResolvedValueOnce([null, mockDBConfig])
+      .mockResolvedValueOnce([null, makeMockEvalConfig({ provider: 'openai-compatible', vaultId: '' })]);
+    (getSecretById as jest.Mock).mockResolvedValue({ data: [] });
+
+    const result = await getEvaluationConfig(undefined, false, true);
+    expect(result.provider).toBe('openai-compatible');
+    expect(result.secret).toEqual({});
+  });
+
   it('returns config with empty vaultId when secret not found and validateVaultId=false', async () => {
     (asaw as jest.Mock)
       .mockResolvedValueOnce([null, mockDBConfig])
@@ -220,11 +233,94 @@ describe('getEvaluationConfig', () => {
     expect(result.evaluationTypes).toBeDefined();
     expect(result.evaluationTypes!.length).toBeGreaterThan(0);
   });
+
+  it('loads default prompts for the database config it was given', async () => {
+    (asaw as jest.Mock).mockResolvedValueOnce([null, makeMockEvalConfig()]);
+
+    await getEvaluationConfig({ id: 'db-9' } as any);
+
+    expect(getEvaluationTypeDefaultPrompts).toHaveBeenCalledWith('db-9');
+  });
+
+  it('loads default prompts for the session database config', async () => {
+    (asaw as jest.Mock)
+      .mockResolvedValueOnce([null, { id: 'db-9' }])
+      .mockResolvedValueOnce([null, makeMockEvalConfig()]);
+
+    await getEvaluationConfig();
+
+    expect(getEvaluationTypeDefaultPrompts).toHaveBeenCalledWith('db-9');
+  });
 });
 
 // ---------------------------------------------------------------------------
 // setEvaluationConfig
 // ---------------------------------------------------------------------------
+
+describe('setEvaluationConfig key ownership', () => {
+  beforeEach(() => {
+    (getMessage as jest.Mock).mockReturnValue({ VAULT_SECRET_NOT_OWNED: 'Not your secret' });
+  });
+
+  it("refuses to create an OpenAI-compatible config with another user's secret", async () => {
+    (asaw as jest.Mock).mockResolvedValueOnce([null, mockDBConfig]);
+    (isOwnSecret as jest.Mock).mockResolvedValue(false);
+
+    await expect(
+      setEvaluationConfig(
+        { provider: 'openai-compatible', vaultId: 'victim', auto: false, recurringTime: '', meta: '{}' } as any,
+        'http://api.example.com'
+      )
+    ).rejects.toThrow('Not your secret');
+
+    expect(isOwnSecret).toHaveBeenCalledWith('victim', 'db-1');
+    expect(prisma.evaluationConfigs.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a provider switch that inherits the previous secret', async () => {
+    (asaw as jest.Mock)
+      .mockResolvedValueOnce([null, mockDBConfig])
+      .mockResolvedValueOnce([null, makeMockEvalConfig({ provider: 'openai', vaultId: 'victim' })]);
+    (isOwnSecret as jest.Mock).mockResolvedValue(false);
+
+    await expect(
+      setEvaluationConfig(
+        { id: 'eval-cfg-1', provider: 'openai-compatible', auto: false, recurringTime: '', meta: '{}' } as any,
+        'http://api.example.com'
+      )
+    ).rejects.toThrow('Not your secret');
+
+    expect(isOwnSecret).toHaveBeenCalledWith('victim', 'db-1');
+    expect(prisma.evaluationConfigs.update).not.toHaveBeenCalled();
+  });
+
+  it('saves without a key', async () => {
+    (asaw as jest.Mock)
+      .mockResolvedValueOnce([null, mockDBConfig])
+      .mockResolvedValueOnce([null, { id: 'new' }]);
+
+    await setEvaluationConfig(
+      { provider: 'openai-compatible', vaultId: '', auto: false, recurringTime: '', meta: '{}' } as any,
+      'http://api.example.com'
+    );
+
+    expect(isOwnSecret).not.toHaveBeenCalled();
+    expect(prisma.evaluationConfigs.create).toHaveBeenCalled();
+  });
+
+  it('does not check vendor providers', async () => {
+    (asaw as jest.Mock)
+      .mockResolvedValueOnce([null, mockDBConfig])
+      .mockResolvedValueOnce([null, { id: 'new' }]);
+
+    await setEvaluationConfig(
+      { provider: 'openai', vaultId: 'shared', auto: false, recurringTime: '', meta: '{}' } as any,
+      'http://api.example.com'
+    );
+
+    expect(isOwnSecret).not.toHaveBeenCalled();
+  });
+});
 
 describe('setEvaluationConfig', () => {
   it('throws DATABASE_CONFIG_NOT_FOUND when dbConfig not found', async () => {
@@ -558,6 +654,15 @@ describe('getEvaluationConfigById', () => {
     expect(result.evaluationTypes).toBeDefined();
     expect(result.evaluationTypes!.length).toBeGreaterThan(0);
   });
+
+  it('loads default prompts for the config row databaseConfigId', async () => {
+    const config = { ...makeMockEvalConfig(), databaseConfigId: 'db-9' };
+    (asaw as jest.Mock).mockResolvedValueOnce([null, config]);
+
+    await getEvaluationConfigById('eval-cfg-1');
+
+    expect(getEvaluationTypeDefaultPrompts).toHaveBeenCalledWith('db-9');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -580,6 +685,14 @@ describe('getEvaluationConfigByDbConfigId', () => {
     await expect(getEvaluationConfigByDbConfigId('db-1')).rejects.toThrow(
       'Vault secret not found'
     );
+  });
+
+  it('does not require a vault secret for the OpenAI-compatible provider', async () => {
+    (asaw as jest.Mock).mockResolvedValueOnce([null, makeMockEvalConfig({ provider: 'openai-compatible', vaultId: '' })]);
+    (getSecretById as jest.Mock).mockResolvedValue({ data: [] });
+
+    const result = await getEvaluationConfigByDbConfigId('db-1');
+    expect(result.provider).toBe('openai-compatible');
   });
 
   it('returns full config with secret and evaluationTypes when found', async () => {
@@ -607,6 +720,15 @@ describe('getEvaluationConfigByDbConfigId', () => {
 
     expect(getSecretById).toHaveBeenCalledWith('vault-1', 'db-1', false);
     expect(result.secret).toEqual(secretWithValue);
+  });
+
+  it('loads default prompts for the requested databaseConfigId', async () => {
+    (asaw as jest.Mock).mockResolvedValueOnce([null, makeMockEvalConfig()]);
+    (getSecretById as jest.Mock).mockResolvedValue({ data: [mockSecret] });
+
+    await getEvaluationConfigByDbConfigId('db-9');
+
+    expect(getEvaluationTypeDefaultPrompts).toHaveBeenCalledWith('db-9');
   });
 
   it('defaults meta to an empty object when config.meta is undefined', async () => {
@@ -1009,7 +1131,7 @@ describe('restoreEvaluationCronJobs', () => {
     (prisma.evaluationConfigs.findMany as jest.Mock).mockResolvedValue([]);
     const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
 
-    await restoreEvaluationCronJobs('http://localhost:3000');
+    await expect(restoreEvaluationCronJobs('http://localhost:3000')).resolves.toBe(true);
 
     expect(prisma.evaluationConfigs.findMany).toHaveBeenCalledWith({ where: { auto: true } });
     expect(consoleSpy).toHaveBeenCalledWith('No auto-evaluation configs to restore');
@@ -1043,7 +1165,7 @@ describe('restoreEvaluationCronJobs', () => {
     ]);
     const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
 
-    await restoreEvaluationCronJobs('http://localhost:3000');
+    await expect(restoreEvaluationCronJobs('http://localhost:3000')).resolves.toBe(true);
 
     expect(mockUpdateCrontab).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1075,7 +1197,8 @@ describe('restoreEvaluationCronJobs', () => {
       },
     ]);
 
-    await restoreEvaluationCronJobs('http://localhost:3000');
+    // A config with nothing to schedule is skipped, not a failure.
+    await expect(restoreEvaluationCronJobs('http://localhost:3000')).resolves.toBe(true);
 
     expect(mockUpdateCrontab).not.toHaveBeenCalled();
   });
@@ -1119,7 +1242,7 @@ describe('restoreEvaluationCronJobs', () => {
     const errorSpy = jest.spyOn(console, 'error').mockImplementation();
     const logSpy = jest.spyOn(console, 'log').mockImplementation();
 
-    await restoreEvaluationCronJobs('http://localhost:3000');
+    await expect(restoreEvaluationCronJobs('http://localhost:3000')).resolves.toBe(false);
 
     expect(errorSpy).toHaveBeenCalledWith('Failed to restore cron job for config cfg-a:', expect.any(Error));
     expect(logSpy).toHaveBeenCalledWith('Restored cron job for evaluation config cfg-b');
@@ -1131,7 +1254,7 @@ describe('restoreEvaluationCronJobs', () => {
     (prisma.evaluationConfigs.findMany as jest.Mock).mockRejectedValue(new Error('DB down'));
     const errorSpy = jest.spyOn(console, 'error').mockImplementation();
 
-    await restoreEvaluationCronJobs('http://localhost:3000');
+    await expect(restoreEvaluationCronJobs('http://localhost:3000')).resolves.toBe(false);
 
     expect(errorSpy).toHaveBeenCalledWith('Failed to restore evaluation cron jobs:', expect.any(Error));
     errorSpy.mockRestore();

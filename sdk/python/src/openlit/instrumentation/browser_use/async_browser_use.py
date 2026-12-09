@@ -12,6 +12,7 @@ from opentelemetry.trace import SpanKind
 from opentelemetry import context as context_api
 
 from openlit.__helpers import (
+    set_span_cost,
     handle_exception,
     common_framework_span_attributes,
     truncate_content,
@@ -90,9 +91,10 @@ def async_general_wrap(
 
                     # Calculate duration
                     end_time = time.time()
-                    duration_ms = (end_time - start_time) * 1000
+                    duration = end_time - start_time
+                    duration_ms = duration * 1000
                     main_span.set_attribute(
-                        SemanticConvention.GEN_AI_CLIENT_OPERATION_DURATION, duration_ms
+                        SemanticConvention.GEN_AI_CLIENT_OPERATION_DURATION, duration
                     )
 
                     # Process response with enhanced details
@@ -118,9 +120,10 @@ def async_general_wrap(
                 except Exception as e:
                     # Calculate duration even for errors
                     end_time = time.time()
-                    duration_ms = (end_time - start_time) * 1000
+                    duration = end_time - start_time
+                    duration_ms = duration * 1000
                     main_span.set_attribute(
-                        SemanticConvention.GEN_AI_CLIENT_OPERATION_DURATION, duration_ms
+                        SemanticConvention.GEN_AI_CLIENT_OPERATION_DURATION, duration
                     )
 
                     # Handle and log the exception
@@ -829,9 +832,7 @@ def _process_enhanced_response(
                         usage.total_output_tokens,
                     )
                 if hasattr(usage, "total_cost") and usage.total_cost:
-                    span.set_attribute(
-                        SemanticConvention.GEN_AI_USAGE_COST, usage.total_cost
-                    )
+                    set_span_cost(span, usage.total_cost)
 
             # Total duration
             if hasattr(history_list, "total_duration_seconds"):

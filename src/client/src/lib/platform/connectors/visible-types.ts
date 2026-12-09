@@ -6,8 +6,13 @@ export const VISIBLE_CONNECTOR_TYPES = [
 	"prometheus",
 	"jaeger",
 	"claude",
+	"letta",
 	"mem0",
+	"memcode",
 	"zep",
+	"langgraph",
+	"cognee",
+	"supermemory",
 	"trustabl",
 ] as const;
 

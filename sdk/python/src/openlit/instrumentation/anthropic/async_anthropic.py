@@ -3,6 +3,9 @@ Module for monitoring Anthropic API calls.
 """
 
 import asyncio
+from contextlib import aclosing
+import inspect
+import json
 import time
 from opentelemetry import trace as trace_api, context as context_api
 from opentelemetry.trace import SpanKind
@@ -14,11 +17,100 @@ from openlit.__helpers import (
     safe_detach,
 )
 from openlit.instrumentation.anthropic.utils import (
+    normalize_system_blocks,
     process_chunk,
     process_chat_response,
     process_streaming_chat_response,
+    set_anthropic_request_span_attributes,
 )
 from openlit.semcov import SemanticConvention
+
+
+def _trace_raw_response(response, finish):
+    """Observe a Messages body only when the caller reads or closes it."""
+    original_read = response.read
+    original_parse = response.parse
+    original_close = response.close
+    iterators = {
+        name: getattr(response, name)
+        for name in ("iter_bytes", "iter_text", "iter_lines")
+        if hasattr(response, name)
+    }
+    body = None
+    finished = False
+
+    def finish_once(message=None, error=None):
+        nonlocal finished
+        if not finished:
+            finished = True
+            response.read = original_read
+            response.parse = original_parse
+            response.close = original_close
+            for name, iterator in iterators.items():
+                setattr(response, name, iterator)
+            finish(message, error)
+
+    def finish_buffered():
+        if finished:
+            return
+        if body is None:
+            finish_once()
+            return
+        try:
+            message = json.loads(body)
+        except (ValueError, RecursionError) as error:
+            finish_once(error=error)
+        else:
+            finish_once(message)
+
+    async def read():
+        nonlocal body
+        try:
+            body = await original_read()
+        except BaseException as error:
+            finish_once(error=error)
+            raise
+        return body
+
+    async def parse(*args, **kwargs):
+        try:
+            message = await original_parse(*args, **kwargs)
+        except BaseException as error:
+            finish_once(error=error)
+            raise
+        if kwargs.get("to") is None:
+            finish_once(message)
+        else:
+            # A caller may ask for a custom type containing only part of the Message.
+            finish_buffered()
+        return message
+
+    async def close():
+        try:
+            return await original_close()
+        except BaseException as error:
+            finish_once(error=error)
+            raise
+        finally:
+            finish_buffered()
+
+    def trace_iterator(iterator):
+        async def iterate(*args, **kwargs):
+            try:
+                async with aclosing(iterator(*args, **kwargs)) as chunks:
+                    async for chunk in chunks:
+                        yield chunk
+            except (Exception, asyncio.CancelledError) as error:
+                finish_once(error=error)
+                raise
+
+        return iterate
+
+    for name, iterator in iterators.items():
+        setattr(response, name, trace_iterator(iterator))
+    response.read = read
+    response.parse = parse
+    response.close = close
 
 
 def async_messages(
@@ -75,6 +167,7 @@ def async_messages(
             self._server_port = server_port
             self._event_provider = event_provider
             self._streaming_response_processed = False
+            self._streaming_failed = False
 
         async def __aenter__(self):
             await self.__wrapped__.__aenter__()
@@ -84,13 +177,19 @@ def async_messages(
             try:
                 await self.__wrapped__.__aexit__(exc_type, exc_value, traceback)
             finally:
-                # Finalize on every exit: breaking out of the async loop
-                # never hits StopAsyncIteration, so the span would leak.
-                if not exc_type:
-                    self._finalize_streaming_span()
+                # Finalize on every exit: breaking out of the async loop, or
+                # an exception propagating through the async with-block,
+                # never hits StopAsyncIteration, so the span would leak. Pass
+                # the exception so the span records ERROR status and error.type.
+                self._finalize_streaming_span(exc_value if exc_type else None)
 
         def __aiter__(self):
             return self
+
+        @property
+        def __class__(self):
+            """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
@@ -104,14 +203,26 @@ def async_messages(
             except StopAsyncIteration:
                 self._finalize_streaming_span()
                 raise
+            except BaseException as e:
+                # A read error or Ctrl-C mid-stream never reaches
+                # StopAsyncIteration; end the span with the error instead of leaking it.
+                self._fail_streaming_span(e)
+                raise
 
-        def _finalize_streaming_span(self):
+        def _fail_streaming_span(self, error):
+            """Finalize received telemetry without clearing the read error."""
+            self._finalize_streaming_span(error)
+
+        def _finalize_streaming_span(self, error=None):
             """Complete and end the span exactly once (see the sync twin)."""
             if self._streaming_response_processed:
                 return
             self._streaming_response_processed = True
+            self._streaming_failed = error is not None
             try:
                 with self._span:
+                    if error is not None:
+                        handle_exception(self._span, error)
                     process_streaming_chat_response(
                         self,
                         pricing_info=pricing_info,
@@ -124,7 +235,19 @@ def async_messages(
                         event_provider=self._event_provider,
                     )
             except Exception as e:
-                handle_exception(self._span, e)
+                if error is None:
+                    handle_exception(self._span, e)
+
+        async def close(self):
+            """Close the wrapped stream and finalize the span if not ended.
+
+            anthropic's AsyncStream names this `close`, not `aclose`, so the
+            override has to match or it is never reached.
+            """
+            try:
+                await self.__wrapped__.close()
+            finally:
+                self._finalize_streaming_span()
 
     async def wrapper(wrapped, instance, args, kwargs):
         """
@@ -133,6 +256,8 @@ def async_messages(
 
         if is_framework_llm_active():
             return await wrapped(*args, **kwargs)
+
+        normalize_system_blocks(kwargs)
 
         streaming = kwargs.get("stream", False)
         server_address, server_port = set_server_address_and_port(
@@ -145,6 +270,18 @@ def async_messages(
         # pylint: disable=no-else-return
         if streaming:
             span = tracer.start_span(span_name, kind=SpanKind.CLIENT)
+            start_time = time.time()
+            set_anthropic_request_span_attributes(
+                span,
+                server_address,
+                server_port,
+                request_model,
+                environment,
+                application_name,
+                True,
+                version,
+                kwargs,
+            )
             ctx = trace_api.set_span_in_context(span)
             token = context_api.attach(ctx)
             attaching_task = asyncio.current_task()
@@ -152,6 +289,26 @@ def async_messages(
                 awaited_wrapped = await wrapped(*args, **kwargs)
             except Exception as e:
                 handle_exception(span, e)
+                if not disable_metrics and metrics:
+                    record_completion_metrics(
+                        metrics,
+                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                        SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
+                        server_address,
+                        server_port,
+                        request_model,
+                        "unknown",
+                        environment,
+                        application_name,
+                        start_time,
+                        time.time(),
+                        0,
+                        0,
+                        0,
+                        None,
+                        None,
+                        error_type=type(e).__name__ or "_OTHER",
+                    )
                 safe_detach(token, attaching_task)
                 span.end()
                 raise
@@ -167,54 +324,93 @@ def async_messages(
                 event_provider,
             )
 
-        else:
-            with tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span:
-                start_time = time.time()
-                response = await wrapped(*args, **kwargs)
+        span = tracer.start_span(span_name, kind=SpanKind.CLIENT)
+        start_time = time.time()
 
-                try:
-                    response = process_chat_response(
-                        response=response,
-                        request_model=request_model,
-                        pricing_info=pricing_info,
-                        server_port=server_port,
-                        server_address=server_address,
-                        environment=environment,
-                        application_name=application_name,
-                        metrics=metrics,
-                        start_time=start_time,
-                        span=span,
-                        capture_message_content=capture_message_content,
-                        disable_metrics=disable_metrics,
-                        version=version,
-                        event_provider=event_provider,
-                        **kwargs,
+        # OpenTelemetry decorates use_span with its sync/async context manager.
+        # pylint: disable=not-context-manager
+        def finish(message=None, error=None):
+            with trace_api.use_span(
+                span,
+                end_on_exit=True,
+                record_exception=False,
+                set_status_on_exception=False,
+            ):
+                if message is not None:
+                    try:
+                        process_chat_response(
+                            response=message,
+                            request_model=request_model,
+                            pricing_info=pricing_info,
+                            server_port=server_port,
+                            server_address=server_address,
+                            environment=environment,
+                            application_name=application_name,
+                            metrics=metrics,
+                            start_time=start_time,
+                            span=span,
+                            capture_message_content=capture_message_content,
+                            disable_metrics=disable_metrics,
+                            version=version,
+                            event_provider=event_provider,
+                            **kwargs,
+                        )
+                        return
+                    except Exception as exc:
+                        error = exc
+
+                if error is not None:
+                    handle_exception(span, error)
+                if not disable_metrics and metrics:
+                    record_completion_metrics(
+                        metrics,
+                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                        SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
+                        server_address,
+                        server_port,
+                        request_model,
+                        "unknown",
+                        environment,
+                        application_name,
+                        start_time,
+                        time.time(),
+                        None,
+                        None,
+                        0 if error is not None else None,
+                        None,
+                        None,
+                        error_type=type(error).__name__ if error is not None else None,
                     )
 
-                except Exception as e:
-                    handle_exception(span, e)
-                    if not disable_metrics and metrics:
-                        record_completion_metrics(
-                            metrics,
-                            SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                            SemanticConvention.GEN_AI_SYSTEM_ANTHROPIC,
-                            server_address,
-                            server_port,
-                            request_model,
-                            "unknown",
-                            environment,
-                            application_name,
-                            start_time,
-                            time.time(),
-                            0,
-                            0,
-                            0,
-                            None,
-                            None,
-                            error_type=type(e).__name__ or "_OTHER",
-                        )
+        with trace_api.use_span(
+            span, record_exception=False, set_status_on_exception=False
+        ):
+            try:
+                set_anthropic_request_span_attributes(
+                    span,
+                    server_address,
+                    server_port,
+                    request_model,
+                    environment,
+                    application_name,
+                    False,
+                    version,
+                    kwargs,
+                )
+                response = await wrapped(*args, **kwargs)
+            except BaseException as error:
+                finish(error=error)
+                raise
 
-            return response
+        if all(
+            inspect.iscoroutinefunction(getattr(response, method, None))
+            for method in ("read", "parse", "close")
+        ):
+            # The SDK's async raw response defers reading until parse/read/text/json.
+            _trace_raw_response(response, finish)
+        else:
+            finish(response)
+        return response
 
     return wrapper
 
@@ -276,6 +472,11 @@ def async_messages_stream(
 
         def __aiter__(self):
             return self
+
+        @property
+        def __class__(self):
+            """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
+            return self.__wrapped__.__class__
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped stream object."""
@@ -345,6 +546,17 @@ def async_messages_stream(
             except Exception as e:
                 handle_exception(self._span, e)
 
+        async def close(self):
+            """Close the wrapped stream and finalize the span if not ended.
+
+            anthropic's AsyncMessageStream names this `close`, not `aclose`,
+            so the override has to match or it is never reached.
+            """
+            try:
+                await self.__wrapped__.close()
+            finally:
+                self._finalize_streaming_span()
+
     class TracedAsyncMessageStreamManager:
         """
         Wrapper for Anthropic AsyncMessageStreamManager to instrument the 'async with' block.
@@ -379,7 +591,19 @@ def async_messages_stream(
             self._token = context_api.attach(ctx)
             self._attaching_task = asyncio.current_task()
 
-            stream = await self._original_manager.__aenter__()
+            try:
+                stream = await self._original_manager.__aenter__()
+            except Exception as e:
+                # The request failed before the stream opened: Python never
+                # calls __aexit__, so detach and end the span here or it leaks
+                # and later calls nest under the failed one (#1765).
+                if self._token:
+                    safe_detach(self._token, self._attaching_task)
+                    self._token = None
+                handle_exception(self._span, e)
+                if self._span.is_recording():
+                    self._span.end()
+                raise
 
             self._traced_stream = TracedAsyncMessageStream(
                 stream,
@@ -414,6 +638,11 @@ def async_messages_stream(
 
             return await self._original_manager.__aexit__(exc_type, exc_val, exc_tb)
 
+        @property
+        def __class__(self):
+            """Report the wrapped manager class to keep isinstance() checks working (#1704)."""
+            return type(self._original_manager)
+
         def __getattr__(self, name):
             """Delegate attribute access to the original manager."""
             return getattr(self._original_manager, name)
@@ -425,6 +654,8 @@ def async_messages_stream(
 
         if is_framework_llm_active():
             return wrapped(*args, **kwargs)
+
+        normalize_system_blocks(kwargs)
 
         server_address, server_port = set_server_address_and_port(
             instance, "api.anthropic.com", 443

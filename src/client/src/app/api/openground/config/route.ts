@@ -12,6 +12,11 @@ import {
 	deleteOpenGroundConfig,
 	toggleOpenGroundConfigStatus,
 } from "@/lib/platform/providers/config";
+import { isOwnSecret } from "@/lib/platform/vault";
+import {
+	isChatProvider,
+	OPENAI_COMPATIBLE_PROVIDER_ID,
+} from "@/constants/chat-providers";
 import * as messages from "@/constants/messages/en";
 
 /**
@@ -75,19 +80,41 @@ async function POSTHandler(request: NextRequest) {
 			);
 		}
 
-		const body = await request.json();
-		const { provider, vaultId, modelId, isActive } = body;
+		let body: Record<string, any>;
+		try {
+			body = await request.json();
+		} catch {
+			return NextResponse.json(
+				{ error: messages.MALFORMED_INPUTS },
+				{ status: 400 }
+			);
+		}
+		const { provider, vaultId, modelId, isActive } = body || {};
 
-		if (!provider || !vaultId) {
+		if (!provider || (!vaultId && provider !== OPENAI_COMPATIBLE_PROVIDER_ID)) {
 			return NextResponse.json(
 				{ error: "Provider and vaultId are required" },
 				{ status: 400 }
 			);
 		}
 
+		if (!isChatProvider(provider)) {
+			return NextResponse.json(
+				{ error: messages.PROVIDER_EVALUATION_ONLY_ERROR },
+				{ status: 400 }
+			);
+		}
+
+		if (vaultId && !(await isOwnSecret(vaultId, dbConfig.id))) {
+			return NextResponse.json(
+				{ error: messages.VAULT_SECRET_NOT_OWNED },
+				{ status: 403 }
+			);
+		}
+
 		const { data, err } = await upsertOpenGroundConfig({
 			provider,
-			vaultId,
+			vaultId: vaultId || "",
 			modelId,
 			userId: user.id,
 			databaseConfigId: dbConfig.id,

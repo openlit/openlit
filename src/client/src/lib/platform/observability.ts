@@ -15,6 +15,7 @@ import {
 } from "@/helpers/server/platform";
 import { CustomFilterAttributeType } from "@/types/store/filter";
 import { sanitizeOrderByDirection } from "@/lib/clickhouse-escape";
+import { dedupedSpanSummaryRowsSql } from "@/lib/platform/traces/span-copies";
 
 type FilterTable = "logs" | "metrics";
 type SummarySignal = "traces" | "exceptions" | "logs" | "metrics";
@@ -114,7 +115,7 @@ function buildWhere(params: MetricParams, table: FilterTable) {
 	const { start, end } = params.timeLimit || {};
 	if (start && end) {
 		where.push(
-			`${timeColumn} >= parseDateTimeBestEffort('${start}') AND ${timeColumn} <= parseDateTimeBestEffort('${end}')`
+			`${timeColumn} >= parseDateTimeBestEffort('${escapeClickHouseString(String(start))}') AND ${timeColumn} <= parseDateTimeBestEffort('${escapeClickHouseString(String(end))}')`
 		);
 	}
 
@@ -268,7 +269,8 @@ export async function getLogs(params: MetricParams) {
 
 export async function getSignalSummary(
 	params: MetricParams,
-	signal: SummarySignal
+	signal: SummarySignal,
+	aggregateTraces = false
 ) {
 	const bucket = getSummaryBucket(params);
 	const labelFormat = bucketLabelFormat(bucket);
@@ -282,17 +284,22 @@ export async function getSignalSummary(
 				: {}),
 		};
 		const where = getFilterWhereCondition(traceParams, true);
+		// One row per span: a span exported twice counts, costs and spends
+		// tokens once.
+		const countExpression =
+			signal === "traces" && aggregateTraces
+				? "uniqExact(TraceId)"
+				: "COUNT(*)";
 		query = `
 			SELECT
-				formatDateTime(DATE_TRUNC('${bucket}', Timestamp), '${labelFormat}') AS label,
-				CAST(COUNT(*) AS INTEGER) AS count,
-				CAST(avg(Duration) * 1e-9 AS FLOAT) AS avgDuration,
-				CAST(SUM(toFloat64OrZero(SpanAttributes['gen_ai.usage.cost'])) AS FLOAT) AS cost,
-				CAST(SUM(toInt64OrZero(SpanAttributes['gen_ai.usage.total_tokens'])) AS INTEGER) AS tokens
-			FROM ${OTEL_TRACES_TABLE_NAME}
-			WHERE ${where}
+				formatDateTime(DATE_TRUNC('${bucket}', SpanStart), '${labelFormat}') AS label,
+				CAST(${countExpression} AS INTEGER) AS count,
+				CAST(avg(SpanDuration) * 1e-9 AS FLOAT) AS avgDuration,
+				CAST(SUM(SpanCost) AS FLOAT) AS cost,
+				CAST(SUM(SpanTokens) AS INTEGER) AS tokens
+			FROM (${dedupedSpanSummaryRowsSql(OTEL_TRACES_TABLE_NAME, where)})
 			GROUP BY label
-			ORDER BY min(Timestamp)
+			ORDER BY min(SpanStart)
 		`;
 	} else if (signal === "logs") {
 		const where = buildWhere(params, "logs");

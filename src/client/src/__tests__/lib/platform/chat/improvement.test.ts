@@ -1,3 +1,10 @@
+jest.mock("@/lib/platform/pricing/model-cost", () => ({
+	getModelCostCalculator: jest.fn(
+		async () =>
+			({ promptTokens, completionTokens }: { promptTokens: number; completionTokens: number }) =>
+				promptTokens * 1e-6 + completionTokens * 2e-6
+	),
+}));
 jest.mock("ai", () => ({ streamText: jest.fn() }));
 import { TextDecoder, TextEncoder } from "util";
 import { ReadableStream } from "stream/web";
@@ -26,7 +33,7 @@ Object.assign(global, {
 	TextEncoder,
 });
 
-jest.mock("@/lib/platform/chat/stream", () => ({ getModelInstance: jest.fn() }));
+jest.mock("@/lib/platform/providers/create-model", () => ({ createModel: jest.fn() }));
 jest.mock("@/lib/platform/chat/config", () => ({ getChatConfigWithApiKey: jest.fn() }));
 jest.mock("@/lib/platform/request", () => ({ getHeirarchyViaSpanId: jest.fn() }));
 jest.mock("@/lib/platform/traces/read", () => ({
@@ -73,7 +80,7 @@ import {
 	streamTraceImprovementAnalysis,
 	TraceAnalysisRun,
 } from "@/lib/platform/chat/improvement";
-import { getModelInstance } from "@/lib/platform/chat/stream";
+import { createModel } from "@/lib/platform/providers/create-model";
 import { getHeirarchyViaSpanId } from "@/lib/platform/request";
 import { streamText } from "ai";
 import { emptyTraceAnalysis } from "@/types/trace-analysis";
@@ -85,7 +92,7 @@ beforeEach(() => {
 	(getChatConfigWithApiKey as jest.Mock).mockResolvedValue({
 		data: { provider: "openai", model: "gpt-4o-mini", apiKey: "sk-test" },
 	});
-	(getModelInstance as jest.Mock).mockReturnValue("model-instance");
+	(createModel as jest.Mock).mockReturnValue("model-instance");
 	(getContextFromRuleEngineForTrace as jest.Mock).mockResolvedValue({
 		matchingRuleIds: ["rule-1"],
 		contextEntityIds: ["ctx-1"],
@@ -508,7 +515,7 @@ describe("streamTraceImprovementAnalysis", () => {
 		const insertValues = (dataCollector as jest.Mock).mock.calls[1][0].values[0];
 
 		expect(streamText).toHaveBeenCalledTimes(16);
-		expect(getModelInstance).toHaveBeenCalledWith("openai", "sk-test", "gpt-4o-mini");
+		expect(createModel).toHaveBeenCalledWith("openai", "sk-test", "gpt-4o-mini", undefined);
 		expect(dimensionEvents.map((event) => event.dimension)).toEqual([
 			"strengths",
 			"improvements",
@@ -569,6 +576,41 @@ describe("streamTraceImprovementAnalysis", () => {
 			})
 		);
 		expect(events.find((event) => event.type === "done")).toBeDefined();
+	});
+
+	it("keeps complete findings from a dimension response truncated mid-JSON", async () => {
+		(getHeirarchyViaSpanId as jest.Mock).mockResolvedValue({
+			record: hierarchy,
+			err: null,
+		});
+		(dataCollector as jest.Mock)
+			.mockResolvedValueOnce({ data: [], err: null })
+			.mockResolvedValueOnce({ err: null });
+		const complete = JSON.stringify({
+			summary: "Long session",
+			findings: [
+				{ severity: "major", summary: "Context grew every turn", detail: "d", span_refs: ["root-span"] },
+				{ severity: "minor", summary: "Second finding that gets cut", detail: "d", span_refs: ["root-span"] },
+			],
+		});
+		const truncated = complete.slice(0, complete.indexOf("Second finding") + 6);
+		(streamText as jest.Mock).mockImplementation(({ onFinish }) => {
+			onFinish({ usage: { inputTokens: 1, outputTokens: 1 } });
+			return {
+				fullStream: (async function* () {
+					yield { type: "text-delta", delta: "```json\n" + truncated };
+				})(),
+			};
+		});
+
+		const result = await streamTraceImprovementAnalysis("root-span", "db-1");
+		const events = await readNdjson(result.response!);
+		const firstDimension = events.find((event) => event.type === "dimension");
+
+		expect(firstDimension.findings.map((finding: { summary: string }) => finding.summary)).toEqual([
+			"Context grew every turn",
+		]);
+		expect(streamText).toHaveBeenCalledWith(expect.objectContaining({ maxOutputTokens: 4000 }));
 	});
 
 	it("returns the default chat-not-configured message when config is empty", async () => {
