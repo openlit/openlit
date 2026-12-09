@@ -199,6 +199,22 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 			semconv.SetIntAttribute(span, semconv.GenAIUsageOutputTokens, lastChunk.Usage.CompletionTokens)
 			semconv.SetIntAttribute(span, semconv.GenAIUsageTotalTokens, lastChunk.Usage.TotalTokens)
 
+			if lastChunk.Usage.PromptTokensDetails != nil && lastChunk.Usage.PromptTokensDetails.CachedTokens > 0 {
+				semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, lastChunk.Usage.PromptTokensDetails.CachedTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, lastChunk.Usage.PromptTokensDetails.CachedTokens)
+			}
+			if lastChunk.Usage.CompletionTokensDetails != nil {
+				if lastChunk.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoning, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningOutputTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoningTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+				}
+				if lastChunk.Usage.CompletionTokensDetails.AudioTokens > 0 {
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsAudio, lastChunk.Usage.CompletionTokensDetails.AudioTokens)
+				}
+			}
+
 			cost := helpers.CalculateGlobalCost(lastChunk.Model, lastChunk.Usage.PromptTokens, lastChunk.Usage.CompletionTokens)
 			semconv.SetFloat64Attribute(span, semconv.GenAIUsageCost, cost)
 
