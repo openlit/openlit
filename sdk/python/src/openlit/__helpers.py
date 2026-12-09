@@ -1649,11 +1649,20 @@ def _normalize_agent_whitespace(value: str) -> str:
 
 
 def _canonical_for_hash(value: Any) -> Any:
-    """Recursively sort dict keys so JSON output is order-independent."""
+    """Recursively sort dict keys so JSON output is order-independent.
+
+    Integer-valued floats become ints to match JS ``JSON.stringify``.
+    """
     if isinstance(value, dict):
         return {k: _canonical_for_hash(value[k]) for k in sorted(value.keys())}
     if isinstance(value, list):
         return [_canonical_for_hash(v) for v in value]
+    # JSON has one number type: the server parses ``1.0`` from the span
+    # attribute and serializes it back as ``1``. Python would keep ``1.0``
+    # (and ``1e+16``), so write integer-valued floats the way JS does.
+    # From 1e21 up both sides already agree on exponent notation.
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
+        return int(value)
     return value
 
 
