@@ -170,31 +170,96 @@ class MistralWrapper extends BaseWrapper {
     let metricParams;
     const timestamps: number[] = [];
     const startTime = Date.now();
-
-    try {
-      const { messages } = args[0];
-      let { tools } = args[0];
-      const result = {
-        id: '0',
-        created: -1,
-        model: '',
-        choices: [
-          {
-            index: 0,
-            finish_reason: 'stop',
-            message: { role: 'assistant', content: '' },
-          },
-        ],
-        usage: {
-          prompt_tokens: 0,
-          completion_tokens: 0,
-          total_tokens: 0,
+    const { messages } = args[0];
+    let { tools } = args[0];
+    const result = {
+      id: '0',
+      created: -1,
+      model: '',
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'stop',
+          message: { role: 'assistant', content: '' },
         },
-      };
+      ],
+      usage: {
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        total_tokens: 0,
+      },
+    };
 
-      const toolCalls: any[] = [];
-      let reportedUsage: any;
+    const toolCalls: any[] = [];
+    let reportedUsage: any;
 
+    const finalize = async () => {
+      if (toolCalls.length > 0) {
+        result.choices[0].message = {
+          ...result.choices[0].message,
+          tool_calls: toolCalls
+        } as any;
+      }
+
+      const reportedPrompt = reportedUsage?.promptTokens ?? reportedUsage?.prompt_tokens;
+      const reportedCompletion = reportedUsage?.completionTokens ?? reportedUsage?.completion_tokens;
+
+      if (reportedPrompt != null || reportedCompletion != null) {
+        const inTokens = reportedPrompt ?? 0;
+        const outTokens = reportedCompletion ?? 0;
+        result.usage = {
+          ...reportedUsage,
+          prompt_tokens: inTokens,
+          completion_tokens: outTokens,
+          total_tokens: reportedUsage.totalTokens ?? reportedUsage.total_tokens ?? inTokens + outTokens,
+        };
+      } else {
+        let promptTokens = 0;
+        for (const message of messages || []) {
+          // Tokenizing a multimodal (non-string) part would throw.
+          const content = typeof message.content === 'string' ? message.content : '';
+          promptTokens += OpenLitHelper.openaiTokens(content, result.model) ?? 0;
+        }
+
+        const completionText =
+          typeof result.choices[0].message.content === 'string'
+            ? result.choices[0].message.content
+            : '';
+        const completionTokens = OpenLitHelper.openaiTokens(
+          completionText,
+          result.model
+        );
+
+        if (completionTokens) {
+          result.usage = {
+            prompt_tokens: promptTokens,
+            completion_tokens: completionTokens,
+            total_tokens: promptTokens + completionTokens,
+          };
+        }
+      }
+
+      args[0].tools = tools;
+
+      const ttft = timestamps.length > 0 ? (timestamps[0] - startTime) / 1000 : 0;
+      let tbt = 0;
+      if (timestamps.length > 1) {
+        const timeDiffs = timestamps.slice(1).map((t, i) => t - timestamps[i]);
+        tbt = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length / 1000;
+      }
+
+      metricParams = await MistralWrapper._chatCompletionCommonSetter({
+        args,
+        genAIEndpoint,
+        result,
+        span,
+        ttft,
+        tbt,
+      });
+    };
+
+    let streamError: any = null;
+    try {
       for await (const chunk of response) {
         timestamps.push(Date.now());
 
@@ -252,73 +317,29 @@ class MistralWrapper extends BaseWrapper {
 
         yield chunk;
       }
-
-      if (toolCalls.length > 0) {
-        result.choices[0].message = {
-          ...result.choices[0].message,
-          tool_calls: toolCalls
-        } as any;
-      }
-
-      const reportedPrompt = reportedUsage?.promptTokens ?? reportedUsage?.prompt_tokens;
-      const reportedCompletion = reportedUsage?.completionTokens ?? reportedUsage?.completion_tokens;
-
-      if (reportedPrompt != null || reportedCompletion != null) {
-        const inTokens = reportedPrompt ?? 0;
-        const outTokens = reportedCompletion ?? 0;
-        result.usage = {
-          prompt_tokens: inTokens,
-          completion_tokens: outTokens,
-          total_tokens: reportedUsage.totalTokens ?? reportedUsage.total_tokens ?? inTokens + outTokens,
-        };
-      } else {
-        let promptTokens = 0;
-        for (const message of messages || []) {
-          promptTokens += OpenLitHelper.openaiTokens(message.content as string, result.model) ?? 0;
-        }
-
-        const completionTokens = OpenLitHelper.openaiTokens(
-          result.choices[0].message.content ?? '',
-          result.model
-        );
-
-        if (completionTokens) {
-          result.usage = {
-            prompt_tokens: promptTokens,
-            completion_tokens: completionTokens,
-            total_tokens: promptTokens + completionTokens,
-          };
-        }
-      }
-
-      args[0].tools = tools;
-
-      const ttft = timestamps.length > 0 ? (timestamps[0] - startTime) / 1000 : 0;
-      let tbt = 0;
-      if (timestamps.length > 1) {
-        const timeDiffs = timestamps.slice(1).map((t, i) => t - timestamps[i]);
-        tbt = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length / 1000;
-      }
-
-      metricParams = await MistralWrapper._chatCompletionCommonSetter({
-        args,
-        genAIEndpoint,
-        result,
-        span,
-        ttft,
-        tbt,
-      });
-
-      return result;
     } catch (e: any) {
+      streamError = e;
       OpenLitHelper.handleException(span, e);
-      throw e;
     } finally {
+      // A consumer that breaks out of the stream still needs the usage it
+      // already observed; a failed stream keeps its partial usage too.
+      try {
+        await finalize();
+      } catch (e: any) {
+        if (!streamError) {
+          streamError = e;
+        }
+      }
       span.end();
       if (metricParams) {
         BaseWrapper.recordMetrics(span, metricParams);
       }
     }
+
+    if (streamError) {
+      throw streamError;
+    }
+    return result;
   }
 
   static async _chatCompletionCommonSetter({
@@ -388,11 +409,28 @@ class MistralWrapper extends BaseWrapper {
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};
 
+    const inputTokensDetails =
+      result.usage?.inputTokensDetails ??
+      result.usage?.input_tokens_details ??
+      result.usage?.promptTokensDetails ??
+      result.usage?.prompt_tokens_details;
+    const cacheReadTokens =
+      Number(inputTokensDetails?.cachedTokens ?? inputTokensDetails?.cached_tokens) || 0;
+    const cacheCreationTokens =
+      Number(
+        result.usage?.cacheCreationInputTokens ?? result.usage?.cache_creation_input_tokens
+      ) || 0;
+
+    // Mistral promptTokens include cached tokens, so the re-priced cache
+    // tokens are subtracted from the prompt base (matches the Python SDK).
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
       promptTokens,
-      completionTokens
+      completionTokens,
+      cacheReadTokens,
+      cacheCreationTokens,
+      true
     );
 
     MistralWrapper.setBaseSpanAttributes(span, {
@@ -411,6 +449,16 @@ class MistralWrapper extends BaseWrapper {
     const outputTokens = completionTokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+
+    if (cacheReadTokens) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    }
+    if (cacheCreationTokens) {
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
+        cacheCreationTokens
+      );
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -451,7 +499,7 @@ class MistralWrapper extends BaseWrapper {
       if (toolIds.length > 0) {
         span.setAttribute(SemanticConvention.GEN_AI_TOOL_CALL_ID, toolIds.join(', '));
       }
-      if (toolArgs.length > 0) {
+      if (captureContent && toolArgs.length > 0) {
         span.setAttribute(SemanticConvention.GEN_AI_TOOL_ARGS, toolArgs.join(', '));
       }
     }
@@ -503,6 +551,12 @@ class MistralWrapper extends BaseWrapper {
         [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: outputTokens,
         ...versionExtras,
       };
+      if (cacheReadTokens) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] = cacheReadTokens;
+      }
+      if (cacheCreationTokens) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS] = cacheCreationTokens;
+      }
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (outputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES] = outputMessagesJson;

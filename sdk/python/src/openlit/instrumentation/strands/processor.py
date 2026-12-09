@@ -454,6 +454,7 @@ class StrandsSpanProcessor(SpanProcessor):
                 prompt_tokens_include_cache=prompt_tokens_include_cache,
             )
             enrichments[SemanticConvention.GEN_AI_USAGE_COST] = cost
+            enrichments[SemanticConvention.GEN_AI_USAGE_COST_CURRENCY] = "USD"
 
         # Stamp openlit.agent.version_hash so the agent detail page can
         # filter Strands traces by version without falling back to the

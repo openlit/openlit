@@ -11,6 +11,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    set_span_cost,
     LANGCHAIN_ROLE_MAPPING,
     common_span_attributes,
     get_chat_model_cost,
@@ -493,7 +494,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         input_tokens + output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Reasoning tokens (optional). OTel: gen_ai.usage.reasoning.output_tokens is
     # a subset of gen_ai.usage.output_tokens above, so it is recorded separately

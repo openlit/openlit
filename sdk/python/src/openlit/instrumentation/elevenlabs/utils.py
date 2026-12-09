@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     common_span_attributes,
     get_audio_model_cost,
     handle_exception,
@@ -240,7 +241,7 @@ def common_audio_logic(
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):

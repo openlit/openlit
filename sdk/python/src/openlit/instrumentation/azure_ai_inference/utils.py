@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     apply_agent_version_attributes,
     calculate_ttft,
     response_as_dict,
@@ -622,7 +623,7 @@ def common_chat_logic(
             SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
             input_tokens + output_tokens,
         )
-        scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(scope._span, cost)
 
         # Reasoning tokens (OTel: gen_ai.usage.reasoning.output_tokens is a subset
         # of gen_ai.usage.output_tokens above, so it is recorded separately and
@@ -959,7 +960,7 @@ def common_embedding_logic(
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, scope._input_tokens
         )
-        scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(scope._span, cost)
 
     # Span Attributes for Content
     if capture_message_content:

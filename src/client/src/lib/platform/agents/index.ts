@@ -23,6 +23,7 @@ import type {
 import { POLICY_DETAIL, POLICY_LIST, swr } from "./cache";
 import { normalizeDeploymentEnvironment } from "./agent-key";
 import { agentsLogger } from "./logger";
+import { withAgentNameColumn } from "./schema-ready";
 import { AGENTS_SUMMARY_TABLE } from "./table-details";
 import { escapeClickHouseString } from "@/lib/clickhouse-escape";
 import { recomputeCodingAgentsForWindow } from "./materialize";
@@ -43,6 +44,7 @@ function rowToAgent(row: Record<string, unknown>): UnifiedAgent {
 	return {
 		agent_key: String(row.agent_key),
 		service_name: String(row.service_name),
+		agent_name: String(row.agent_name || ""),
 		environment: normalizeDeploymentEnvironment(
 			String(row.environment || "default")
 		),
@@ -215,6 +217,7 @@ pod_actions AS (
 const SELECT_COLUMNS = `
 	s.agent_key AS agent_key,
 	s.service_name AS service_name,
+	s.agent_name AS agent_name,
 	s.environment AS environment,
 	s.cluster_id AS cluster_id,
 	s.workload_key AS workload_key,
@@ -437,7 +440,10 @@ async function loadAgents(params: ListAgentsParams): Promise<ListAgentsResult> {
 		SETTINGS join_use_nulls = 1
 	`;
 
-	const res = await intelligenceDataCollector({ query }, "query", params.dbConfigId);
+	const res = await withAgentNameColumn(
+		() => intelligenceDataCollector({ query }, "query", params.dbConfigId),
+		params.dbConfigId
+	);
 	if (res.err) {
 		agentsLogger.error("list_agents_failed", {
 			err: res.err,
@@ -612,7 +618,10 @@ async function loadAgent(
 		LIMIT 1
 		SETTINGS join_use_nulls = 1
 	`;
-	const res = await intelligenceDataCollector({ query }, "query", dbConfigId);
+	const res = await withAgentNameColumn(
+		() => intelligenceDataCollector({ query }, "query", dbConfigId),
+		dbConfigId
+	);
 	if (res.err) {
 		agentsLogger.error("get_agent_failed", {
 			err: res.err,

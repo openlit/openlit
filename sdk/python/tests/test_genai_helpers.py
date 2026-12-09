@@ -22,7 +22,9 @@ from openlit.__helpers import (
     build_system_instructions_from_messages,
     build_tool_definitions,
     compute_agent_version_hash,
+    set_span_cost,
 )
+from openlit.semcov import SemanticConvention
 
 
 # ---------------------------------------------------------------------------
@@ -442,6 +444,49 @@ class TestComputeAgentVersionHash:
         )
         expected = hashlib.sha1(encoded.encode("utf-8")).hexdigest()[:16]
         assert self._hash() == expected
+
+
+# ---------------------------------------------------------------------------
+# set_span_cost
+# ---------------------------------------------------------------------------
+
+
+class TestSetSpanCost:
+    """Tests for set_span_cost."""
+
+    class MockSpan:
+        """Records attributes like an OpenTelemetry span."""
+
+        def __init__(self):
+            self.attributes = {}
+
+        def set_attribute(self, key, value):
+            """Store one attribute."""
+            self.attributes[key] = value
+
+    def test_records_cost_and_usd_currency(self):
+        span = self.MockSpan()
+        set_span_cost(span, 0.005)
+        assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST] == 0.005
+        assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST_CURRENCY] == "USD"
+
+    def test_custom_currency(self):
+        span = self.MockSpan()
+        set_span_cost(span, 0.02, currency="EUR")
+        assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST] == 0.02
+        assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST_CURRENCY] == "EUR"
+
+    def test_none_cost_records_nothing(self):
+        span = self.MockSpan()
+        set_span_cost(span, None)
+        assert SemanticConvention.GEN_AI_USAGE_COST not in span.attributes
+        assert SemanticConvention.GEN_AI_USAGE_COST_CURRENCY not in span.attributes
+
+    def test_zero_cost_still_records_currency(self):
+        span = self.MockSpan()
+        set_span_cost(span, 0)
+        assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST] == 0
+        assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST_CURRENCY] == "USD"
 
 
 if __name__ == "__main__":

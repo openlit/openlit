@@ -29,6 +29,9 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/seed-orcarouter-provider-migration",
   "@/clickhouse/migrations/seed-typesafe-provider-migration",
   "@/clickhouse/migrations/add-openai-compatible-provider-migration",
+  "@/clickhouse/migrations/seed-google-media-models-migration",
+  "@/clickhouse/migrations/seed-atlascloud-provider-migration",
+  "@/clickhouse/migrations/seed-runcrate-provider-migration",
   "@/clickhouse/migrations/encrypt-vault-values-migration",
   "@/clickhouse/migrations/add-chat-conversation-type-migration",
   "@/clickhouse/migrations/add-chat-message-model-attribution-migration",
@@ -39,6 +42,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/add-coding-agent-summary-fields-migration",
   "@/clickhouse/migrations/create-coding-agents-audit-migration",
   "@/clickhouse/migrations/add-coding-agent-loc-summary-fields-migration",
+  "@/clickhouse/migrations/add-agents-summary-agent-name-migration",
   "@/clickhouse/migrations/create-telemetry-rollups-migration",
   "@/clickhouse/migrations/alter-telemetry-rollups-dimensions-migration",
   "@/clickhouse/migrations/drop-vcs-migration",
@@ -125,5 +129,56 @@ describe("ClickHouse migration orchestration", () => {
       'ClickHouse migration "seed-typesafe-provider" failed: seed failed',
     );
     expect(mockMigration).toHaveBeenCalledTimes(27);
+  });
+
+  it("seeds Google media models after the provider seeds and stops if it fails", async () => {
+    let callCount = 0;
+    mockMigration.mockImplementation(async () => {
+      callCount += 1;
+      // TypeSafe seed (27), openai-compatible provider (28), then this seed.
+      if (callCount === 29) return { err: "seed failed" };
+      return { migrationExist: true };
+    });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-google-media-models" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(29);
+  });
+
+  it("seeds Atlas Cloud after Google media models and stops if it fails", async () => {
+    let callCount = 0;
+    mockMigration.mockImplementation(async () => {
+      callCount += 1;
+      // Google media models seed (29), then seed-atlascloud-provider.
+      if (callCount === 30) return { err: "seed failed" };
+      return { migrationExist: true };
+    });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-atlascloud-provider" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(30);
+  });
+
+  it("seeds Runcrate after Atlas Cloud and stops if it fails", async () => {
+    let callCount = 0;
+    mockMigration.mockImplementation(async () => {
+      callCount += 1;
+      // Atlas Cloud seed (30), then seed-runcrate-provider.
+      if (callCount === 31) return { err: "seed failed" };
+      return { migrationExist: true };
+    });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-runcrate-provider" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(31);
   });
 });

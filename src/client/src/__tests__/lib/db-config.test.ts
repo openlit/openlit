@@ -4,6 +4,7 @@ jest.mock('@/lib/prisma', () => ({
     databaseConfig: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -82,7 +83,7 @@ import {
   getDBConfigByIdInternal,
   getDBConfigByIdForUser,
   getDBConfigByIdForBackground,
-  getFirstDBConfig,
+  getAllDBConfigsInternal,
   upsertDBConfig,
   deleteDBConfig,
   setCurrentDBConfig,
@@ -299,20 +300,15 @@ describe('getDBConfigByIdForUser', () => {
   });
 });
 
-describe('getFirstDBConfig', () => {
-  it('returns the earliest-created database config', async () => {
-    (prisma.databaseConfig.findFirst as jest.Mock).mockResolvedValue(mockDbConfig);
-    const result = await getFirstDBConfig();
-    expect(result).toEqual(mockDbConfig);
-    expect(prisma.databaseConfig.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { createdAt: 'asc' } })
-    );
-  });
-
-  it('returns null when no configs exist', async () => {
-    (prisma.databaseConfig.findFirst as jest.Mock).mockResolvedValue(null);
-    const result = await getFirstDBConfig();
-    expect(result).toBeNull();
+describe('getAllDBConfigsInternal', () => {
+  it('returns every database config id across organisations, oldest first', async () => {
+    (prisma.databaseConfig.findMany as jest.Mock).mockResolvedValue([{ id: 'db-org1' }, { id: 'db-org2' }]);
+    const result = await getAllDBConfigsInternal();
+    expect(result).toEqual([{ id: 'db-org1' }, { id: 'db-org2' }]);
+    expect(prisma.databaseConfig.findMany).toHaveBeenCalledWith({
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
   });
 });
 

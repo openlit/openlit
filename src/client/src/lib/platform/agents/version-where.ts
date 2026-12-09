@@ -60,3 +60,17 @@ export function buildVersionWhereClause(
 	}
 	return `(${window})`;
 }
+
+/**
+ * Time-only lower bound for a version: spans at or after the version's first
+ * sighting (with an hour of slack for clock skew). Used to bound lookups that
+ * must reach every span of a candidate trace, such as named-agent membership,
+ * where the version predicate itself would drop unstamped spans.
+ */
+export function buildVersionTimeLowerBound(
+	filter: VersionFilter | undefined | null
+): string {
+	if (!filter || !filter.versionHash) return "";
+	const first = toClickHouseDateTime(filter.firstSeen);
+	return `Timestamp >= parseDateTimeBestEffort('${first}') - INTERVAL 1 HOUR`;
+}

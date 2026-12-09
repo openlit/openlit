@@ -362,9 +362,9 @@ export default class CohereWrapper extends BaseWrapper {
       user,
       tools: _tools,
     } = args[0];
-    const frequency_penalty = frequencyPenaltyCamel ?? frequencyPenaltySnake ?? 0;
+    const frequency_penalty = frequencyPenaltyCamel ?? frequencyPenaltySnake ?? null;
     const max_tokens = maxTokensCamel ?? maxTokensSnake ?? null;
-    const presence_penalty = presencePenaltyCamel ?? presencePenaltySnake ?? 0;
+    const presence_penalty = presencePenaltyCamel ?? presencePenaltySnake ?? null;
     const stop_sequences = stopSequencesCamel ?? stopSequencesSnake ?? null;
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, topP ?? 1);
@@ -375,10 +375,10 @@ export default class CohereWrapper extends BaseWrapper {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, max_tokens);
     }
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TEMPERATURE, temperature);
-    if (presence_penalty) {
+    if (presence_penalty != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY, presence_penalty);
     }
-    if (frequency_penalty) {
+    if (frequency_penalty != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, frequency_penalty);
     }
     if (seed != null) {
@@ -396,7 +396,7 @@ export default class CohereWrapper extends BaseWrapper {
       span.setAttribute(SemanticConvention.GEN_AI_INPUT_MESSAGES, OpenLitHelper.buildInputMessages(inputMessages));
     }
 
-    const responseId = result.response_id || result.id || '';
+    const responseId = result.responseId || result.response_id || result.id || '';
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_ID, responseId);
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};
@@ -406,11 +406,22 @@ export default class CohereWrapper extends BaseWrapper {
     const outputTokens = result.meta?.billedUnits?.outputTokens
       ?? result.usage?.billed_units?.output_tokens ?? 0;
 
+    const cacheReadTokens =
+      Number(result.usage?.cachedTokens) ||
+      Number(result.usage?.cached_tokens) ||
+      Number(result.meta?.cachedTokens) ||
+      Number(result.meta?.cached_tokens) ||
+      0;
+
+    // Cohere billed input is inclusive of cached tokens (matches the Python SDK).
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
       inputTokens,
-      outputTokens
+      outputTokens,
+      cacheReadTokens,
+      0,
+      true
     );
 
     CohereWrapper.setBaseSpanAttributes(span, {
@@ -427,6 +438,10 @@ export default class CohereWrapper extends BaseWrapper {
 
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+
+    if (cacheReadTokens) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -515,6 +530,9 @@ export default class CohereWrapper extends BaseWrapper {
         [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: outputTokens,
         ...versionExtras,
       };
+      if (cacheReadTokens) {
+        eventAttrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] = cacheReadTokens;
+      }
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (outputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES] = outputMessagesJson;

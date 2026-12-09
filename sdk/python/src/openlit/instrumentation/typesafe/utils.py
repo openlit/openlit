@@ -12,6 +12,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     _apply_custom_span_attributes,
     common_span_attributes,
     get_chat_model_cost,
@@ -250,7 +251,7 @@ def process_system_one_response(
             input_tokens or 0,
             output_tokens or 0,
         )
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(span, cost)
 
     input_messages = [
         {

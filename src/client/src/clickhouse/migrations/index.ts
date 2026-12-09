@@ -31,6 +31,7 @@ import AddAgentsSummarySkipIndexesMigration from "./add-agents-summary-skip-inde
 import OptimizeAgentTablesStorageMigration from "./optimize-agent-tables-storage-migration";
 import AddCodingAgentSummaryFieldsMigration from "./add-coding-agent-summary-fields-migration";
 import AddCodingAgentLOCSummaryFieldsMigration from "./add-coding-agent-loc-summary-fields-migration";
+import AddAgentsSummaryAgentNameMigration from "./add-agents-summary-agent-name-migration";
 import CreateCodingAgentsAuditMigration from "./create-coding-agents-audit-migration";
 import DropVcsMigration from "./drop-vcs-migration";
 import BackfillOtelTenantEnvironmentMigration from "./backfill-otel-tenant-environment-migration";
@@ -38,6 +39,9 @@ import AddProviderModelsCachePricesMigration from "./add-provider-models-cache-p
 import AddOpenAICompatibleProviderMigration from "./add-openai-compatible-provider-migration";
 import SeedOrcaRouterProviderMigration from "./seed-orcarouter-provider-migration";
 import SeedTypeSafeProviderMigration from "./seed-typesafe-provider-migration";
+import SeedGoogleMediaModelsMigration from "./seed-google-media-models-migration";
+import SeedAtlasCloudProviderMigration from "./seed-atlascloud-provider-migration";
+import SeedRuncrateProviderMigration from "./seed-runcrate-provider-migration";
 import CreateTelemetryRollupsMigration from "./create-telemetry-rollups-migration";
 import AlterTelemetryRollupsDimensionsMigration from "./alter-telemetry-rollups-dimensions-migration";
 
@@ -111,6 +115,9 @@ export default async function migrations(databaseConfigId?: string) {
 	await runMigration("seed-orcarouter-provider", () => SeedOrcaRouterProviderMigration(databaseConfigId));
 	await runMigration("seed-typesafe-provider", () => SeedTypeSafeProviderMigration(databaseConfigId));
 	await runMigration("add-openai-compatible-provider", () => AddOpenAICompatibleProviderMigration(databaseConfigId));
+	await runMigration("seed-google-media-models", () => SeedGoogleMediaModelsMigration(databaseConfigId));
+	await runMigration("seed-atlascloud-provider", () => SeedAtlasCloudProviderMigration(databaseConfigId));
+	await runMigration("seed-runcrate-provider", () => SeedRuncrateProviderMigration(databaseConfigId));
 
 	await runMigration("encrypt-vault-values", () => EncryptVaultValuesMigration(databaseConfigId));
 	await runMigration("add-chat-conversation-type", () => AddChatConversationTypeMigration(databaseConfigId));
@@ -136,6 +143,8 @@ export default async function migrations(databaseConfigId?: string) {
 	// ALTERs on a single table anyway, but ordering the awaits keeps
 	// the dependency explicit.
 	await runMigration("add-coding-agent-loc-summary-fields", () => AddCodingAgentLOCSummaryFieldsMigration(databaseConfigId));
+	// Per-agent identity inside one service (gen_ai.agent.name).
+	await runMigration("add-agents-summary-agent-name", () => AddAgentsSummaryAgentNameMigration(databaseConfigId));
 
 	await runMigration("create-telemetry-rollups", () => CreateTelemetryRollupsMigration(databaseConfigId));
 	await runMigration("alter-telemetry-rollups-dimensions", () => AlterTelemetryRollupsDimensionsMigration(databaseConfigId));
