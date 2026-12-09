@@ -3,6 +3,7 @@ import { SpanStatusCode } from '@opentelemetry/api';
 import BedrockWrapper from '../bedrock/wrapper';
 import OpenlitConfig from '../../config';
 import BaseWrapper from '../base-wrapper';
+import SemanticConvention from '../../semantic-convention';
 
 class ModelStreamErrorException extends Error {}
 
@@ -48,7 +49,13 @@ describe('BedrockWrapper ConverseStream with a real tracer', () => {
   const invoke = async (stream: AsyncIterable<any>) => {
     const originalMethod = jest.fn().mockResolvedValue({ stream, $metadata: { requestId: 'r' } });
     return BedrockWrapper._handleConverseStreamCommand(tracer, originalMethod, {}, [
-      { input: { modelId: 'anthropic.claude-3-haiku', messages: [{ role: 'user', content: [{ text: 'hi' }] }] } },
+      {
+        input: {
+          modelId: 'anthropic.claude-3-haiku',
+          messages: [{ role: 'user', content: [{ text: 'hi' }] }],
+          inferenceConfig: { temperature: 0.3, maxTokens: 50 },
+        },
+      },
     ]);
   };
 
@@ -123,5 +130,97 @@ describe('BedrockWrapper ConverseStream with a real tracer', () => {
 
     expect(exporter.getFinishedSpans()).toHaveLength(1);
     expect(endCalls).toBe(1);
+  });
+
+  const drain = async (stream: AsyncIterable<any>) => {
+    let caught: any = 'not-thrown';
+    try {
+      for await (const _ of stream) void _;
+    } catch (e) {
+      caught = e;
+    }
+    return caught;
+  };
+
+  it('has a measurable duration when failure metrics are recorded', async () => {
+    const durations: any[] = [];
+    metricsSpy.mockImplementation((span: any) => {
+      durations.push(BaseWrapper.getSpanAttribute(span, 'duration'));
+    });
+    const response = await invoke(
+      (async function* () {
+        yield textEvent('partial');
+        throw new ModelStreamErrorException('boom');
+      })()
+    );
+
+    await drain(response.stream);
+
+    expect(durations).toHaveLength(1);
+    expect(Number.isFinite(durations[0])).toBe(true);
+  });
+
+  it('keeps a null rejection intact and marks the span as failed', async () => {
+    const response = await invoke(
+      (async function* () {
+        yield textEvent('partial');
+        throw null;
+      })()
+    );
+
+    const caught = await drain(response.stream);
+
+    expect(caught).toBeNull();
+    const spans = exporter.getFinishedSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0].status.code).toBe(SpanStatusCode.ERROR);
+    expect(spans[0].attributes['error.type']).toBe('_OTHER');
+    expect(metricsSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ errorType: '_OTHER' })
+    );
+  });
+
+  it('keeps a undefined rejection intact and marks the span as failed', async () => {
+    const response = await invoke(
+      (async function* () {
+        yield textEvent('partial');
+        throw undefined;
+      })()
+    );
+
+    const caught = await drain(response.stream);
+
+    expect(caught).toBeUndefined();
+    expect(exporter.getFinishedSpans()[0].status.code).toBe(SpanStatusCode.ERROR);
+  });
+
+  it('records accumulated output, usage and timings on a failed stream', async () => {
+    const response = await invoke(
+      (async function* () {
+        await new Promise((r) => setTimeout(r, 5));
+        yield textEvent('partial');
+        await new Promise((r) => setTimeout(r, 5));
+        yield { metadata: { usage: { inputTokens: 3, outputTokens: 4 } } };
+        throw new ModelStreamErrorException('boom');
+      })()
+    );
+
+    await drain(response.stream);
+
+    const attrs = exporter.getFinishedSpans()[0].attributes;
+    expect(attrs[SemanticConvention.GEN_AI_REQUEST_IS_STREAM]).toBe(true);
+    expect(attrs[SemanticConvention.GEN_AI_REQUEST_TEMPERATURE]).toBe(0.3);
+    expect(attrs[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS]).toBe(50);
+    expect(attrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS]).toBe(3);
+    expect(attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]).toBe(4);
+    expect(attrs[SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON]).toEqual(['error']);
+    expect(attrs[SemanticConvention.GEN_AI_SERVER_TTFT]).toBeGreaterThan(0);
+    expect(attrs[SemanticConvention.GEN_AI_SERVER_TBT]).toBeGreaterThan(0);
+    expect(attrs['error.type']).toBe('ModelStreamErrorException');
+    expect(metricsSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ errorType: 'ModelStreamErrorException', model: 'anthropic.claude-3-haiku' })
+    );
   });
 });

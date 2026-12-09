@@ -911,8 +911,8 @@ export default class OpenLitHelper {
 
   static handleException(span: Span, error: Error): void {
     span.recordException(error);
-    span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
-    const errorType = error.constructor?.name || '_OTHER';
+    span.setStatus({ code: SpanStatusCode.ERROR, message: error?.message });
+    const errorType = error?.constructor?.name || '_OTHER';
     span.setAttribute(SemanticConvention.ERROR_TYPE, errorType);
   }
 
