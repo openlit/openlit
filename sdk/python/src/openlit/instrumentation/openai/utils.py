@@ -40,6 +40,13 @@ from openlit._config import OpenlitConfig
 logger = logging.getLogger(__name__)
 
 
+def image_provider(server_address):
+    """Identify the provider from the image service host."""
+    if server_address in ("api.minimax.io", "api.minimax.cn"):
+        return "minimax"
+    return SemanticConvention.GEN_AI_SYSTEM_OPENAI
+
+
 def set_openai_request_span_attributes(
     span,
     operation_name,
@@ -58,7 +65,11 @@ def set_openai_request_span_attributes(
     attributes = {
         TELEMETRY_SDK_NAME: "openlit",
         SemanticConvention.GEN_AI_OPERATION: operation_name,
-        SemanticConvention.GEN_AI_PROVIDER_NAME: SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+        SemanticConvention.GEN_AI_PROVIDER_NAME: (
+            image_provider(server_address)
+            if operation_name == SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE
+            else SemanticConvention.GEN_AI_SYSTEM_OPENAI
+        ),
         SemanticConvention.SERVER_ADDRESS: server_address,
         SemanticConvention.SERVER_PORT: server_port,
         DEPLOYMENT_ENVIRONMENT: environment,
@@ -1963,10 +1974,16 @@ def common_image_logic(
     """
 
     # Calculate cost
-    images = scope._response_dict.get("data")
+    response_dict = scope._response_dict
+    images_data = response_dict.get("data")
+    provider = image_provider(scope._server_address)
+    if images_data is not None and provider == "minimax":
+        images_data = [
+            image for image in images_data if image.get("url") or image.get("b64_json")
+        ]
     image_count = (
-        len(images)
-        if images is not None
+        len(images_data)
+        if images_data is not None
         else handle_not_given(scope._kwargs.get("n"), 1)
     )
     cost = image_count * get_image_model_cost(
@@ -1980,7 +1997,7 @@ def common_image_logic(
     common_span_attributes(
         scope,
         SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+        provider,
         scope._server_address,
         scope._server_port,
         request_model,
@@ -2009,8 +2026,6 @@ def common_image_logic(
         scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_USER, request_user)
 
     # Extract response data
-    response_dict = scope._response_dict
-    images_data = response_dict.get("data", [])
     response_created = response_dict.get("created")
     response_size = response_dict.get("size")
     response_quality = response_dict.get("quality")
@@ -2129,7 +2144,7 @@ def common_image_logic(
         record_image_metrics(
             metrics,
             SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-            SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+            provider,
             scope._server_address,
             scope._server_port,
             request_model,
