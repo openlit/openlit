@@ -1,10 +1,12 @@
-import { InstrumentationBase, InstrumentationNodeModuleDefinition } from '@opentelemetry/instrumentation';
+import { InstrumentationBase, InstrumentationNodeModuleDefinition, InstrumentationNodeModuleFile } from '@opentelemetry/instrumentation';
 import { INSTRUMENTATION_PREFIX } from '../../constant';
-import { context } from '@opentelemetry/api';
+import { context, createContextKey } from '@opentelemetry/api';
 import { suppressTracing } from '@opentelemetry/core';
 import Config from '../../config';
 import S from '../../semantic-convention';
 import { SpeechSpan, observeStream } from './speech';
+
+const localBatch = createContextKey('openlit.gnani.local-batch');
 
 type Call = (...args: any[]) => any;
 
@@ -21,7 +23,23 @@ export default class GnaniInstrumentation extends InstrumentationBase {
       (exports) => {
         this._unwrap(exports, 'createGnani');
         this._unwrap(exports, 'Gnani');
-      });
+      }, ['gnani-ai/node', 'gnani-ai/dist/node.cjs', 'gnani-ai/dist/node.mjs'].map(file =>
+        new InstrumentationNodeModuleFile(file, ['>=0.2.2 <0.3'], (exports, version) => {
+          this._wrap(exports, 'createLocalBatchJob', (create: Call) => async (options: any) => {
+            const span = new SpeechSpan(this.tracer, version, new URL('https://api.vachana.ai'),
+              'speech_to_text', options.config?.model, 'batch');
+            try {
+              // The helper can PUT directly to a presigned URL through its private client.
+              const result = await span.active(() => context.with(
+                suppressTracing(context.active().setValue(localBatch, true)), () => create(options)));
+              span.set('gnani.batch.job.id', result.job_id);
+              span.set('gnani.batch.status', result.status);
+              span.finish();
+              return result;
+            } catch (error) { span.finish(error); throw error; }
+          });
+          return exports;
+        }, exports => { this._unwrap(exports, 'createLocalBatchJob'); })));
   }
 
   public manualPatch(exports: any) {
@@ -42,7 +60,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
         if (typeof original !== 'function') return;
         const call = original.bind(object);
         const decorated = decorate(call);
-        object[name] = (...args: any[]) => this.isEnabled() ? decorated(...args) : call(...args);
+        object[name] = (...args: any[]) => this.isEnabled() && !context.active().getValue(localBatch) ? decorated(...args) : call(...args);
       };
 
       for (const factory of ['transcription', 'transcriptionModel']) {

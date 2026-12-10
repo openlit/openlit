@@ -1,5 +1,6 @@
 """OpenTelemetry instrumentation for the Gnani speech SDK."""
 
+from functools import partial
 from importlib import import_module, metadata
 
 from opentelemetry import trace
@@ -10,6 +11,7 @@ from wrapt import wrap_function_wrapper
 from openlit._config import OpenlitConfig
 
 from . import stt
+from ._span import SpeechSpan
 
 
 class GnaniInstrumentor(BaseInstrumentor):
@@ -33,7 +35,7 @@ class GnaniInstrumentor(BaseInstrumentor):
             wrap_function_wrapper(cls, method, wrapper)
             self._hooks.append((cls, method))
 
-        stt.register(patch, tracer, version)
+        stt.register(patch, partial(SpeechSpan, tracer, version, settings=kwargs))
 
     def _uninstrument(self, **kwargs):
         for cls, method in reversed(self._hooks):

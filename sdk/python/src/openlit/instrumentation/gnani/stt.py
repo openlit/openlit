@@ -6,19 +6,15 @@ from weakref import WeakKeyDictionary
 
 from opentelemetry.instrumentation.utils import suppress_http_instrumentation
 
-from openlit._config import OpenlitConfig
 from openlit.semcov import SemanticConvention as S
-from ._span import SpeechSpan
 
 _BATCH_ACTIVE = ContextVar("openlit_gnani_batch_active", default=False)
 _DEFAULT_MODEL = "prisma-v2.5"
 
 
-def register(patch, tracer, version):
+def register(patch, make_span):
     """Install hooks only on the published Gnani client, never on global transports."""
-    speech = partial(
-        SpeechSpan, tracer, version, S.GEN_AI_OPERATION_TYPE_SPEECH_TO_TEXT
-    )
+    speech = partial(make_span, S.GEN_AI_OPERATION_TYPE_SPEECH_TO_TEXT)
     sessions = WeakKeyDictionary()
 
     def rest(wrapped, client, args, kwargs):
@@ -65,7 +61,7 @@ def register(patch, tracer, version):
             state, byte_count = session
             seconds = byte_count / (2 * client.sample_rate)
             state.put(S.GEN_AI_REQUEST_AUDIO_DURATION, seconds)
-            if OpenlitConfig.capture_message_content:
+            if state.capture:
                 state.text(
                     S.GEN_AI_OUTPUT_MESSAGES,
                     "assistant",
@@ -119,9 +115,7 @@ def register(patch, tracer, version):
             if submit
             else f"gnani.batch.{method}"
         )
-        state = SpeechSpan(
-            tracer, version, operation, model, "batch", getattr(owner, "base_url", None)
-        )
+        state = make_span(operation, model, "batch", getattr(owner, "base_url", None))
         if submit:
             state.put(
                 S.GEN_AI_REQUEST_AUDIO_LANGUAGE,

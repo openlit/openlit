@@ -25,8 +25,20 @@ _LOG = logging.getLogger(__name__)
 class SpeechSpan:
     """One public request or realtime session. Never retain audio or request headers."""
 
-    def __init__(self, tracer, version, operation, model, transport, address):
+    def __init__(
+        self, tracer, version, operation, model, transport, address, *, settings
+    ):
         endpoint = urlsplit(address or "https://api.vachana.ai")
+        self.capture = settings.get(
+            "capture_message_content", Config.capture_message_content
+        )
+        self.pricing = settings.get("pricing_info", Config.pricing_info)
+        self.events = not settings.get("disable_events", Config.disable_events)
+        self.metrics = (
+            {}
+            if settings.get("disable_metrics", Config.disable_metrics)
+            else Config.metrics_dict
+        )
         self.started = monotonic()
         self.first_chunk = None
         self.ended = False
@@ -42,8 +54,8 @@ class SpeechSpan:
             S.GEN_AI_SDK_VERSION: version,
             "gnani.transport": transport,
             "telemetry.sdk.name": "openlit",
-            "service.name": Config.application_name,
-            "deployment.environment": Config.environment,
+            "service.name": settings.get("application_name", Config.application_name),
+            "deployment.environment": settings.get("environment", Config.environment),
         }
         if model:
             self.attrs[S.GEN_AI_REQUEST_MODEL] = model
@@ -70,7 +82,7 @@ class SpeechSpan:
 
     def text(self, key, role, value):
         """Capture a bounded text part only when enabled."""
-        if Config.capture_message_content and isinstance(value, str) and value:
+        if self.capture and isinstance(value, str) and value:
             self.put(
                 key,
                 json.dumps(
@@ -93,7 +105,7 @@ class SpeechSpan:
 
     def audio_cost(self, units):
         """Price observed units using an explicitly configured USD rate."""
-        rate = (Config.pricing_info or {}).get("audio", {}).get(self.model)
+        rate = (self.pricing or {}).get("audio", {}).get(self.model)
         if (
             isinstance(rate, (int, float))
             and isfinite(rate)
@@ -116,13 +128,13 @@ class SpeechSpan:
             if cost is not None and not error_type:
                 set_span_cost(self.span, cost)
             self.span.set_attributes(self.attrs)
-            if not Config.disable_events:
+            if self.events:
                 _logs.get_logger(__name__).emit(
                     event_name=S.GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS,
                     context=trace.set_span_in_context(self.span),
                     attributes=self.attrs,
                 )
-            metrics = Config.metrics_dict if not Config.disable_metrics else {}
+            metrics = self.metrics
             if metrics:
                 attrs = create_metrics_attributes(
                     operation=self.operation,
@@ -131,8 +143,8 @@ class SpeechSpan:
                     server_port=self.attrs[S.SERVER_PORT],
                     request_model=self.model,
                     response_model=self.attrs.get(S.GEN_AI_RESPONSE_MODEL),
-                    service_name=Config.application_name,
-                    deployment_environment=Config.environment,
+                    service_name=self.attrs["service.name"],
+                    deployment_environment=self.attrs["deployment.environment"],
                     error_type=error_type,
                 )
                 for key, value in (

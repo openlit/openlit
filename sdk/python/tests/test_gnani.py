@@ -182,3 +182,25 @@ async def test_realtime_counts_sent_pcm_and_ends_once(traces, monkeypatch):
     (span,) = traces.get_finished_spans()
     assert span.attributes["gen_ai.request.audio_duration"] == 1
     assert span.attributes["gen_ai.usage.cost"] == 0.01
+
+
+def test_direct_instrumentation_honors_content_opt_out(monkeypatch):
+    OpenlitConfig()
+    monkeypatch.setattr(OpenlitConfig, "capture_message_content", True)
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    instrumentor = get_instrumentor_class("gnani")()
+    instrumentor.instrument(tracer_provider=provider, capture_message_content=False)
+    try:
+        monkeypatch.setattr(
+            "requests.post",
+            lambda *a, **kw: Mock(
+                status_code=200, json=lambda: {"transcript": "private"}
+            ),
+        )
+        stt.GnaniSTTClient(api_key="unused").transcribe_bytes(b"clip")
+        (span,) = exporter.get_finished_spans()
+        assert "gen_ai.output.messages" not in span.attributes
+    finally:
+        instrumentor.uninstrument()
