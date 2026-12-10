@@ -9,19 +9,27 @@ export async function register() {
 		console.log("🚀 Starting server initialization...");
 
 		try {
-			// Run ClickHouse migrations before server starts
+			// Run ClickHouse migrations in the background: with many or
+			// unreachable database configs they can take minutes, and the
+			// server must not wait for them before taking traffic. A config
+			// that is not migrated here is migrated by its next connection check.
 			const { runClickhouseMigrationsForAllConfigs } = await import(
 				"@/lib/platform/clickhouse/helpers"
 			);
 
-			console.log("📦 Running ClickHouse migrations...");
-			const { migrated, failed } = await runClickhouseMigrationsForAllConfigs();
-			if (failed) {
-				console.error(
-					`❌ ClickHouse migrations failed for ${failed} database config(s); they will retry on the next connection check`
-				);
-			}
-			console.log(`✅ ClickHouse migrations completed for ${migrated} database config(s)`);
+			console.log("📦 Running ClickHouse migrations in the background...");
+			void runClickhouseMigrationsForAllConfigs()
+				.then(({ migrated, failed }) => {
+					if (failed) {
+						console.error(
+							`❌ ClickHouse migrations failed for ${failed} database config(s); they will retry on the next connection check`
+						);
+					}
+					console.log(`✅ ClickHouse migrations completed for ${migrated} database config(s)`);
+				})
+				.catch((error) => {
+					console.error("❌ Error running ClickHouse migrations on startup:", error);
+				});
 		} catch (error) {
 			console.error("❌ Error running ClickHouse migrations on startup:", error);
 			// Don't throw - allow server to start even if migrations fail

@@ -20,6 +20,8 @@ import {
 	pingClickhouse,
 	runClickhouseMigrations,
 	runClickhouseMigrationsForAllConfigs,
+	STARTUP_MIGRATION_CONCURRENCY,
+	STARTUP_PING_TIMEOUT_MS,
 } from "@/lib/platform/clickhouse/helpers";
 
 describe("ClickHouse migration helpers", () => {
@@ -96,6 +98,14 @@ describe("ClickHouse migration helpers", () => {
 	});
 
 	describe("runClickhouseMigrationsForAllConfigs", () => {
+		beforeEach(() => {
+			mockDataCollector.mockResolvedValue({ data: true });
+		});
+
+		afterEach(() => {
+			jest.useRealTimers();
+		});
+
 		it("migrates every config and keeps going past a failing one", async () => {
 			mockGetAllDBConfigsInternal.mockResolvedValue([
 				{ id: "db-org1" },
@@ -114,6 +124,49 @@ describe("ClickHouse migration helpers", () => {
 				"db-org3",
 			]);
 			expect(result).toEqual({ migrated: 2, failed: 1 });
+		});
+
+		it("skips migrations for a config that does not answer the ping", async () => {
+			mockGetAllDBConfigsInternal.mockResolvedValue([{ id: "db-down" }, { id: "db-up" }]);
+			mockDataCollector.mockImplementation(async (_params: unknown, _type: string, id: string) =>
+				id === "db-down" ? { err: "ECONNREFUSED", data: false } : { data: true }
+			);
+
+			const result = await runClickhouseMigrationsForAllConfigs();
+
+			expect(mockMigrations.mock.calls.map(([id]) => id)).toEqual(["db-up"]);
+			expect(result).toEqual({ migrated: 1, failed: 1 });
+		});
+
+		it("gives up on a ping that hangs instead of waiting for the client timeout", async () => {
+			jest.useFakeTimers();
+			mockGetAllDBConfigsInternal.mockResolvedValue([{ id: "db-hang" }]);
+			mockDataCollector.mockReturnValue(new Promise(() => {}));
+
+			const run = runClickhouseMigrationsForAllConfigs();
+			await jest.advanceTimersByTimeAsync(STARTUP_PING_TIMEOUT_MS);
+
+			await expect(run).resolves.toEqual({ migrated: 0, failed: 1 });
+			expect(mockMigrations).not.toHaveBeenCalled();
+		});
+
+		it("migrates several configs at once, up to the concurrency limit", async () => {
+			const configs = Array.from({ length: STARTUP_MIGRATION_CONCURRENCY * 2 }, (_, i) => ({ id: `db-${i}` }));
+			mockGetAllDBConfigsInternal.mockResolvedValue(configs);
+			let running = 0;
+			let maxRunning = 0;
+			mockMigrations.mockImplementation(async () => {
+				running += 1;
+				maxRunning = Math.max(maxRunning, running);
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				running -= 1;
+			});
+
+			const result = await runClickhouseMigrationsForAllConfigs();
+
+			expect(mockMigrations).toHaveBeenCalledTimes(configs.length);
+			expect(maxRunning).toBe(STARTUP_MIGRATION_CONCURRENCY);
+			expect(result).toEqual({ migrated: configs.length, failed: 0 });
 		});
 
 		it("does nothing when no configs exist", async () => {
