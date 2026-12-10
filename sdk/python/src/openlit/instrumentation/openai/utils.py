@@ -234,6 +234,39 @@ def format_content(messages):
     return "\n".join(formatted_messages)
 
 
+def _tool_arguments(arguments):
+    """Keep structured arguments and preserve malformed JSON for inspection."""
+    if isinstance(arguments, str):
+        try:
+            return json.loads(arguments)
+        except (ValueError, RecursionError):
+            return {"raw": arguments}
+    return arguments
+
+
+def _assistant_function_calls(message):
+    """Yield the Chat Completions function calls carried alongside content."""
+    calls = (
+        message.get("tool_calls")
+        if isinstance(message, dict)
+        else getattr(message, "tool_calls", None)
+    )
+    if not isinstance(calls, (list, tuple)):
+        return
+    for tool_call in calls:
+        call = response_as_dict(tool_call)
+        if not isinstance(call, dict) or call.get("type") != "function":
+            continue
+        function = response_as_dict(call.get("function"))
+        if isinstance(function, dict):
+            yield {
+                "type": "tool_call",
+                "id": call.get("id", ""),
+                "name": function.get("name", ""),
+                "arguments": _tool_arguments(function.get("arguments", {})),
+            }
+
+
 def build_input_messages(messages):
     """
     Convert OpenAI request messages to OTel input message structure.
@@ -354,6 +387,9 @@ def build_input_messages(messages):
                 # Simple string content
                 parts.append({"type": "text", "content": content})
 
+            if role == "assistant":
+                parts.extend(_assistant_function_calls(message))
+
             # Handle tool_call_id for tool role messages
             if role == "tool":
                 tool_call_id = (
@@ -443,19 +479,12 @@ def build_output_messages(response_text, finish_reason, tool_calls=None):
                                 else getattr(tool_call, "arguments", {})
                             )
 
-                        # Parse arguments if it's a string
-                        if isinstance(tool_args, str):
-                            try:
-                                tool_args = json.loads(tool_args)
-                            except Exception:
-                                tool_args = {"raw": tool_args}
-
                         parts.append(
                             {
                                 "type": "tool_call",
                                 "id": tool_id,
                                 "name": tool_name,
-                                "arguments": tool_args,
+                                "arguments": _tool_arguments(tool_args),
                             }
                         )
                     except Exception as e:
