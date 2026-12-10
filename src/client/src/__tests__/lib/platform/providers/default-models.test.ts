@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'bf16',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -153,6 +153,35 @@ describe('default-models', () => {
       outputPricePerMToken: 0.1785,
     });
     for (const model of runcrateModels) {
+      expect(model.capabilities).toContain('streaming');
+    }
+  });
+
+  it('seeds BF16 with 1M-context open-weight chat models', () => {
+    const bf16Provider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'bf16');
+    expect(bf16Provider).toEqual(
+      expect.objectContaining({
+        displayName: 'BF16',
+        requiresVault: true,
+      })
+    );
+
+    const bf16Models = DEFAULT_MODELS_BY_PROVIDER.bf16;
+    expect(bf16Models.map((m) => m.id)).toEqual([
+      'deepseek/deepseek-v4.1-flash-uncensored',
+      'deepseek/deepseek-v4.1-flash-uncensored-fast',
+      'qwen/qwen4-35b-a3b-uncensored',
+      'zai-org/glm-5.3-flash-uncensored',
+      'zai-org/glm-5.3-uncensored',
+      'moonshotai/kimi-k3.1-pro-uncensored',
+    ]);
+    expect(bf16Models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash-uncensored')).toMatchObject({
+      contextWindow: 1048576,
+      inputPricePerMToken: 0.26,
+      outputPricePerMToken: 1.0,
+      cacheReadPricePerMToken: 0.045,
+    });
+    for (const model of bf16Models) {
       expect(model.capabilities).toContain('streaming');
     }
   });

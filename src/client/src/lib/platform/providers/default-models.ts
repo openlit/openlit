@@ -168,6 +168,14 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "bf16", displayName: "BF16", description: "OpenAI-compatible 1M-context inference for open-weight coding models", requiresVault: true,
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 131072, step: 1, default: 4096, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
 		providerId: "openai-compatible", displayName: "OpenAI-compatible", description: "Self-hosted or local server that speaks the OpenAI API, such as Ollama, vLLM or LM Studio", requiresVault: false,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
@@ -1423,6 +1431,63 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
 			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// BF16 model IDs and per-token USD/1M pricing from GET https://api.bf16.ai/v1/models.
+	bf16: [
+		{
+			id: "deepseek/deepseek-v4.1-flash-uncensored",
+			displayName: "DeepSeek V4.1 Flash Uncensored",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0.26,
+			outputPricePerMToken: 1.0,
+			cacheReadPricePerMToken: 0.045,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
+		{
+			id: "deepseek/deepseek-v4.1-flash-uncensored-fast",
+			displayName: "DeepSeek V4.1 Flash Uncensored Fast",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0.28,
+			outputPricePerMToken: 1.12,
+			cacheReadPricePerMToken: 0.055,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
+		{
+			id: "qwen/qwen4-35b-a3b-uncensored",
+			displayName: "Qwen4 35B A3B Uncensored",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0.058,
+			outputPricePerMToken: 0.34,
+			cacheReadPricePerMToken: 0.02,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
+		{
+			id: "zai-org/glm-5.3-flash-uncensored",
+			displayName: "GLM 5.3 Flash Uncensored",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0.3,
+			outputPricePerMToken: 1.12,
+			cacheReadPricePerMToken: 0.065,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
+		{
+			id: "zai-org/glm-5.3-uncensored",
+			displayName: "GLM 5.3 Uncensored",
+			contextWindow: 1048576,
+			inputPricePerMToken: 1.35,
+			outputPricePerMToken: 4.2,
+			cacheReadPricePerMToken: 0.25,
+			capabilities: ["function-calling", "streaming", "thinking"],
+		},
+		{
+			id: "moonshotai/kimi-k3.1-pro-uncensored",
+			displayName: "Kimi K3.1 Pro Uncensored",
+			contextWindow: 1048576,
+			inputPricePerMToken: 1.95,
+			outputPricePerMToken: 6.9,
+			cacheReadPricePerMToken: 0.28,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
 		},
 	],
 };

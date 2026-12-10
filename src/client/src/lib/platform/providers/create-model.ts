@@ -52,6 +52,7 @@ const providerFactories: Record<string, ProviderFactory> = {
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
 	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
 	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
+	bf16: (apiKey) => createOpenAI({ baseURL: "https://api.bf16.ai/v1", apiKey }),
 };
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);

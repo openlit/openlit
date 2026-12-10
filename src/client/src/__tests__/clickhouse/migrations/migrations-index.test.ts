@@ -32,6 +32,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/seed-google-media-models-migration",
   "@/clickhouse/migrations/seed-atlascloud-provider-migration",
   "@/clickhouse/migrations/seed-runcrate-provider-migration",
+  "@/clickhouse/migrations/seed-bf16-provider-migration",
   "@/clickhouse/migrations/encrypt-vault-values-migration",
   "@/clickhouse/migrations/add-chat-conversation-type-migration",
   "@/clickhouse/migrations/add-chat-message-model-attribution-migration",
@@ -180,5 +181,22 @@ describe("ClickHouse migration orchestration", () => {
       'ClickHouse migration "seed-runcrate-provider" failed: seed failed',
     );
     expect(mockMigration).toHaveBeenCalledTimes(31);
+  });
+
+  it("seeds BF16 after Runcrate and stops if it fails", async () => {
+    let callCount = 0;
+    mockMigration.mockImplementation(async () => {
+      callCount += 1;
+      // Runcrate seed (31), then seed-bf16-provider.
+      if (callCount === 32) return { err: "seed failed" };
+      return { migrationExist: true };
+    });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-bf16-provider" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(32);
   });
 });
