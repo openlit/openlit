@@ -1,0 +1,140 @@
+import { InstrumentationBase, InstrumentationNodeModuleDefinition } from '@opentelemetry/instrumentation';
+import { INSTRUMENTATION_PREFIX } from '../../constant';
+import { context } from '@opentelemetry/api';
+import { suppressTracing } from '@opentelemetry/core';
+import Config from '../../config';
+import S from '../../semantic-convention';
+import { SpeechSpan, observeStream } from './speech';
+
+type Call = (...args: any[]) => any;
+
+export default class GnaniInstrumentation extends InstrumentationBase {
+  private readonly providers = new WeakSet<object>();
+
+  constructor() {
+    super(`${INSTRUMENTATION_PREFIX}/instrumentation-gnani`, '1.0.0', {});
+  }
+
+  protected init() {
+    return new InstrumentationNodeModuleDefinition('gnani-ai', ['>=0.2.2 <0.3'],
+      (exports, version) => { this.patchModule(exports, version); return exports; },
+      (exports) => {
+        this._unwrap(exports, 'createGnani');
+        this._unwrap(exports, 'Gnani');
+      });
+  }
+
+  public manualPatch(exports: any) {
+    this.patchModule(exports);
+  }
+
+  private patchModule(exports: any, version?: string) {
+    const instrument = (client: any, settings?: any) => {
+      if (!client || this.providers.has(client)) return client;
+      this.providers.add(client);
+      let endpoint: URL;
+      try { endpoint = new URL(settings?.baseURL ?? 'https://api.vachana.ai'); } catch { return client; }
+      const start = (model: string | undefined, transport: string, operation = 'speech_to_text') =>
+        new SpeechSpan(this.tracer, version, endpoint, operation, model, transport);
+      // Methods live on each instance. Let unreachable models and clients be collected.
+      const wrap = (object: any, name: string, decorate: (call: Call) => Call) => {
+        const original = object?.[name];
+        if (typeof original !== 'function') return;
+        const call = original.bind(object);
+        const decorated = decorate(call);
+        object[name] = (...args: any[]) => this.isEnabled() ? decorated(...args) : call(...args);
+      };
+
+      for (const factory of ['transcription', 'transcriptionModel']) {
+        wrap(client, factory, make => (model: string) => {
+          const result = make(model);
+          for (const method of ['doGenerate', 'doStream']) {
+            wrap(result, method, call => async (input) => {
+              const streaming = method === 'doStream';
+              const span = start(model, streaming ? 'websocket' : 'rest');
+              span.set('gen_ai.request.audio.language', input?.providerOptions?.gnani?.language_code ??
+                (model === 'prisma-v3.0' ? 'indic-auto' : 'en-IN'));
+              try {
+                const response = await span.active(() => call(input));
+                if (streaming) {
+                  let seconds: number | undefined;
+                  response.stream = observeStream<any>(response.stream, (part) => {
+                    if (part.type === 'error') span.finish(new Error());
+                    if (part.type === 'transcript-final') span.chunk();
+                    if (part.type === 'finish') {
+                      seconds = part.durationInSeconds;
+                      span.set(S.GEN_AI_REQUEST_AUDIO_DURATION, seconds);
+                      span.text(S.GEN_AI_OUTPUT_MESSAGES, 'assistant', part.text);
+                    }
+                  }, error => span.finish(error, seconds));
+                } else {
+                  span.set(S.GEN_AI_RESPONSE_ID, response.providerMetadata?.gnani?.requestId);
+                  span.set(S.GEN_AI_RESPONSE_MODEL, response.response?.modelId);
+                  span.text(S.GEN_AI_OUTPUT_MESSAGES, 'assistant', response.text);
+                  span.finish();
+                }
+                return response;
+              } catch (error) { span.finish(error); throw error; }
+            });
+          }
+          return result;
+        });
+      }
+
+      wrap(client.stt?.realtime, 'connect', connect => async (options) => {
+        const span = start(options.model, 'websocket');
+        let bytes = 0;
+        const text: string[] = [];
+        try {
+          const session = await span.active(() => connect(options));
+          const rate = session.connected?.config?.sample_rate ?? options.sampleRate ?? 16000;
+          span.set(S.GEN_AI_RESPONSE_ID, session.connected?.request_id);
+          span.set('gen_ai.request.audio.language', session.connected?.config?.language_code);
+          const finish = (error?: unknown) => {
+            span.text(S.GEN_AI_OUTPUT_MESSAGES, 'assistant', text.join(' '));
+            span.set(S.GEN_AI_REQUEST_AUDIO_DURATION, bytes / (2 * rate));
+            span.finish(error, bytes / (2 * rate));
+          };
+          wrap(session, 'sendAudio', send => async pcm => {
+            try { await send(pcm); bytes += pcm.byteLength; }
+            catch (error) { finish(error); throw error; }
+          });
+          session.events = observeStream<any>(session.events, event => {
+            if (event.type === 'transcript') {
+              span.chunk();
+              if (Config.captureMessageContent && event.text) text.push(event.text);
+            } else if (event.type === 'error') finish(new Error());
+          }, finish);
+          wrap(session, 'close', close => () => { try { return close(); } finally { finish(); } });
+          return session;
+        } catch (error) { span.finish(error); throw error; }
+      });
+
+      // Signed upload and download URLs are credentials, including their query strings.
+      for (const method of ['upload', 'transcript']) {
+        wrap(client.stt?.batch, method, call => (...args) =>
+          context.with(suppressTracing(context.active()), () => call(...args)));
+      }
+      for (const method of ['create', 'createUpload', 'start', 'get', 'wait', 'cancel', 'files', 'list']) {
+        wrap(client.stt?.batch, method, call => async (...args) => {
+          const submit = method === 'create' || method === 'createUpload';
+          const span = start(args[0]?.config?.model, 'batch', submit ? 'speech_to_text' : `gnani.batch.${method}`);
+          span.set('gen_ai.request.audio.language', args[0]?.config?.language_code);
+          try {
+            const response = await span.active(() => call(...args));
+            span.set('gnani.batch.job.id', response?.job_id);
+            span.set('gnani.batch.status', response?.status);
+            span.finish();
+            return response;
+          } catch (error) { span.finish(error); throw error; }
+        });
+      }
+      return client;
+    };
+    instrument(exports.gnani);
+    this._wrap(exports, 'createGnani', (create: Call) => (...args: any[]) => instrument(create(...args), args[0]));
+    this._wrap(exports, 'Gnani', (Constructor: any) => class extends Constructor {
+      constructor(...args: any[]) { super(...args); instrument(this, args[0]); }
+    });
+  }
+}

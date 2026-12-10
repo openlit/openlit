@@ -57,3 +57,22 @@ jobs:
 
     - name: Jest
       run: npm test
+
+  gnani:
+    name: Gnani SDK / Node 22
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --prefix tests/gnani --no-save --package-lock=false gnani-ai@0.2.2
+      - run: node --test tests/gnani/*.cjs
+      - run: GNANI_TEST_ESM=1 node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --test tests/gnani/*.cjs
