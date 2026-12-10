@@ -10,6 +10,7 @@ import {
 	dataCollector,
 } from "./common";
 import {
+	agentScopeTraceIdsSql,
 	dateTruncGroupingLogic,
 	getFilterWhereCondition,
 } from "@/helpers/server/platform";
@@ -169,6 +170,12 @@ function buildWhere(params: MetricParams, table: FilterTable) {
 		);
 	}
 
+	// A named agent's logs are the ones correlated with its traces. Metrics
+	// carry no TraceId, so they stay scoped to the service.
+	if (table === "logs") {
+		const agentTraces = agentScopeTraceIdsSql(params);
+		if (agentTraces) where.push(`TraceId IN (${agentTraces})`);
+	}
 	if (table === "logs" && selected.traceIds?.length) {
 		where.push(`TraceId IN (${inList(selected.traceIds)})`);
 	}
