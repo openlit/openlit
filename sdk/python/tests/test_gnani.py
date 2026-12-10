@@ -275,6 +275,7 @@ def test_inference_event_inherits_custom_attributes_and_span(traces, monkeypatch
     )
     stt.GnaniSTTClient(api_key="unused").transcribe_bytes(b"audio")
     (span,) = traces.get_finished_spans()
-    ((attrs, span_id),) = events
+    assert len(events) == 1
+    attrs, span_id = events[0]
     assert attrs["app.team"] == "voice"
     assert span_id == span.context.span_id
