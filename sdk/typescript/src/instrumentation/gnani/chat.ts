@@ -44,7 +44,7 @@ export function traceEvon(tracer: Tracer, version: string | undefined, endpoint:
       span.set(S.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, usage.prompt_tokens_details?.cached_tokens);
       span.set(S.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS, usage.completion_tokens_details?.reasoning_tokens);
       const rate = Config.pricingInfo?.chat?.[input.model] as Record<string, unknown> | undefined;
-      if ([usage.prompt_tokens, usage.completion_tokens, rate?.promptPrice, rate?.completionPrice].every(
+      if ([usage.prompt_tokens, usage.completion_tokens, rate?.promptPrice, rate?.completionPrice, rate?.cacheReadPrice ?? 0].every(
         x => typeof x === 'number' && Number.isFinite(x) && x >= 0)) {
         cost = Helper.getChatModelCost(input.model, Config.pricingInfo, usage.prompt_tokens, usage.completion_tokens,
           usage.prompt_tokens_details?.cached_tokens, 0, true);
@@ -87,15 +87,30 @@ export function traceEvon(tracer: Tracer, version: string | undefined, endpoint:
     if (!input.stream || typeof data?.[Symbol.asyncIterator] !== 'function') {
       observe(data); finish(); return data;
     }
-    const iterate = data[Symbol.asyncIterator].bind(data);
-    const abort = () => finish();
+    // Native tee() and Symbol.asyncIterator both use the same iterator factory.
+    const key = typeof data.iterator === 'function' ? 'iterator' : Symbol.asyncIterator;
+    const iterate = data[key].bind(data);
+    let reading = false;
+    const abort = () => { if (!reading) finish(); };
     data.controller?.signal.addEventListener('abort', abort, { once: true });
     if (data.controller?.signal.aborted) finish();
-    data[Symbol.asyncIterator] = async function* () {
+    data[key] = async function* () {
+      const iterator = iterate();
       try {
-        for await (const chunk of { [Symbol.asyncIterator]: iterate }) { observe(chunk); yield chunk; }
+        while (true) {
+          reading = true;
+          const step = await iterator.next();
+          reading = false;
+          if (step.done) return;
+          observe(step.value);
+          yield step.value;
+        }
       } catch (error) { finish(error); throw error; }
-      finally { data.controller?.signal.removeEventListener('abort', abort); finish(); }
+      finally {
+        reading = false;
+        data.controller?.signal.removeEventListener('abort', abort);
+        try { await iterator.return?.(); } finally { finish(); }
+      }
     };
     return data;
   };
@@ -108,6 +123,12 @@ export function traceEvon(tracer: Tracer, version: string | undefined, endpoint:
     return new Proxy(pending, {
       get(target, prop) {
         if (prop === 'then' || prop === 'catch' || prop === 'finally') return (...args: any[]) => parsed()[prop](...args);
+        if (prop === '_thenUnwrap') return (transform: (data: any, props: any) => any) => {
+          const next = target._thenUnwrap((data: any, props: any) => transform(result(data), props));
+          // Structured chat helpers delegate here. Only observe status until the caller parses the body.
+          next.asResponse().catch((error: unknown) => finish(error));
+          return next;
+        };
         if (prop === 'asResponse') return () => target.asResponse().then((response: any) => { finish(); return response; }, failed);
         if (prop === 'withResponse') return () => target.withResponse().then((value: any) => { result(value.data); return value; }, failed);
         const value = target[prop];

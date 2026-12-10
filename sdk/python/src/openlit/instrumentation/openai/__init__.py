@@ -219,20 +219,26 @@ class OpenAIInstrumentor(BaseInstrumentor):
             ),
         )
 
-        if kwargs.get("gnani_only"):
-            return
-
         # chat completions parse
-        wrap_function_wrapper(
+        _safe_wrap(
             "openai.resources.chat.completions",
             "Completions.parse",
-            chat_completions_parse(*sa),
+            route_chat(chat_completions_parse(*sa), tracer, version, settings),
         )
-        wrap_function_wrapper(
+        _safe_wrap(
             "openai.resources.chat.completions",
             "AsyncCompletions.parse",
-            async_chat_completions_parse(*sa),
+            route_chat(
+                async_chat_completions_parse(*sa),
+                tracer,
+                version,
+                settings,
+                asynchronous=True,
+            ),
         )
+
+        if kwargs.get("gnani_only"):
+            return
 
         # responses
         wrap_function_wrapper(

@@ -60,3 +60,33 @@ test('provider opt-outs and exact-host detection do not route a lookalike to Gna
     assert.equal(exporter.getFinishedSpans().length, before + 1);
   } finally { Config.disabledInstrumentors = []; }
 });
+
+test('structured results and tee observe one result and midstream failures are errors', async () => {
+  const { OpenAI } = process.env.GNANI_TEST_ESM ? await import('openai') : require('openai');
+  const usage = {prompt_tokens: 7, completion_tokens: 4};
+  const body = {id: 'id', model: 'evon-v3.5', usage, choices: [
+    {index: 0, message: {role: 'assistant', content: 'hi', reasoning: 'hidden-marker'}, finish_reason: 'stop'}]};
+  let fail = false;
+  const client = new OpenAI({apiKey:'dummy',baseURL:'https://api.vachana.ai/v1',fetch: async (_, init) => {
+    if (!JSON.parse(init.body).stream) return Response.json(body);
+    const value = fail ? { error: {message: 'private-error'} } : { ...body, choices: [] };
+    return new Response('data: '+JSON.stringify(value)+'\n\ndata: [DONE]\n\n', {headers:{'content-type':'text/event-stream'}});
+  }});
+  const input = {model:body.model, messages:[{role:'user',content:'hi'}]};
+  const before = exporter.getFinishedSpans().length;
+  Config.captureMessageContent = true;
+  try {
+    const result = await client.chat.completions.parse({...input,stream:false});
+    assert.equal(result.choices[0].message.content,'hi');
+    const [left,right] = (await client.chat.completions.create({...input,stream:true})).tee();
+    const collect = async s => {const out=[];for await(const chunk of s)out.push(chunk);return out;};
+    assert.deepEqual(await collect(left),await collect(right));
+    fail = true;
+    await assert.rejects(async () => collect(await client.chat.completions.create({...input,stream:true})));
+    const spans = exporter.getFinishedSpans().slice(before);
+    assert.equal(spans.length,3);
+    assert.equal(spans[1].attributes['gen_ai.usage.input_tokens'],7);
+    assert.equal(spans[2].status.code,2);
+    assert.doesNotMatch(JSON.stringify(spans.map(s=>s.attributes)),/hidden-marker|private-error/);
+  } finally { Config.captureMessageContent = false; }
+});

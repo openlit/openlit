@@ -1,5 +1,6 @@
 """Exercise Evon's public OpenAI-compatible clients without a service key."""
 
+# pylint: disable=missing-function-docstring
 import json
 
 from importlib import import_module
@@ -22,7 +23,7 @@ USAGE = {"prompt_tokens": 7, "completion_tokens": 4, "total_tokens": 11}
 
 
 @pytest.fixture(name="traces")
-def fixture_traces():
+def fixture_traces(request):
     OpenlitConfig()
     provider = TracerProvider()
     exporter = InMemorySpanExporter()
@@ -32,7 +33,13 @@ def fixture_traces():
         tracer_provider=provider,
         disable_metrics=True,
         disable_events=True,
-        pricing_info={"chat": {"evon-v3.5": {"promptPrice": 1, "completionPrice": 2}}},
+        pricing_info={
+            "chat": {
+                "evon-v3.5": getattr(
+                    request, "param", {"promptPrice": 1, "completionPrice": 2}
+                )
+            }
+        },
     )
     yield exporter
     instrumentor.uninstrument()
@@ -171,3 +178,60 @@ def test_shared_openai_hook_respects_provider_opt_out(
         )
     finally:
         instrumentor.uninstrument()
+
+
+def test_structured_and_raw_helpers_observe_only_public_message_fields(traces):
+    host = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(
+                200,
+                json={
+                    "id": "id",
+                    "model": "evon-v3.5",
+                    "created": 1,
+                    "usage": USAGE,
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": "hello",
+                                "reasoning": "hidden reasoning marker",
+                            },
+                        }
+                    ],
+                },
+            )
+        )
+    )
+    with openai.OpenAI(api_key="dummy", base_url=HOST, http_client=host) as client:
+        parsed = client.chat.completions.parse(**REQUEST)
+        assert parsed.choices[0].message.content == "hello"
+        raw = client.chat.completions.with_raw_response.create(**REQUEST, stream=False)
+        assert raw.parse().choices[0].message.content == "hello"
+    spans = traces.get_finished_spans()
+    assert len(spans) == 2
+    for span in spans:
+        check(span)
+
+
+@pytest.mark.parametrize(
+    "traces",
+    [
+        1,
+        {"promptPrice": float("inf"), "completionPrice": 1},
+        {"promptPrice": 1, "completionPrice": 1, "cacheReadPrice": -1},
+    ],
+    indirect=True,
+)
+def test_invalid_optional_pricing_leaves_the_provider_result_intact(traces):
+    with openai.OpenAI(
+        api_key="dummy",
+        base_url=HOST,
+        http_client=httpx.Client(transport=httpx.MockTransport(response)),
+    ) as client:
+        result = client.chat.completions.create(**REQUEST, stream=False)
+    assert result.id == "id"
+    (span,) = traces.get_finished_spans()
+    assert "gen_ai.usage.cost" not in span.attributes

@@ -145,6 +145,8 @@ client.chat.completions.create({
 </Tab>
 </Tabs>
 
+Use Node’s `.withResponse()` when you need both headers and usage. Calling `.asResponse()` completes the span at the HTTP headers and leaves the body unread.
+
 For [streaming usage](https://docs.gnani.ai/api/LLM/streaming), request `stream_options.include_usage` and consume the terminal chunk, which can have no choices. OpenLIT emits the token counts the provider reports. Completion tokens already include reasoning. Raw reasoning is never captured. Tool-call count is available with content capture off. Prompt, reply, and tool arguments follow the content-capture setting.
 
 To estimate cost, configure `chat["evon-v3.5"].promptPrice` and `completionPrice` in USD per 1,000 tokens. If the provider reports cached inputs, a configured `cacheReadPrice` applies to those tokens. Costs are omitted without both configured rates and reported usage. Adding `gnani` to the disabled instrumentors disables both speech and chat.

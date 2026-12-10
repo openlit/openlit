@@ -1,6 +1,9 @@
 """Observe Evon through the OpenAI chat resource shared by both Python clients."""
 
 import json
+from inspect import iscoroutinefunction
+from math import isfinite
+from functools import wraps
 from weakref import finalize
 
 from openlit.__helpers import (
@@ -75,13 +78,23 @@ class EvonCall:
                     None,
                 ),
             )
-            rate = (self.span.pricing or {}).get("chat", {}).get(self.span.model, {})
+            pricing = self.span.pricing
+            table = pricing.get("chat") if isinstance(pricing, dict) else None
+            rate = table.get(self.span.model) if isinstance(table, dict) else None
             if (
-                inputs is not None
+                isinstance(rate, dict)
+                and inputs is not None
                 and outputs is not None
                 and all(
-                    isinstance(rate.get(k), (int, float)) and rate[k] >= 0
-                    for k in ("promptPrice", "completionPrice")
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and isfinite(value)
+                    and value >= 0
+                    for value in (
+                        rate.get("promptPrice"),
+                        rate.get("completionPrice"),
+                        rate.get("cacheReadPrice", 0),
+                    )
                 )
             ):
                 self.cost = get_chat_model_cost(
@@ -131,12 +144,33 @@ class EvonCall:
 
     def result(self, result, streaming, asynchronous=False):
         """Keep the SDK's Stream, context manager, response and close methods intact."""
+        # Raw response helpers defer parsing to the application. Do not read the body here.
+        if callable(getattr(result, "parse", None)) and hasattr(
+            result, "http_response"
+        ):
+            abandoned = finalize(result, self.end)
+            parsed = False
+
+            def after(value):
+                nonlocal parsed
+                if not parsed:
+                    parsed = True
+                    abandoned.detach()
+                    self.result(value, streaming, asynchronous)
+                return value
+
+            result.parse = self.after(result.parse, after)
+            if hasattr(result, "close"):
+                result.close = self.after(
+                    result.close, lambda value: self.end() or value
+                )
+            return result
         if not streaming or not hasattr(result, "_iterator"):
             self.observe(result)
             self.end()
             return result
         iterator = result._iterator
-        close = result.close
+        result.close = self.after(result.close, lambda value: self.end() or value)
         finalize(result, self.end)
         if asynchronous:
 
@@ -151,13 +185,7 @@ class EvonCall:
                 finally:
                     self.end()
 
-            async def close_async():
-                try:
-                    return await close()
-                finally:
-                    self.end()
-
-            result._iterator, result.close = read(), close_async
+            result._iterator = read()
         else:
 
             def read_sync():
@@ -171,14 +199,32 @@ class EvonCall:
                 finally:
                     self.end()
 
-            def close_sync():
-                try:
-                    return close()
-                finally:
-                    self.end()
-
-            result._iterator, result.close = read_sync(), close_sync
+            result._iterator = read_sync()
         return result
+
+    def after(self, method, observe):
+        """Observe lazy sync/async operations at the same point as the native caller."""
+        if iscoroutinefunction(method):
+
+            @wraps(method)
+            async def run_async(*args, **kwargs):
+                try:
+                    return observe(await method(*args, **kwargs))
+                except BaseException as error:
+                    self.end(error)
+                    raise
+
+            return run_async
+
+        @wraps(method)
+        def run(*args, **kwargs):
+            try:
+                return observe(method(*args, **kwargs))
+            except BaseException as error:
+                self.end(error)
+                raise
+
+        return run
 
 
 def route_chat(openai_wrapper, tracer, version, settings, *, asynchronous=False):
