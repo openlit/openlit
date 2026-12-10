@@ -22,7 +22,10 @@ describe('OpenLitHelper.buildInputMessages', () => {
         { id: 'call_a', function: { name: 'lookup', arguments: '{"query":"a"}' } },
         { id: 'call_b', function: { name: 'lookup', arguments: '{"query":"b"}' } },
       ] },
-      { role: 'tool', tool_call_id: 'call_b', content: [{ type: 'text', text: 'second' }] },
+      { role: 'tool', tool_call_id: 'call_b', content: [
+        { type: 'text', text: 'second' },
+        { type: 'text', text: '' },
+      ] },
       { role: 'tool', tool_call_id: 'call_a', content: '' },
     ];
 
@@ -31,7 +34,10 @@ describe('OpenLitHelper.buildInputMessages', () => {
         { type: 'tool_call', id: 'call_a', name: 'lookup', arguments: { query: 'a' } },
         { type: 'tool_call', id: 'call_b', name: 'lookup', arguments: { query: 'b' } },
       ] },
-      { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_b', response: [{ type: 'text', content: 'second' }] }] },
+      { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_b', response: [
+        { type: 'text', content: 'second' },
+        { type: 'text', content: '' },
+      ] }] },
       { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_a', response: '' }] },
     ]);
   });

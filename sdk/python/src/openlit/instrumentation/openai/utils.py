@@ -289,7 +289,7 @@ def build_input_messages(messages):
                             if isinstance(item, dict)
                             else getattr(item, "text", "")
                         )
-                        if text_content:
+                        if text_content or role == "tool":
                             parts.append({"type": "text", "content": text_content})
 
                     elif item_type == "image_url":
@@ -361,7 +361,7 @@ def build_input_messages(messages):
                     if isinstance(message, dict)
                     else getattr(message, "tool_call_id", "")
                 )
-                tool_content = content if isinstance(content, str) else str(content)
+                tool_content = parts if isinstance(content, list) else str(content)
                 # For tool responses, use tool_call_response part type
                 parts = [
                     {
