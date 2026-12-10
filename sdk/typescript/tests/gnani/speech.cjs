@@ -88,7 +88,7 @@ test('batch files reports its requested job ID when the response has no ID', asy
 
 test('Timbre prices Unicode input on completion and never exports audio', async () => {
   const sdk = process.env.GNANI_TEST_ESM ? await import('gnani-ai') : require('gnani-ai');
-  const input = { model: 'timbre-v3.0', voice: 'Arko', text: 'Hi 👋', outputFormat: 'pcm' };
+  const input = { model: 'timbre-v3.0', text: 'Hi 👋', outputFormat: 'pcm' };
   const audio = Uint8Array.from([1, 2, 3, 4]);
   const fetch = async url => url.endsWith('/sse')
     ? new Response('event: complete\ndata: {"audio":"AQIDBA=="}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
@@ -105,6 +105,8 @@ test('Timbre prices Unicode input on completion and never exports audio', async 
     const spans = exporter.getFinishedSpans().slice(before);
     assert.deepEqual(spans.map(s => s.attributes['gnani.transport']), ['rest', 'sse']);
     for (const span of spans) {
+      assert.equal(span.attributes['gen_ai.request.audio_voice'], 'Shivani');
+      assert.equal(span.attributes['gen_ai.request.audio.language'], 'auto');
       assert.equal(span.attributes['gnani.tts.input.characters'], 4);
       assert.equal(span.attributes['gen_ai.usage.cost'], 0.004);
       assert.equal(span.attributes['gen_ai.usage.cost.currency'], 'USD');

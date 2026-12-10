@@ -320,7 +320,7 @@ def test_timbre_sse_caller_controls_consumption(traces, monkeypatch, finish):
     stream.close()
     (span,) = traces.get_finished_spans()
     assert span.attributes["gnani.transport"] == "sse"
-    assert span.attributes.get("gen_ai.usage.cost") == (0.004 if finish else None)
+    assert "gen_ai.usage.cost" not in span.attributes
 
 
 @pytest.mark.asyncio
@@ -329,12 +329,19 @@ async def test_timbre_realtime_charges_on_completion(traces, monkeypatch):
     from gnani.tts import GnaniTTSRealtimeClient
 
     socket = MagicMock(send=AsyncMock(), close=AsyncMock())
-    socket.__aiter__.return_value = [b"audio", '{"type":"complete","request_id":"test"}']
-    monkeypatch.setattr("gnani.tts.client.websockets.connect", AsyncMock(return_value=socket))
+    socket.__aiter__.return_value = [
+        b"audio",
+        '{"type":"complete","request_id":"test"}',
+    ]
+    monkeypatch.setattr(
+        "gnani.tts.client.websockets.connect", AsyncMock(return_value=socket)
+    )
     monkeypatch.setattr(OpenlitConfig, "pricing_info", {"audio": {"timbre-v2.5": 1}})
     client = GnaniTTSRealtimeClient(api_key="unused")
-    events = [event async for event in client.synthesize_events("test")]
-    assert events[0].data == b"audio"
+    stream = client.synthesize_events("test")
+    assert (await anext(stream)).data == b"audio"
+    assert (await anext(stream)).request_id == "test"
+    await stream.aclose()
     socket.close.assert_awaited_once()
     (span,) = traces.get_finished_spans()
     assert span.attributes["gen_ai.response.id"] == "test"

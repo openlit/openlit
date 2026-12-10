@@ -8,8 +8,11 @@ export function instrumentTimbre(client: any, wrap: Wrap,
   start: (model: string, transport: string, operation: string) => SpeechSpan) {
   const synthesis = (model: string, transport: string, input: any) => {
     const span = start(model, transport, 'text_to_speech');
-    span.set(S.GEN_AI_REQUEST_AUDIO_VOICE, input.voice);
-    span.set('gen_ai.request.audio.language', input.language);
+    const voice = input.voice ?? (typeof input.text === 'string'
+      ? (model === 'timbre-v3.0' ? 'Shivani' : 'Nalini') : undefined);
+    span.set(S.GEN_AI_REQUEST_AUDIO_VOICE, voice);
+    const language = input.language ?? 'auto';
+    span.set('gen_ai.request.audio.language', /^[a-z]{2}$/i.test(language) ? language.toLowerCase() + '-IN' : language);
     span.text(S.GEN_AI_INPUT_MESSAGES, 'user', input.text);
     // Gnani bills Unicode characters, including expressive tags.
     const count = typeof input.text === 'string' ? Array.from(input.text).length : undefined;

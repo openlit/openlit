@@ -43,7 +43,7 @@ def register(patch, make_span):
         if kwargs.get("speaker_embedding") is not None:
             yield from wrapped(*args, **kwargs)
             return
-        span, cost = start(client, args, kwargs, "sse")
+        span, _ = start(client, args, kwargs, "sse")
         stream = wrapped(*args, **kwargs)
         try:
             while True:
@@ -52,7 +52,8 @@ def register(patch, make_span):
                 span.chunk()
                 yield chunk
         except StopIteration:
-            span.finish(cost=cost)
+            # The SDK yields PCM only; premature EOF and a final event look identical.
+            span.finish()
         except GeneratorExit:
             raise
         except BaseException as exc:
@@ -71,7 +72,6 @@ def register(patch, make_span):
                 yield item
             return
         span, cost = start(client, args, kwargs, "websocket")
-        confirmed = False
         try:
             while True:
                 with span.active():
@@ -82,12 +82,12 @@ def register(patch, make_span):
                 ):
                     span.chunk()
                 elif type(item).__name__ == "TTSCompletedEvent":
-                    confirmed = True
                     span.put(S.GEN_AI_RESPONSE_ID, item.request_id)
+                    span.finish(cost=cost)
                 yield item
         except StopAsyncIteration:
             # The bytes-only path also ends normally after a dropped connection.
-            span.finish(cost=cost if confirmed else None)
+            span.finish()
         except GeneratorExit:
             raise
         except BaseException as exc:

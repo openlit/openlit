@@ -84,7 +84,7 @@ from gnani.tts import GnaniTTSClient
 audio = GnaniTTSClient().synthesize("Welcome!", "Arko", model="timbre-v3.0")
 ```
 
-For streaming, consume `GnaniTTSStreamClient.synthesize_stream()` or the async `GnaniTTSRealtimeClient.synthesize_events()`. Using the event interface lets OpenLIT distinguish confirmed completion from a disconnected socket.
+For streaming, consume `GnaniTTSStreamClient.synthesize_stream()` or the async `GnaniTTSRealtimeClient.synthesize_events()`. The WebSocket event interface exposes confirmed completion. The Python SSE and bytes-only WebSocket iterators expose only audio, so OpenLIT omits their cost estimates even when the caller receives playable audio.
 </Tab>
 <Tab title="Node.js">
 ```javascript
