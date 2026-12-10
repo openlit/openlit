@@ -5,6 +5,8 @@ description: "The Monitoring tab - this agent's own traces and requests, filtere
 
 The **Monitoring** tab on an agent's detail page is the same trace/request list used on the [Telemetry page's Traces tab](/latest/openlit/observability/telemetry/traces), scoped down to just this agent's traffic. It's a live view of the agent's own requests rather than a bespoke component - the same filters, columns, and trace detail drill-in apply here.
 
+For a [named agent that shares its service](/latest/openlit/observability/agents/overview#agents-list) with other agents, the Monitoring tab still lists all traffic for the whole service, including its other agents. A note above the list says so.
+
 ## Version scoping
 
 Like the [Dashboard tab](/latest/openlit/observability/agents/analytics), Monitoring shows **all-versions traffic by default** and only narrows to a single version once you explicitly select one from the [version chooser or drawer](/latest/openlit/observability/agents/versioning).
