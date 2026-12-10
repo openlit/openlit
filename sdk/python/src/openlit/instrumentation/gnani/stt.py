@@ -1,6 +1,8 @@
 """Instrument the Prisma REST, realtime and batch clients."""
 
 from contextvars import ContextVar
+from contextlib import nullcontext
+from dataclasses import dataclass
 from functools import partial
 from weakref import WeakKeyDictionary
 
@@ -10,6 +12,13 @@ from openlit.semcov import SemanticConvention as S
 
 _BATCH_ACTIVE = ContextVar("openlit_gnani_batch_active", default=False)
 _DEFAULT_MODEL = "prisma-v2.5"
+
+
+@dataclass
+class _Session:
+    span: object
+    sent_bytes: int = 0
+    sending: int = 0
 
 
 def register(patch, make_span):
@@ -42,24 +51,29 @@ def register(patch, make_span):
             state.finish()
 
     async def connect(wrapped, client, args, kwargs):
-        if client in sessions:
-            return await wrapped(*args, **kwargs)
+        # The native client holds one socket. Reconnecting replaces that session.
+        end_session(client)
         state = speech(client.model or _DEFAULT_MODEL, "websocket", client._ws_url)
         state.put(S.GEN_AI_REQUEST_AUDIO_LANGUAGE, client.language_code)
-        sessions[client] = (state, 0)
+        session = sessions[client] = _Session(state)
         try:
             with state.active():
                 return await wrapped(*args, **kwargs)
         except BaseException as exc:
-            sessions.pop(client, None)
-            state.finish(error=exc)
+            if sessions.get(client) is session:
+                end_session(client, exc)
             raise
 
     def end_session(client, error=None):
         session = sessions.pop(client, None)
         if session:
-            state, byte_count = session
-            seconds = byte_count / (2 * client.sample_rate)
+            state = session.span
+            # A pending write may or may not have reached the socket.
+            seconds = (
+                None
+                if session.sending
+                else session.sent_bytes / (2 * client.sample_rate)
+            )
             state.put(S.GEN_AI_REQUEST_AUDIO_DURATION, seconds)
             if state.capture:
                 state.text(
@@ -70,22 +84,27 @@ def register(patch, make_span):
             state.finish(error=error, cost=state.audio_cost(seconds))
 
     async def send(wrapped, client, args, kwargs):
+        session = sessions.get(client)
+        if not session:
+            return await wrapped(*args, **kwargs)
+        session.sending += 1
         try:
-            result = await wrapped(*args, **kwargs)
+            with session.span.active():
+                result = await wrapped(*args, **kwargs)
+            session.sent_bytes += len(args[0] if args else kwargs["audio_chunk"])
+            return result
         except BaseException as exc:
-            end_session(client, exc)
+            if sessions.get(client) is session:
+                end_session(client, exc)
             raise
-        if client in sessions:
-            state, count = sessions[client]
-            sessions[client] = (
-                state,
-                count + len(args[0] if args else kwargs["audio_chunk"]),
-            )
-        return result
+        finally:
+            session.sending -= 1
 
     async def close(wrapped, client, args, kwargs):
+        session = sessions.get(client)
         try:
-            return await wrapped(*args, **kwargs)
+            with session.span.active() if session else nullcontext():
+                return await wrapped(*args, **kwargs)
         except BaseException as exc:
             end_session(client, exc)
             raise
@@ -93,15 +112,23 @@ def register(patch, make_span):
             end_session(client)
 
     async def events(wrapped, client, args, kwargs):
-        async for event in wrapped(*args, **kwargs):
-            if client in sessions:
-                state, _ = sessions[client]
-                if type(event).__name__ == "StreamTranscriptEvent":
-                    state.chunk()
-                elif type(event).__name__ == "StreamErrorEvent":
-                    end_session(client, RuntimeError())
-            yield event
-        end_session(client)
+        try:
+            async for event in wrapped(*args, **kwargs):
+                session = sessions.get(client)
+                if session:
+                    if type(event).__name__ == "StreamTranscriptEvent":
+                        session.span.chunk()
+                    elif type(event).__name__ == "StreamErrorEvent":
+                        end_session(client, RuntimeError())
+                yield event
+        except GeneratorExit:
+            # An application can stop reading events while the same socket stays open.
+            raise
+        except BaseException as exc:
+            end_session(client, exc)
+            raise
+        else:
+            end_session(client)
 
     def batch_state(client, args, kwargs, method):
         submit = method in ("create_job", "transcribe")

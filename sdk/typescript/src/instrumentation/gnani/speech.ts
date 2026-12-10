@@ -108,7 +108,7 @@ export function observeStream<T>(
       reader.closed.then(() => {
         closed = true;
         if (!pulling && settle(undefined, true)) controller.close();
-      }, error => { if (settle(error)) controller.error(error); });
+      }, error => { if (settle(error ?? new Error())) controller.error(error); });
     },
     async pull(controller) {
       pulling = true;
@@ -121,7 +121,7 @@ export function observeStream<T>(
         }
         if ((item.done || closed) && settle(undefined, true)) controller.close();
       } catch (error) {
-        if (settle(error)) controller.error(error);
+        if (settle(error ?? new Error())) controller.error(error);
       } finally {
         pulling = false;
       }

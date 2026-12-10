@@ -103,7 +103,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
 
       wrap(client.stt?.realtime, 'connect', connect => async (options) => {
         const span = start(options.model, 'websocket');
-        let bytes = 0;
+        let bytes = 0, sending = 0;
         const text: string[] = [];
         try {
           const session = await span.active(() => connect(options));
@@ -112,12 +112,15 @@ export default class GnaniInstrumentation extends InstrumentationBase {
           span.set('gen_ai.request.audio.language', session.connected?.config?.language_code);
           const finish = (error?: unknown) => {
             span.text(S.GEN_AI_OUTPUT_MESSAGES, 'assistant', text.join(' '));
-            span.set(S.GEN_AI_REQUEST_AUDIO_DURATION, bytes / (2 * rate));
-            span.finish(error, bytes / (2 * rate));
+            const seconds = sending ? undefined : bytes / (2 * rate);
+            span.set(S.GEN_AI_REQUEST_AUDIO_DURATION, seconds);
+            span.finish(error, seconds);
           };
           wrap(session, 'sendAudio', send => async pcm => {
-            try { await send(pcm); bytes += pcm.byteLength; }
-            catch (error) { finish(error); throw error; }
+            sending++;
+            try { await span.active(() => send(pcm)); bytes += pcm.byteLength; }
+            catch (error) { finish(error ?? new Error()); throw error; }
+            finally { sending--; }
           });
           session.events = observeStream<any>(session.events, event => {
             if (event.type === 'transcript') {
@@ -125,7 +128,13 @@ export default class GnaniInstrumentation extends InstrumentationBase {
               if (Config.captureMessageContent && event.text) text.push(event.text);
             } else if (event.type === 'error') finish(new Error());
           }, finish);
-          wrap(session, 'close', close => () => { try { return close(); } finally { finish(); } });
+          wrap(session, 'close', close => () => {
+            try {
+              const result = span.active(close);
+              finish();
+              return result;
+            } catch (error) { finish(error ?? new Error()); throw error; }
+          });
           return session;
         } catch (error) { span.finish(error); throw error; }
       });

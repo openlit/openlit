@@ -146,10 +146,13 @@ async def test_async_batch_charges_reported_duration_once(traces, monkeypatch):
     assert calls[-1][1].endswith("/files")
 
 
+@pytest.mark.parametrize("mode", ["complete", "cancel", "sending"])
 @pytest.mark.asyncio
-async def test_realtime_counts_sent_pcm_and_ends_once(traces, monkeypatch):
+async def test_realtime_counts_sent_pcm_and_ends_once(traces, monkeypatch, mode):
     import asyncio
     from unittest.mock import AsyncMock
+
+    sending, resume = asyncio.Event(), asyncio.Event()
 
     class Socket:
         def __init__(self):
@@ -165,7 +168,9 @@ async def test_realtime_counts_sent_pcm_and_ends_once(traces, monkeypatch):
             return await self.messages.get()
 
         async def send(self, _data):
-            pass
+            if mode == "sending":
+                sending.set()
+                await resume.wait()
 
         async def close(self):
             pass
@@ -177,6 +182,26 @@ async def test_realtime_counts_sent_pcm_and_ends_once(traces, monkeypatch):
     client = stt.GnaniSTTStreamClient(api_key="unused", model="prisma-v3.0")
     async with client:
         assert not traces.get_finished_spans()
+        if mode == "cancel":
+            read = asyncio.create_task(anext(client.events()))
+            await asyncio.sleep(0)
+            read.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await read
+            assert (
+                traces.get_finished_spans()[0].attributes["error.type"]
+                == "CancelledError"
+            )
+            return
+        if mode == "sending":
+            send = asyncio.create_task(client.send_audio(bytes(32000)))
+            await sending.wait()
+            await client.close()
+            resume.set()
+            await send
+            (span,) = traces.get_finished_spans()
+            assert "gen_ai.usage.cost" not in span.attributes
+            return
         await client.send_audio(bytes(32000))
     await client.close()
     (span,) = traces.get_finished_spans()

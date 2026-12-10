@@ -4,7 +4,20 @@ sidebarTitle: "Gnani AI"
 description: "Trace Prisma transcription requests, realtime sessions, and batch jobs in Python and Node.js."
 ---
 
+import IntegrationMethods from '/snippets/integration-methods.mdx';
+
 OpenLIT traces Prisma v2.5 and v3.0 over REST, realtime WebSocket, and batch. Initialize OpenLIT before loading the client. Set `GNANI_API_KEY` on your server and send telemetry to your own OpenTelemetry receiver.
+
+## Get started
+
+<Steps>
+  <Step title="Install the client and OpenLIT">
+    Use `pip install openlit gnani-vachana` for Python or `npm install openlit gnani-ai` for Node.js.
+  </Step>
+  <IntegrationMethods />
+</Steps>
+
+## Transcribe audio
 
 <Tabs>
 <Tab title="Python">
@@ -50,7 +63,7 @@ For ESM, preload OpenLIT and the OpenTelemetry loader before importing the clien
 
 ## What appears in a trace
 
-Look for `speech_to_text prisma-v3.0` with `gen_ai.provider.name=gnani`. Streaming transcriptions use one span per session. Batch management calls record the job ID and status when available. The API's processing time is separate from the audio duration.
+Look for `speech_to_text prisma-v3.0` with `gen_ai.provider.name=gnani`. Streaming transcriptions use one span per session. Use a separate client for each simultaneous Python WebSocket connection. A close during an outstanding audio write leaves the duration and cost unknown. Batch management calls record the job ID and status when available. The API's processing time is separate from the audio duration.
 
 OpenLIT never includes audio, filenames, signed download URLs, or API keys in Gnani spans. Transcript text follows the content-capture setting. To disable the integration, add `gnani` to `disabled_instrumentors` in Python or `disabledInstrumentors` in Node.js.
 
@@ -58,3 +71,11 @@ Gnani publishes [speech prices](https://docs.gnani.ai/resources/limits-and-billi
 
 
 Use a model-keyed `audio` entry with your own USD rate. The following numbers are illustrative. Python accepts a pricing file path in `openlit.init(pricing_json="pricing.json")` with contents such as `{"audio": {"prisma-v3.0": 0.001}}`. In Node.js, pass the JSON itself, for example `openlit.init({ pricingJson: JSON.stringify({ audio: { "prisma-v3.0": 0.001 } }) })`.
+
+## Related documentation
+
+<CardGroup cols={3}>
+  <Card title="SDK quickstart" href="/latest/sdk/quickstart-ai-observability" icon="bolt">Set up your first trace.</Card>
+  <Card title="Configuration" href="/latest/sdk/configuration" icon="sliders">Configure content capture and exporters.</Card>
+  <Card title="Destinations" href="/latest/sdk/destinations/overview" icon="link">Choose where to send telemetry.</Card>
+</CardGroup>
