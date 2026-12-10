@@ -421,7 +421,7 @@ This means you can integrate OpenLIT into an existing OpenTelemetry architecture
 
 # 🧩 70+ integrations
 
-[Gnani AI](https://docs.openlit.io/latest/sdk/integrations/gnani) supports Prisma speech-to-text over REST, WebSocket, and batch.
+[Gnani AI](https://docs.openlit.io/latest/sdk/integrations/gnani) supports Prisma transcription (REST, WebSocket, batch) and Timbre synthesis (REST, SSE, WebSocket).
 
 OpenLIT auto-instruments a growing ecosystem of AI providers, frameworks, vector databases, and GPU infrastructure with a single line of code. Click any badge to view its integration guide.
 

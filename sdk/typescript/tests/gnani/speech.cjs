@@ -85,3 +85,30 @@ test('batch files reports its requested job ID when the response has no ID', asy
   await client.stt.batch.files('known-job');
   assert.equal(exporter.getFinishedSpans().at(-1).attributes['gnani.batch.job.id'], 'known-job');
 });
+
+test('Timbre prices Unicode input on completion and never exports audio', async () => {
+  const sdk = process.env.GNANI_TEST_ESM ? await import('gnani-ai') : require('gnani-ai');
+  const input = { model: 'timbre-v3.0', voice: 'Arko', text: 'Hi 👋', outputFormat: 'pcm' };
+  const audio = Uint8Array.from([1, 2, 3, 4]);
+  const fetch = async url => url.endsWith('/sse')
+    ? new Response('event: complete\ndata: {"audio":"AQIDBA=="}\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+    : new Response(audio, { headers: { 'Content-Type': 'audio/pcm' } });
+  const client = sdk.createGnani({ apiKey: 'unused', fetch });
+  const before = exporter.getFinishedSpans().length;
+  Config.pricingInfo = { audio: { 'timbre-v3.0': 1 } };
+  try {
+    const result = await client.speechModel(input.model).doGenerate(input);
+    assert.deepEqual(result.audio, audio);
+    const reader = (await client.tts.stream(input)).getReader();
+    assert.deepEqual((await reader.read()).value, audio);
+    assert.ok((await reader.read()).done);
+    const spans = exporter.getFinishedSpans().slice(before);
+    assert.deepEqual(spans.map(s => s.attributes['gnani.transport']), ['rest', 'sse']);
+    for (const span of spans) {
+      assert.equal(span.attributes['gnani.tts.input.characters'], 4);
+      assert.equal(span.attributes['gen_ai.usage.cost'], 0.004);
+      assert.equal(span.attributes['gen_ai.usage.cost.currency'], 'USD');
+      assert.doesNotMatch(JSON.stringify(span.attributes), /Hi|AQIDBA/);
+    }
+  } finally { Config.pricingInfo = {}; }
+});
