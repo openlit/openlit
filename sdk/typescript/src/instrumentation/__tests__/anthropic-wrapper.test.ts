@@ -433,5 +433,208 @@ describe('AnthropicWrapper', () => {
 
       expect(captured.usage.output_tokens).toBe(0);
     });
+
+    const streamToolChunks = (blocks: Array<{ index: number; id: string; name: string; parts: string[] }>) => {
+      const chunks: any[] = [
+        { type: 'message_start', message: { id: 'msg_t', model: 'claude-3-5-sonnet-latest', usage: { input_tokens: 5, output_tokens: 1 } } },
+      ];
+      for (const b of blocks) {
+        chunks.push({ type: 'content_block_start', index: b.index, content_block: { type: 'tool_use', id: b.id, name: b.name } });
+        for (const part of b.parts) {
+          chunks.push({ type: 'content_block_delta', index: b.index, delta: { type: 'input_json_delta', partial_json: part } });
+        }
+        chunks.push({ type: 'content_block_stop', index: b.index });
+      }
+      chunks.push({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 9 } });
+      chunks.push({ type: 'message_stop' });
+      return chunks;
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const drainToolStream = async (chunks: any[]) => {
+      jest.spyOn(BaseWrapper, 'recordMetrics').mockImplementation(() => {});
+      const generator = AnthropicWrapper._messageCreateGenerator({
+        args: [{ model: 'claude-3-5-sonnet-latest', messages: [{ role: 'user', content: 'hi' }] }],
+        genAIEndpoint: 'anthropic.resources.messages',
+        response: (async function* () {
+          for (const chunk of chunks) yield chunk;
+        })(),
+        span,
+      });
+      const seen: any[] = [];
+      for await (const chunk of generator) {
+        seen.push(chunk);
+      }
+      return seen;
+    };
+
+    it('keeps every tool_use block from a streamed message', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+
+      const seen = await drainToolStream(
+        streamToolChunks([
+          { index: 1, id: 'a', name: 'get_weather', parts: ['{"city":', '"Paris"}'] },
+          { index: 2, id: 'b', name: 'get_time', parts: ['{"tz":"UTC"}'] },
+        ])
+      );
+
+      expect(seen).toHaveLength(10);
+      const toolBlocks = captured.content.filter((b: any) => b.type === 'tool_use');
+      expect(toolBlocks).toEqual([
+        { type: 'tool_use', id: 'a', name: 'get_weather', input: { city: 'Paris' } },
+        { type: 'tool_use', id: 'b', name: 'get_time', input: { tz: 'UTC' } },
+      ]);
+    });
+
+    it('keeps a streamed text block apart from the tool_use blocks that follow it', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+      const toolChunks = streamToolChunks([
+        { index: 1, id: 'a', name: 'get_weather', parts: ['{"city":"Paris"}'] },
+        { index: 2, id: 'b', name: 'get_time', parts: ['{"tz":"UTC"}'] },
+      ]);
+      const textChunks = [
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Checking.' } },
+        { type: 'content_block_stop', index: 0 },
+      ];
+
+      await drainToolStream([toolChunks[0], ...textChunks, ...toolChunks.slice(1)]);
+
+      expect(captured.content.filter((b: any) => b.type === 'tool_use')).toEqual([
+        { type: 'tool_use', id: 'a', name: 'get_weather', input: { city: 'Paris' } },
+        { type: 'tool_use', id: 'b', name: 'get_time', input: { tz: 'UTC' } },
+      ]);
+      expect(captured.content.filter((b: any) => b.type === 'text')).toEqual([
+        { type: 'text', text: 'Checking.' },
+      ]);
+    });
+
+    it('records text and tool_use blocks in stream order', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+      const toolChunks = streamToolChunks([
+        { index: 0, id: 'a', name: 'get_weather', parts: ['{"city":"Paris"}'] },
+      ]);
+      const textChunks = [
+        { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Done.' } },
+        { type: 'content_block_stop', index: 1 },
+      ];
+
+      await drainToolStream([toolChunks[0], ...toolChunks.slice(1, -2), ...textChunks, ...toolChunks.slice(-2)]);
+
+      expect(captured.content).toEqual([
+        { type: 'tool_use', id: 'a', name: 'get_weather', input: { city: 'Paris' } },
+        { type: 'text', text: 'Done.' },
+      ]);
+    });
+
+    it('does not export streamed tool arguments when message content capture is off', async () => {
+      (OpenlitConfig as any).captureMessageContent = false;
+      const setAttributeSpy = jest.spyOn(span, 'setAttribute');
+
+      await drainToolStream(
+        streamToolChunks([{ index: 0, id: 'a', name: 'get_weather', parts: ['{"city":"Paris"}'] }])
+      );
+
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_NAME, 'get_weather');
+      expect(setAttributeSpy).not.toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        expect.anything()
+      );
+    });
+
+    it('sets joined tool call attributes for several streamed tool_use blocks', async () => {
+      (OpenlitConfig as any).captureMessageContent = true;
+      const setAttributeSpy = jest.spyOn(span, 'setAttribute');
+
+      const seen = await drainToolStream(
+        streamToolChunks([
+          { index: 1, id: 'a', name: 'get_weather', parts: ['{"city":"Paris"}'] },
+          { index: 2, id: 'b', name: 'get_time', parts: ['{"tz":"UTC"}'] },
+        ])
+      );
+
+      expect(seen).toHaveLength(9);
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_CALL_ID, 'a, b');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_NAME, 'get_weather, get_time');
+      expect(setAttributeSpy).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"city":"Paris"}, {"tz":"UTC"}'
+      );
+    });
+
+    it('keeps a single streamed tool_use block', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+
+      const seen = await drainToolStream(
+        streamToolChunks([{ index: 0, id: 'solo', name: 'get_weather', parts: ['{"city":', '"Rome"}'] }])
+      );
+
+      expect(seen).toHaveLength(7);
+      expect(captured.content).toEqual([
+        { type: 'tool_use', id: 'solo', name: 'get_weather', input: { city: 'Rome' } },
+      ]);
+    });
+
+    it('yields an empty input for a tool_use block that streamed no input deltas', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+
+      const seen = await drainToolStream(
+        streamToolChunks([{ index: 0, id: 'n', name: 'noargs', parts: [] }])
+      );
+
+      expect(seen).toHaveLength(5);
+      expect(captured.content).toEqual([{ type: 'tool_use', id: 'n', name: 'noargs', input: {} }]);
+    });
+
+    it('yields an empty input when the streamed tool_use JSON is truncated', async () => {
+      let captured: any;
+      jest
+        .spyOn(AnthropicWrapper, '_messageCreateCommonSetter')
+        .mockImplementation(async ({ result }: any) => {
+          captured = result;
+          return undefined as any;
+        });
+
+      const seen = await drainToolStream(
+        streamToolChunks([{ index: 0, id: 'a', name: 'fa', parts: ['{"x":'] }])
+      );
+
+      expect(seen).toHaveLength(6);
+      expect(captured.content).toEqual([{ type: 'tool_use', id: 'a', name: 'fa', input: {} }]);
+    });
   });
 });
