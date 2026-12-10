@@ -346,3 +346,22 @@ async def test_timbre_realtime_charges_on_completion(traces, monkeypatch):
     (span,) = traces.get_finished_spans()
     assert span.attributes["gen_ai.response.id"] == "test"
     assert span.attributes["gen_ai.usage.cost"] == 0.004
+
+
+@pytest.mark.asyncio
+async def test_untraced_realtime_synthesis_closes_its_socket(traces, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+    from gnani.tts import GnaniTTSRealtimeClient, SpeakerEmbedding
+
+    socket = MagicMock(send=AsyncMock(), close=AsyncMock())
+    socket.__aiter__.return_value = [b"audio"]
+    monkeypatch.setattr(
+        "gnani.tts.client.websockets.connect", AsyncMock(return_value=socket)
+    )
+    stream = GnaniTTSRealtimeClient(api_key="unused").synthesize_events(
+        "test", speaker_embedding=SpeakerEmbedding("placeholder", [1])
+    )
+    await anext(stream)
+    await stream.aclose()
+    socket.close.assert_awaited_once()
+    assert not traces.get_finished_spans()

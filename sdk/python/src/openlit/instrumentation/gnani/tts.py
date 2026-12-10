@@ -67,10 +67,6 @@ def register(patch, make_span):
 
     async def realtime(wrapped, client, args, kwargs):
         stream = wrapped(*args, **kwargs)
-        if kwargs.get("speaker_embedding") is not None:
-            async for item in stream:
-                yield item
-            return
         span, cost = start(client, args, kwargs, "websocket")
         try:
             while True:
@@ -99,7 +95,12 @@ def register(patch, make_span):
             finally:
                 span.finish()
 
+    def realtime_synthesis(wrapped, client, args, kwargs):
+        if kwargs.get("speaker_embedding") is not None:
+            return wrapped(*args, **kwargs)
+        return realtime(wrapped, client, args, kwargs)
+
     patch("gnani.tts.client", "GnaniTTSClient", "synthesize", rest)
     patch("gnani.tts.client", "GnaniTTSStreamClient", "synthesize_stream", sse)
     for method in ("synthesize", "synthesize_events"):
-        patch("gnani.tts.client", "GnaniTTSRealtimeClient", method, realtime)
+        patch("gnani.tts.client", "GnaniTTSRealtimeClient", method, realtime_synthesis)
