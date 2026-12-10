@@ -15,6 +15,13 @@ export default [
       "@typescript-eslint/no-unused-vars": ["error", {
         argsIgnorePattern: "^_",
         varsIgnorePattern: "^_",
+        // typescript-eslint 8 started reporting unused catch bindings.
+        caughtErrors: "none",
+      }],
+      // Each instrumentation exports its own config interface, so callers
+      // keep a stable name when options are added later.
+      "@typescript-eslint/no-empty-object-type": ["error", {
+        allowInterfaces: "with-single-extends",
       }],
     },
   },
