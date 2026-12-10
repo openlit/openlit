@@ -200,6 +200,8 @@ Below is a detailed overview of the configuration options available, allowing yo
 | `collect_gpu_stats`          | Flag to enable or disable GPU metrics collection.                                         | `False`        |    No    |
 | `custom_metrics_attributes`  | Custom key-value attributes applied to every metric recording. Useful for grouping metrics by custom tags (e.g., client ID, team, project). | `None` |    No    |
 
+With `capture_message_content` enabled, OpenAI Chat Completions input spans include assistant function calls from the conversation history. Match each call to its tool reply by ID, including when replies arrive in a different order.
+
 OpenLIT does not accept `tracer` / `meter` arguments. If your application already configures an OpenTelemetry SDK `TracerProvider` or `MeterProvider` globally, `openlit.init()` detects and reuses it.
 
 ### OpenLIT Prompt Hub - `openlit.get_prompt()`
