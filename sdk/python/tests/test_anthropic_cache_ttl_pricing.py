@@ -15,7 +15,7 @@ import os
 
 import pytest
 
-from openlit.__helpers import get_chat_model_cost
+from openlit.__helpers import get_cache_creation_1h_tokens, get_chat_model_cost
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.anthropic.utils import common_chat_logic, process_chunk
 from openlit.semcov import SemanticConvention
@@ -96,12 +96,82 @@ class TestCost:
         )
         assert cost == _approx(100 * 4 / PER_M)
 
-    def test_every_claude_one_hour_price_is_twice_input(self):
+    def test_null_one_hour_price_falls_back_to_cache_creation_price(self):
+        pricing = {
+            "chat": {
+                "m": {
+                    "promptPrice": 0.002,
+                    "completionPrice": 0.01,
+                    "cacheCreationPrice": 0.0025,
+                    "cacheCreation1hPrice": None,
+                }
+            }
+        }
+        cost = get_chat_model_cost(
+            "m", pricing, 0, 0, cache_creation_tokens=1000, cache_creation_1h_tokens=1000
+        )
+        assert cost == _approx(1000 * 2.5 / PER_M)
+
+    def test_one_hour_price_without_five_minute_price(self):
+        pricing = {
+            "chat": {
+                "m": {
+                    "promptPrice": 0.002,
+                    "completionPrice": 0.01,
+                    "cacheCreation1hPrice": 0.004,
+                }
+            }
+        }
+        cost = get_chat_model_cost(
+            "m", pricing, 0, 0, cache_creation_tokens=1000, cache_creation_1h_tokens=1000
+        )
+        assert cost == _approx(1000 * 4 / PER_M)
+
+    def test_inclusive_prompt_subtracts_each_priced_write_once(self):
+        # 200 uncached + 1000 written (400 of them for 1 hour), inclusive total 1200.
+        cost = get_chat_model_cost(
+            MODEL,
+            _bundled_pricing(),
+            1200,
+            0,
+            cache_creation_tokens=1000,
+            cache_creation_1h_tokens=400,
+            prompt_tokens_include_cache=True,
+        )
+        assert cost == _approx((200 * 2 + 600 * 2.5 + 400 * 4) / PER_M)
+
+    def test_every_claude_entry_has_a_one_hour_price_twice_input(self):
         for name, entry in _bundled_pricing()["chat"].items():
-            if "cacheCreation1hPrice" in entry:
-                assert entry["cacheCreation1hPrice"] == _approx(
-                    2 * entry["promptPrice"]
-                ), name
+            if "claude" not in name or "cacheCreationPrice" not in entry:
+                continue
+            assert "cacheCreation1hPrice" in entry, name
+            assert entry["cacheCreation1hPrice"] == _approx(
+                2 * entry["promptPrice"]
+            ), name
+
+
+class TestUsageSplit:
+    def test_anthropic_split(self):
+        usage = {"cache_creation": {"ephemeral_1h_input_tokens": 70}}
+        assert get_cache_creation_1h_tokens(usage) == 70
+
+    def test_anthropic_split_without_one_hour_field_is_unknown(self):
+        usage = {"cache_creation": {"ephemeral_5m_input_tokens": 70}}
+        assert get_cache_creation_1h_tokens(usage) is None
+
+    def test_bedrock_cache_details(self):
+        usage = {
+            "cacheWriteInputTokens": 90,
+            "cacheDetails": [
+                {"ttl": "1h", "inputTokens": 60},
+                {"ttl": "5m", "inputTokens": 30},
+            ],
+        }
+        assert get_cache_creation_1h_tokens(usage) == 60
+
+    def test_no_split_is_unknown(self):
+        assert get_cache_creation_1h_tokens({"cache_creation_input_tokens": 5}) is None
+        assert get_cache_creation_1h_tokens(None) is None
 
 
 class _StreamScope:
@@ -172,6 +242,49 @@ class TestStreaming:
         )
         assert scope._cache_creation_1h_input_tokens == 4000
 
+    def test_delta_split_without_one_hour_field_keeps_count(self):
+        scope = _StreamScope()
+        process_chunk(scope, _message_start(SPLIT_USAGE))
+        process_chunk(
+            scope,
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn"},
+                "usage": {
+                    "output_tokens": 300,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 0},
+                },
+            },
+        )
+        assert scope._cache_creation_1h_input_tokens == 9000
+
+    def test_delta_new_total_without_split_drops_stale_count(self):
+        scope = _StreamScope()
+        process_chunk(scope, _message_start(SPLIT_USAGE))
+        process_chunk(
+            scope,
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn"},
+                "usage": {"output_tokens": 300, "cache_creation_input_tokens": 5000},
+            },
+        )
+        assert scope._cache_creation_input_tokens == 5000
+        assert scope._cache_creation_1h_input_tokens == 0
+
+    def test_delta_same_total_without_split_keeps_count(self):
+        scope = _StreamScope()
+        process_chunk(scope, _message_start(SPLIT_USAGE))
+        process_chunk(
+            scope,
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn"},
+                "usage": {"output_tokens": 300, "cache_creation_input_tokens": 9000},
+            },
+        )
+        assert scope._cache_creation_1h_input_tokens == 9000
+
     def test_usage_without_split_records_zero(self):
         scope = _StreamScope()
         process_chunk(
@@ -221,3 +334,19 @@ def test_span_cost_uses_one_hour_rate():
     )
 
     assert scope._span.attrs[SemanticConvention.GEN_AI_USAGE_COST] == _approx(0.0394)
+
+
+def test_claude_agent_sdk_prices_one_hour_writes():
+    # pylint: disable=import-outside-toplevel
+    from openlit.instrumentation.claude_agent_sdk.utils import _calculate_cost
+
+    # Inclusive total: 200 uncached + 9,000 written to the 1-hour cache.
+    cost = _calculate_cost(
+        MODEL,
+        _bundled_pricing(),
+        9200,
+        300,
+        cache_creation_tokens=9000,
+        cache_creation_1h_tokens=9000,
+    )
+    assert cost == _approx(0.0394)

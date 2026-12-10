@@ -14,6 +14,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    get_cache_creation_1h_tokens,
     set_span_cost,
     _apply_custom_span_attributes,
     apply_agent_version_attributes,
@@ -556,21 +557,6 @@ def emit_inference_event(
         logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
 
-def _cache_creation_1h_tokens(usage):
-    """
-    Tokens written to the 1-hour prompt cache, from ``usage.cache_creation``.
-
-    Anthropic bills a 1-hour cache write at 2x the input price and a 5-minute
-    write at 1.25x, and reports the split in ``cache_creation`` next to the
-    ``cache_creation_input_tokens`` total. Returns None when the split is absent.
-    """
-
-    cache_creation = (usage or {}).get("cache_creation")
-    if not isinstance(cache_creation, dict):
-        return None
-    return cache_creation.get("ephemeral_1h_input_tokens") or 0
-
-
 def process_chunk(scope, chunk):
     """
     Process a chunk of response data and update state.
@@ -600,7 +586,7 @@ def process_chunk(scope, chunk):
             message_usage.get("cache_read_input_tokens", 0) or 0
         )
         scope._cache_creation_1h_input_tokens = (
-            _cache_creation_1h_tokens(message_usage) or 0
+            get_cache_creation_1h_tokens(message_usage) or 0
         )
         scope._response_model = message.get("model")
         scope._response_role = message.get("role")
@@ -655,9 +641,16 @@ def process_chunk(scope, chunk):
         # message_start values alone when it does not, which is what the Go SDK
         # in this repository already does (sdk/go/.../anthropic/streaming.go).
         cache_creation = usage.get("cache_creation_input_tokens")
+        cache_creation_1h = get_cache_creation_1h_tokens(usage)
         if cache_creation is not None:
+            # A changed total without its TTL split leaves the earlier 1-hour
+            # count describing a different total, so it is dropped and the
+            # write is priced at the 5-minute rate.
+            if cache_creation_1h is None and (cache_creation or 0) != getattr(
+                scope, "_cache_creation_input_tokens", 0
+            ):
+                scope._cache_creation_1h_input_tokens = 0
             scope._cache_creation_input_tokens = cache_creation or 0
-        cache_creation_1h = _cache_creation_1h_tokens(usage)
         if cache_creation_1h is not None:
             scope._cache_creation_1h_input_tokens = cache_creation_1h
         cache_read = usage.get("cache_read_input_tokens")
@@ -1021,7 +1014,7 @@ def process_chat_response(
     scope._output_tokens = usage.get("output_tokens", 0) or 0
     scope._cache_creation_input_tokens = usage.get("cache_creation_input_tokens", 0) or 0
     scope._cache_read_input_tokens = usage.get("cache_read_input_tokens", 0) or 0
-    scope._cache_creation_1h_input_tokens = _cache_creation_1h_tokens(usage) or 0
+    scope._cache_creation_1h_input_tokens = get_cache_creation_1h_tokens(usage) or 0
 
     scope._response_model = response_dict.get("model", "")
     scope._finish_reason = response_dict.get("stop_reason", "")

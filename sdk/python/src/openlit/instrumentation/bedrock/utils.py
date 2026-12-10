@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    get_cache_creation_1h_tokens,
     set_span_cost,
     apply_agent_version_attributes,
     calculate_ttft,
@@ -398,6 +399,9 @@ def process_chunk(scope, chunk):
         scope._output_tokens = usage.get("outputTokens", 0) or 0
         scope._cache_read_input_tokens = usage.get("cacheReadInputTokens", 0) or 0
         scope._cache_creation_input_tokens = usage.get("cacheWriteInputTokens", 0) or 0
+        scope._cache_creation_1h_input_tokens = (
+            get_cache_creation_1h_tokens(usage) or 0
+        )
         scope._end_time = end_time
 
 
@@ -441,6 +445,8 @@ def common_chat_logic(
         output_tokens,
         cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
         cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
+        cache_creation_1h_tokens=getattr(scope, "_cache_creation_1h_input_tokens", 0)
+        or 0,
         prompt_tokens_include_cache=False,
     )
 
@@ -777,6 +783,9 @@ def process_chat_response(
         scope._output_tokens = usage.get("outputTokens", 0) or 0
         scope._cache_read_input_tokens = usage.get("cacheReadInputTokens", 0) or 0
         scope._cache_creation_input_tokens = usage.get("cacheWriteInputTokens", 0) or 0
+        scope._cache_creation_1h_input_tokens = (
+            get_cache_creation_1h_tokens(usage) or 0
+        )
         scope._response_model = request_model
         scope._finish_reason = response_dict.get("stopReason", "")
         scope._response_id = response_dict.get("RequestId", "")
