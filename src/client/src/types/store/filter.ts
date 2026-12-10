@@ -49,9 +49,9 @@ export type CustomFilter = {
  * `VersionFilter` from this module continue to compile. Anything importing
  * `VersionFilter` from either path now points at the same interface.
  */
-import type { VersionFilter } from "@/types/platform";
+import type { AgentScopeFilter, VersionFilter } from "@/types/platform";
 import type { GenerationHealthChip } from "@/lib/platform/generation-health/classify";
-export type { VersionFilter };
+export type { AgentScopeFilter, VersionFilter };
 
 export interface FilterConfig {
 	providers: string[];
@@ -77,6 +77,11 @@ export interface FilterConfig {
 	search?: string;
 	/** Locked agent version scope used by the agent detail page. */
 	versionFilter?: VersionFilter;
+	/**
+	 * Locked named-agent scope used by the agent detail page of a split
+	 * service. Cleared with `null`: the store's config merge skips `undefined`.
+	 */
+	agentScope?: AgentScopeFilter | null;
 }
 
 export type AttributeKeys = {

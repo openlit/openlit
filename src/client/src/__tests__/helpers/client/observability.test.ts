@@ -80,6 +80,29 @@ describe("prepareObservabilitySignalChange", () => {
 		});
 	});
 
+	it("preserves the named-agent scope when clearing signal filters", () => {
+		const store = createStore();
+		const agentScope = { agentName: "triage", environment: "production", clusterId: "default" };
+
+		store.getState().filter.updateFilter("selectedConfig", {
+			serviceNames: ["support-bot"],
+			agentScope,
+			severities: ["error"],
+		});
+
+		prepareObservabilitySignalChange(
+			store.getState().filter.updateConfig,
+			store.getState().filter.updateFilter,
+			undefined,
+			{ serviceNames: ["support-bot"], agentScope }
+		);
+
+		expect(store.getState().filter.details.selectedConfig).toEqual({
+			serviceNames: ["support-bot"],
+			agentScope,
+		});
+	});
+
 	it("preserves customFilters with the agent scope when clearing signal filters", () => {
 		const store = createStore();
 		const customFilters = [
