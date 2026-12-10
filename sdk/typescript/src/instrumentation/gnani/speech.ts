@@ -86,34 +86,50 @@ export class SpeechSpan {
 }
 
 // Observe only what the caller reads. No tee, background reader, or buffered copy of audio.
-export function observeStream<T>(source: ReadableStream<T>, chunk: (value: T) => void, end: (error?: unknown) => void) {
-  let reader: ReadableStreamDefaultReader<T> | undefined;
+export function observeStream<T>(
+  source: ReadableStream<T>, chunk: (value: T) => void,
+  end: (error?: unknown, complete?: boolean) => void,
+) {
+  // Locking the source lets us observe cancellation even if the caller never reads.
+  // Do not pull until requested, and deliver a pending last chunk before closing.
+  const reader = source.getReader();
+  let pulling = false, closed = false, settled = false;
+  const settle = (error?: unknown, complete = false) => {
+    if (settled) return false;
+    settled = true;
+    end(error, complete);
+    reader.releaseLock();
+    return true;
+  };
   return new ReadableStream<T>({
+    start(controller) {
+      reader.closed.then(() => {
+        closed = true;
+        if (!pulling && settle(undefined, true)) controller.close();
+      }, error => { if (settle(error)) controller.error(error); });
+    },
     async pull(controller) {
+      pulling = true;
       try {
-        reader ??= source.getReader();
         const item = await reader.read();
-        if (item.done) {
-          end();
-          controller.close();
-          reader.releaseLock();
-        } else {
+        if (settled) return;
+        if (!item.done) {
           chunk(item.value);
           controller.enqueue(item.value);
         }
+        if ((item.done || closed) && settle(undefined, true)) controller.close();
       } catch (error) {
-        end(error);
-        controller.error(error);
-        reader?.releaseLock();
+        if (settle(error)) controller.error(error);
+      } finally {
+        pulling = false;
       }
     },
     async cancel(reason) {
-      try {
-        await (reader ? reader.cancel(reason) : source.cancel(reason));
-      } finally {
-        end();
-        reader?.releaseLock();
-      }
+      if (settled) return;
+      // Mark settled before cancelling, since reader.closed also resolves here.
+      settled = true;
+      try { await reader.cancel(reason); }
+      finally { end(undefined, false); reader.releaseLock(); }
     },
   }, { highWaterMark: 0 });
 }

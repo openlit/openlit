@@ -17,6 +17,8 @@ test('Prisma public factories and constructor produce one private span per REST 
     : require('gnani-ai');
   const fetch = async () => Response.json({ success: true, transcript: 'private phrase', request_id: 'id' });
   const opts = { apiKey: 'dummy', fetch };
+  assert.ok(sdk.gnani instanceof sdk.Gnani);
+  assert.ok(sdk.createGnani(opts) instanceof sdk.Gnani);
   for (const provider of [sdk.createGnani(opts), new sdk.Gnani(opts)]) {
     const result = await provider.transcription('prisma-v3.0').doGenerate({
       audio: new Uint8Array([1, 2]), mediaType: 'audio/wav',
@@ -66,10 +68,11 @@ test('batch spans contain job metadata but no upload URLs', async () => {
   const client = sdk.createGnani({ apiKey: 'dummy', fetch: async () =>
     Response.json({ job_id: 'job-1', status: 'CREATED' }) });
   const before = exporter.getFinishedSpans().length;
+  assert.throws(() => client.stt.batch.create({config: {model:'prisma-v3.0'}}));
   const job = await client.stt.batch.create({ urls: ['https://example.org/file?signature=private'],
     config: { model: 'prisma-v3.0', language_code: 'en-IN' } });
   assert.equal(job.job_id, 'job-1');
-  const span = exporter.getFinishedSpans()[before];
+  const span = exporter.getFinishedSpans()[before + 1];
   assert.equal(span.attributes['gnani.batch.status'], 'CREATED');
   assert.equal(span.attributes['gnani.batch.job.id'], 'job-1');
   assert.doesNotMatch(JSON.stringify(span.attributes), /example.org|signature/);

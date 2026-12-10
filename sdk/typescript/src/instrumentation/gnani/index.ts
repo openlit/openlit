@@ -116,16 +116,17 @@ export default class GnaniInstrumentation extends InstrumentationBase {
           context.with(suppressTracing(context.active()), () => call(...args)));
       }
       for (const method of ['create', 'createUpload', 'start', 'get', 'wait', 'cancel', 'files', 'list']) {
-        wrap(client.stt?.batch, method, call => async (...args) => {
+        wrap(client.stt?.batch, method, call => (...args) => {
           const submit = method === 'create' || method === 'createUpload';
           const span = start(args[0]?.config?.model, 'batch', submit ? 'speech_to_text' : `gnani.batch.${method}`);
           span.set('gen_ai.request.audio.language', args[0]?.config?.language_code);
           try {
-            const response = await span.active(() => call(...args));
-            span.set('gnani.batch.job.id', response?.job_id);
-            span.set('gnani.batch.status', response?.status);
-            span.finish();
-            return response;
+            return span.active(() => call(...args)).then((response: any) => {
+              span.set('gnani.batch.job.id', response?.job_id);
+              span.set('gnani.batch.status', response?.status);
+              span.finish();
+              return response;
+            }, (error: unknown) => { span.finish(error); throw error; });
           } catch (error) { span.finish(error); throw error; }
         });
       }
@@ -133,8 +134,14 @@ export default class GnaniInstrumentation extends InstrumentationBase {
     };
     instrument(exports.gnani);
     this._wrap(exports, 'createGnani', (create: Call) => (...args: any[]) => instrument(create(...args), args[0]));
-    this._wrap(exports, 'Gnani', (Constructor: any) => class extends Constructor {
-      constructor(...args: any[]) { super(...args); instrument(this, args[0]); }
+    this._wrap(exports, 'Gnani', (Constructor: any) => {
+      function Gnani(this: any, ...args: any[]) {
+        if (!new.target) return Constructor.apply(this, args);
+        return instrument(Reflect.construct(Constructor, args, new.target), args[0]);
+      }
+      Object.setPrototypeOf(Gnani, Constructor);
+      Gnani.prototype = Constructor.prototype;
+      return Gnani;
     });
   }
 }
