@@ -263,6 +263,8 @@ class BedrockWrapper extends BaseWrapper {
     let outputTokens = 0;
     let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
+    let streamErrorType: string | undefined;
+    let stopReasonSeen = false;
     const timestamps: number[] = [];
 
     const originalStream: AsyncIterable<any> = response.stream;
@@ -274,8 +276,10 @@ class BedrockWrapper extends BaseWrapper {
 
           if (event.contentBlockDelta?.delta?.text)
             llmResponse += event.contentBlockDelta.delta.text;
-          if (event.messageStop?.stopReason)
+          if (event.messageStop?.stopReason) {
             finishReason = mapFinishReason(event.messageStop.stopReason);
+            stopReasonSeen = true;
+          }
           if (event.metadata?.usage) {
             inputTokens = event.metadata.usage.inputTokens || 0;
             outputTokens = event.metadata.usage.outputTokens || 0;
@@ -285,7 +289,14 @@ class BedrockWrapper extends BaseWrapper {
 
           yield event;
         }
+      } catch (e: any) {
+        streamErrorType = e?.constructor?.name || '_OTHER';
+        try {
+          OpenLitHelper.handleException(span, e);
+        } catch { /* ignore telemetry errors */ }
+        throw e;
       } finally {
+        let metricParams: BaseSpanAttributes | undefined;
         try {
           const ttft = timestamps.length > 0 ? (timestamps[0] - startTime) / 1000 : 0;
           let tbt = 0;
@@ -296,7 +307,7 @@ class BedrockWrapper extends BaseWrapper {
 
           const result = {
             output: { message: { content: [{ text: llmResponse }] } },
-            stopReason: finishReason,
+            stopReason: streamErrorType && !stopReasonSeen ? 'error' : finishReason,
             usage: {
               inputTokens,
               outputTokens,
@@ -306,7 +317,7 @@ class BedrockWrapper extends BaseWrapper {
             $metadata: response.$metadata,
           };
 
-          const metricParams = BedrockWrapper._converseCommonSetter({
+          metricParams = BedrockWrapper._converseCommonSetter({
             input,
             genAIEndpoint,
             result,
@@ -315,12 +326,25 @@ class BedrockWrapper extends BaseWrapper {
             isStream: true,
             ttft,
             tbt,
+            errorType: streamErrorType,
           });
-
-          BaseWrapper.recordMetrics(span, metricParams);
-        } catch { /* ignore telemetry errors in finally */ } finally {
-          span.end();
-        }
+        } catch { /* ignore telemetry errors in finally */ }
+        span.end();
+        try {
+          if (streamErrorType) {
+            BaseWrapper.recordMetrics(span, {
+              genAIEndpoint,
+              model: modelId,
+              aiSystem: BedrockWrapper.aiSystem,
+              serverAddress: BedrockWrapper.serverAddress,
+              serverPort: BedrockWrapper.serverPort,
+              ...metricParams,
+              errorType: streamErrorType,
+            });
+          } else if (metricParams) {
+            BaseWrapper.recordMetrics(span, metricParams);
+          }
+        } catch { /* ignore telemetry errors */ }
       }
     }
 
@@ -336,6 +360,7 @@ class BedrockWrapper extends BaseWrapper {
     isStream,
     ttft = 0,
     tbt = 0,
+    errorType,
   }: {
     input: any;
     genAIEndpoint: string;
@@ -345,6 +370,7 @@ class BedrockWrapper extends BaseWrapper {
     isStream: boolean;
     ttft?: number;
     tbt?: number;
+    errorType?: string;
   }): BaseSpanAttributes {
     const captureContent = OpenlitConfig.captureMessageContent;
     const inferenceConfig = input.inferenceConfig || {};
@@ -400,6 +426,7 @@ class BedrockWrapper extends BaseWrapper {
       aiSystem: BedrockWrapper.aiSystem,
       serverAddress: BedrockWrapper.serverAddress,
       serverPort: BedrockWrapper.serverPort,
+      errorType,
     });
 
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);

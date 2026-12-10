@@ -543,4 +543,45 @@ describe('BedrockWrapper', () => {
       );
     });
   });
+
+  describe('_handleConverseStreamCommand errors', () => {
+    it('records the error when the stream fails mid-stream', async () => {
+      jest.spyOn(BaseWrapper, 'recordMetrics').mockImplementation(() => {});
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      const handleExceptionSpy = jest
+        .spyOn(OpenLitHelper, 'handleException')
+        .mockImplementation(() => {});
+      const endSpy = jest.spyOn(span, 'end');
+      const failure = new RangeError('stream broke');
+      const originalMethod = jest.fn().mockResolvedValue({
+        stream: (async function* () {
+          yield { contentBlockDelta: { contentBlockIndex: 0, delta: { text: 'partial' } } };
+          throw failure;
+        })(),
+      });
+      const tracer: any = { startSpan: jest.fn().mockReturnValue(span) };
+      const response = await BedrockWrapper._handleConverseStreamCommand(tracer, originalMethod, {}, [
+        { input: { modelId: 'anthropic.claude-3-haiku', messages: [{ role: 'user', content: [{ text: 'hi' }] }] } },
+      ]);
+
+      const seen: any[] = [];
+      await expect(
+        (async () => {
+          for await (const event of response.stream) {
+            seen.push(event);
+          }
+        })()
+      ).rejects.toBe(failure);
+
+      expect(seen).toHaveLength(1);
+      expect(handleExceptionSpy).toHaveBeenCalledTimes(1);
+      expect(handleExceptionSpy).toHaveBeenCalledWith(span, failure);
+      expect(endSpy).toHaveBeenCalledTimes(1);
+      expect(BaseWrapper.recordMetrics).toHaveBeenCalledWith(
+        span,
+        expect.objectContaining({ errorType: 'RangeError' })
+      );
+    });
+  });
 });
