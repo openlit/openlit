@@ -196,6 +196,7 @@ class TogetherWrapper extends BaseWrapper {
         timestamps.push(Date.now());
 
         if (chunk.id) result.id = chunk.id;
+        if (chunk.model) result.model = chunk.model;
 
         if (chunk.choices[0]?.finish_reason) {
           result.choices[0].finish_reason = chunk.choices[0].finish_reason;
