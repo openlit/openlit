@@ -77,3 +77,11 @@ test('batch spans contain job metadata but no upload URLs', async () => {
   assert.equal(span.attributes['gnani.batch.job.id'], 'job-1');
   assert.doesNotMatch(JSON.stringify(span.attributes), /example.org|signature/);
 });
+
+test('batch files reports its requested job ID when the response has no ID', async () => {
+  const sdk = process.env.GNANI_TEST_ESM ? await import('gnani-ai') : require('gnani-ai');
+  const client = sdk.createGnani({ apiKey: 'dummy', fetch: async () =>
+    Response.json({ data: [], pagination: { has_more: false } }) });
+  await client.stt.batch.files('known-job');
+  assert.equal(exporter.getFinishedSpans().at(-1).attributes['gnani.batch.job.id'], 'known-job');
+});

@@ -109,7 +109,8 @@ def register(patch, make_span):
         model = (
             (kwargs.get("model") or _DEFAULT_MODEL) if submit else config.get("model")
         )
-        owner = getattr(client, "_client", None) or getattr(client, "_sync", client)
+        job = getattr(client, "_j", client)  # AsyncBatchJob delegates to its sync job.
+        owner = getattr(job, "_client", None) or getattr(job, "_sync", job)
         operation = (
             S.GEN_AI_OPERATION_TYPE_SPEECH_TO_TEXT
             if submit

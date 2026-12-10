@@ -12,6 +12,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from openlit.__helpers import (
     create_metrics_attributes,
+    otel_event,
     set_span_cost,
     truncate_content,
 )
@@ -129,11 +130,12 @@ class SpeechSpan:
                 set_span_cost(self.span, cost)
             self.span.set_attributes(self.attrs)
             if self.events:
-                _logs.get_logger(__name__).emit(
-                    event_name=S.GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS,
-                    context=trace.set_span_in_context(self.span),
-                    attributes=self.attrs,
-                )
+                with self.active():
+                    _logs.get_logger(__name__).emit(
+                        otel_event(
+                            S.GEN_AI_CLIENT_INFERENCE_OPERATION_DETAILS, self.attrs, ""
+                        )
+                    )
             metrics = self.metrics
             if metrics:
                 attrs = create_metrics_attributes(

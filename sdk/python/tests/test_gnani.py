@@ -204,3 +204,52 @@ def test_direct_instrumentation_honors_content_opt_out(monkeypatch):
         assert "gen_ai.output.messages" not in span.attributes
     finally:
         instrumentor.uninstrument()
+
+
+@pytest.mark.asyncio
+async def test_async_job_keeps_client_endpoint(traces, monkeypatch):
+    from gnani.stt import AsyncGnaniSTTBatchClient
+    from gnani.stt.batch import GnaniSTTBatchClient
+
+    monkeypatch.setattr(
+        GnaniSTTBatchClient,
+        "_json",
+        lambda *a, **kw: {"job_id": "fake", "status": "CREATED"},
+    )
+    client = AsyncGnaniSTTBatchClient(
+        api_key="unused", base_url="https://batch.invalid:8443"
+    )
+    job = await client.get_job("fake")
+    await job.refresh()
+    assert [
+        (s.attributes["server.address"], s.attributes["server.port"])
+        for s in traces.get_finished_spans()
+    ] == [("batch.invalid", 8443), ("batch.invalid", 8443)]
+
+
+def test_inference_event_inherits_custom_attributes_and_span(traces, monkeypatch):
+    from opentelemetry import _logs
+    from opentelemetry.trace import get_current_span
+
+    events = []
+
+    def emit(record=None, **kwargs):
+        events.append(
+            (
+                record.attributes if record else kwargs["attributes"],
+                get_current_span().get_span_context().span_id,
+            )
+        )
+
+    monkeypatch.setattr(_logs, "get_logger", lambda *a, **kw: Mock(emit=emit))
+    monkeypatch.setattr(OpenlitConfig, "custom_span_attributes", {"app.team": "voice"})
+    monkeypatch.setattr(OpenlitConfig, "disable_events", False)
+    monkeypatch.setattr(
+        "requests.post",
+        lambda *a, **kw: Mock(status_code=200, json=lambda: {"transcript": "hi"}),
+    )
+    stt.GnaniSTTClient(api_key="unused").transcribe_bytes(b"audio")
+    (span,) = traces.get_finished_spans()
+    ((attrs, span_id),) = events
+    assert attrs["app.team"] == "voice"
+    assert span_id == span.context.span_id

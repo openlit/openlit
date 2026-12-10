@@ -11,7 +11,7 @@ const localBatch = createContextKey('openlit.gnani.local-batch');
 type Call = (...args: any[]) => any;
 
 export default class GnaniInstrumentation extends InstrumentationBase {
-  private readonly providers = new WeakSet<object>();
+  private readonly endpoints = new WeakMap<object, URL>();
 
   constructor() {
     super(`${INSTRUMENTATION_PREFIX}/instrumentation-gnani`, '1.0.0', {});
@@ -26,7 +26,9 @@ export default class GnaniInstrumentation extends InstrumentationBase {
       }, ['gnani-ai/node', 'gnani-ai/dist/node.cjs', 'gnani-ai/dist/node.mjs'].map(file =>
         new InstrumentationNodeModuleFile(file, ['>=0.2.2 <0.3'], (exports, version) => {
           this._wrap(exports, 'createLocalBatchJob', (create: Call) => async (options: any) => {
-            const span = new SpeechSpan(this.tracer, version, new URL('https://api.vachana.ai'),
+            if (!this.isEnabled()) return create(options);
+            const endpoint = options.provider ? this.endpoints.get(options.provider) : new URL('https://api.vachana.ai');
+            const span = new SpeechSpan(this.tracer, version, endpoint,
               'speech_to_text', options.config?.model, 'batch');
             try {
               // The helper can PUT directly to a presigned URL through its private client.
@@ -48,10 +50,10 @@ export default class GnaniInstrumentation extends InstrumentationBase {
 
   private patchModule(exports: any, version?: string) {
     const instrument = (client: any, settings?: any) => {
-      if (!client || this.providers.has(client)) return client;
-      this.providers.add(client);
+      if (!client || this.endpoints.has(client)) return client;
       let endpoint: URL;
       try { endpoint = new URL(settings?.baseURL ?? 'https://api.vachana.ai'); } catch { return client; }
+      this.endpoints.set(client, endpoint);
       const start = (model: string | undefined, transport: string, operation = 'speech_to_text') =>
         new SpeechSpan(this.tracer, version, endpoint, operation, model, transport);
       // Methods live on each instance. Let unreachable models and clients be collected.
@@ -140,7 +142,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
           span.set('gen_ai.request.audio.language', args[0]?.config?.language_code);
           try {
             return span.active(() => call(...args)).then((response: any) => {
-              span.set('gnani.batch.job.id', response?.job_id);
+              span.set('gnani.batch.job.id', response?.job_id ?? (typeof args[0] === 'string' ? args[0] : undefined));
               span.set('gnani.batch.status', response?.status);
               span.finish();
               return response;

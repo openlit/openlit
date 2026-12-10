@@ -55,3 +55,6 @@ Look for `speech_to_text prisma-v3.0` with `gen_ai.provider.name=gnani`. Streami
 OpenLIT never includes audio, filenames, signed download URLs, or API keys in Gnani spans. Transcript text follows the content-capture setting. To disable the integration, add `gnani` to `disabled_instrumentors` in Python or `disabledInstrumentors` in Node.js.
 
 Gnani publishes [speech prices](https://docs.gnani.ai/resources/limits-and-billing) in INR. To record USD estimates, supply an audio rate in USD per second using OpenLIT's [custom pricing configuration](/latest/sdk/features/pricing). Cost is omitted when a rate or audio duration is unavailable.
+
+
+Use a model-keyed `audio` entry with your own USD rate. The following numbers are illustrative. Python accepts a pricing file path in `openlit.init(pricing_json="pricing.json")` with contents such as `{"audio": {"prisma-v3.0": 0.001}}`. In Node.js, pass the JSON itself, for example `openlit.init({ pricingJson: JSON.stringify({ audio: { "prisma-v3.0": 0.001 } }) })`.

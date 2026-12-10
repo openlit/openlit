@@ -11,19 +11,21 @@ export class SpeechSpan {
   private firstChunk?: number;
   private ended = false;
 
-  constructor(tracer: Tracer, version: string | undefined, endpoint: URL, operation: string,
+  constructor(tracer: Tracer, version: string | undefined, endpoint: URL | undefined, operation: string,
     readonly model: string | undefined, transport: string) {
     this.attrs = {
       [S.GEN_AI_OPERATION]: operation,
       [S.GEN_AI_PROVIDER_NAME_OTEL]: 'gnani',
-      [S.SERVER_ADDRESS]: endpoint.hostname,
-      [S.SERVER_PORT]: Number(endpoint.port || (endpoint.protocol === 'http:' ? 80 : 443)),
       [S.GEN_AI_REQUEST_IS_STREAM]: ['websocket', 'sse'].includes(transport),
       'gnani.transport': transport,
       'service.name': Config.applicationName,
       'deployment.environment': Config.environment,
       'telemetry.sdk.name': 'openlit',
     };
+    if (endpoint) {
+      this.attrs[S.SERVER_ADDRESS] = endpoint.hostname;
+      this.attrs[S.SERVER_PORT] = Number(endpoint.port || (endpoint.protocol === 'http:' ? 80 : 443));
+    }
     if (version) this.attrs[S.GEN_AI_SDK_VERSION] = version;
     if (model) this.attrs[S.GEN_AI_REQUEST_MODEL] = model;
     this.span = tracer.startSpan([operation, model].filter(Boolean).join(' '), {
@@ -58,7 +60,7 @@ export class SpeechSpan {
     try {
       const dims: Attributes = {};
       for (const key of [S.GEN_AI_OPERATION, S.GEN_AI_PROVIDER_NAME_OTEL, S.GEN_AI_REQUEST_MODEL,
-        S.SERVER_ADDRESS, S.SERVER_PORT, 'service.name', 'deployment.environment', 'telemetry.sdk.name']) {
+        S.GEN_AI_RESPONSE_MODEL, S.SERVER_ADDRESS, S.SERVER_PORT, 'service.name', 'deployment.environment', 'telemetry.sdk.name']) {
         if (this.attrs[key] !== undefined) dims[key] = this.attrs[key];
       }
       if (error !== undefined) {

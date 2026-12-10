@@ -34,3 +34,35 @@ test('local batch files do not leak signed transfer URLs through HTTP instrument
   const [span] = exporter.getFinishedSpans();
   assert.equal(span.attributes['gnani.batch.job.id'], '1');
 });
+
+test('custom endpoint and signed upload, including disable after import', async (t) => {
+  const sdk = process.env.GNANI_TEST_ESM ? await import('gnani-ai') : require('gnani-ai');
+  const { createLocalBatchJob } = process.env.GNANI_TEST_ESM ? await import('gnani-ai/node') : require('gnani-ai/node');
+  const dir = await mkdtemp(join(tmpdir(), 'gnani-openlit-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'input.wav');
+  await writeFile(path, '');
+  await require('node:fs/promises').truncate(path, 10 * 1024 * 1024 + 1);
+  const suppressed = [];
+  const fetch = async (url, init) => {
+    suppressed.push(isTracingSuppressed(context.active()));
+    if (init.method === 'PUT') return new Response(null, { status: 200 });
+    return Response.json({ job_id: 'job', status: 'CREATED', uploads: [{ url: 'https://storage.invalid/?signature=private' }] });
+  };
+  const client = sdk.createGnani({ apiKey: 'unused', baseURL: 'https://custom.invalid:8443', fetch });
+  const options = { path, provider: client, config: { model: 'prisma-v2.5', language_code: 'en-IN' } };
+  const before = exporter.getFinishedSpans().length;
+  const job = await createLocalBatchJob(options);
+  assert.equal(job.uploadMethod, 'presigned');
+  assert.deepEqual(suppressed, [true, true]);
+  const [span] = exporter.getFinishedSpans().slice(before);
+  assert.equal(span.attributes['server.address'], 'custom.invalid');
+  assert.equal(span.attributes['server.port'], 8443);
+  assert.doesNotMatch(JSON.stringify(span.attributes), /storage|signature/);
+  const instrumentation = Instrumentations.availableInstrumentations.gnani;
+  instrumentation.disable();
+  try {
+    await createLocalBatchJob(options);
+    assert.equal(exporter.getFinishedSpans().length, before + 1);
+  } finally { instrumentation.enable(); }
+});
