@@ -90,9 +90,14 @@ For streaming, consume `GnaniTTSStreamClient.synthesize_stream()` or the async `
 ```javascript
 const { gnani } = require("gnani-ai");
 
-const { audio } = await gnani.speech("timbre-v3.0").doGenerate({
-  voice: "Arko", text: "Welcome!", outputFormat: "wav",
-});
+async function synthesize() {
+  const { audio } = await gnani.speech("timbre-v3.0").doGenerate({
+    voice: "Arko", text: "Welcome!", outputFormat: "wav",
+  });
+  return audio;
+}
+
+synthesize().catch(console.error);
 ```
 
 For SSE, read the stream from `gnani.tts.stream()`. A WebSocket from `gnani.tts.realtime.connect()` can synthesize multiple utterances. Each synthesis has its own span.
