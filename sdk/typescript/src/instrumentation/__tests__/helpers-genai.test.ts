@@ -15,6 +15,42 @@
 import { createHash } from 'crypto';
 import OpenLitHelper from '../../helpers';
 
+describe('OpenLitHelper.buildInputMessages', () => {
+  it('associates out-of-order tool responses with the original calls', () => {
+    const messages = [
+      { role: 'assistant', tool_calls: [
+        { id: 'call_a', function: { name: 'lookup', arguments: '{"query":"a"}' } },
+        { id: 'call_b', function: { name: 'lookup', arguments: '{"query":"b"}' } },
+      ] },
+      { role: 'tool', tool_call_id: 'call_b', content: [{ type: 'text', text: 'second' }] },
+      { role: 'tool', tool_call_id: 'call_a', content: '' },
+    ];
+
+    expect(JSON.parse(OpenLitHelper.buildInputMessages(messages))).toEqual([
+      { role: 'assistant', parts: [
+        { type: 'tool_call', id: 'call_a', name: 'lookup', arguments: { query: 'a' } },
+        { type: 'tool_call', id: 'call_b', name: 'lookup', arguments: { query: 'b' } },
+      ] },
+      { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_b', response: [{ type: 'text', content: 'second' }] }] },
+      { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_a', response: '' }] },
+    ]);
+  });
+
+  it('preserves a string tool result and leaves messages without a tool call ID as text', () => {
+    const messages = [
+      { role: 'tool', tool_call_id: 'call_weather', content: 'sunny' },
+      { role: 'tool', content: 'unlinked' },
+      { role: 'user', content: 'thanks' },
+    ];
+
+    expect(JSON.parse(OpenLitHelper.buildInputMessages(messages))).toEqual([
+      { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_weather', response: 'sunny' }] },
+      { role: 'tool', parts: [{ type: 'text', content: 'unlinked' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'thanks' }] },
+    ]);
+  });
+});
+
 describe('OpenLitHelper.buildSystemInstructionsFromMessages', () => {
   it('returns undefined for empty or missing input', () => {
     expect(OpenLitHelper.buildSystemInstructionsFromMessages([])).toBeUndefined();

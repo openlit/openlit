@@ -66,6 +66,8 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ LlamaIndex](https://docs.openlit.io/latest/sdk/integrations/llama-index)                |
 | [✅ Vercel AI SDK](https://docs.openlit.io/latest/sdk/integrations/vercel-ai)               |
 
+When message content capture is enabled, the OpenAI Chat Completions integration records tool replies in `gen_ai.input.messages` as `tool_call_response` parts. Match each reply's `id` to the assistant's `tool_call` ID, including when parallel calls return out of order.
+
 ## Supported Destinations
 
 - [✅ OpenTelemetry Collector](https://docs.openlit.io/latest/sdk/destinations/otelcol)
