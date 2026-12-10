@@ -10,6 +10,7 @@ from opentelemetry.instrumentation.utils import unwrap
 from wrapt import wrap_function_wrapper as _wrap_function_wrapper
 
 from openlit._config import OpenlitConfig
+from openlit.instrumentation.gnani.chat import route_chat
 from openlit.instrumentation.openai.openai import (
     chat_completions,
     embedding,
@@ -173,7 +174,9 @@ class OpenAIInstrumentor(BaseInstrumentor):
         version = importlib.metadata.version("openai")
         environment = kwargs.get("environment", "default")
         application_name = kwargs.get("application_name", "default")
-        tracer = trace.get_tracer(__name__)
+        tracer = trace.get_tracer(
+            __name__, tracer_provider=kwargs.get("tracer_provider")
+        )
         pricing_info = kwargs.get("pricing_info", {})
         capture_message_content = kwargs.get("capture_message_content", False)
         metrics = OpenlitConfig.metrics_dict
@@ -192,17 +195,32 @@ class OpenAIInstrumentor(BaseInstrumentor):
             event_provider,
         )
 
-        # chat completions
+        # Both providers share a single pair of public OpenAI resource methods.
+        settings = {
+            "environment": environment,
+            "application_name": application_name,
+            "capture_message_content": capture_message_content,
+            **kwargs,
+        }
         wrap_function_wrapper(
             "openai.resources.chat.completions",
             "Completions.create",
-            chat_completions(*sa),
+            route_chat(chat_completions(*sa), tracer, version, settings),
         )
         wrap_function_wrapper(
             "openai.resources.chat.completions",
             "AsyncCompletions.create",
-            async_chat_completions(*sa),
+            route_chat(
+                async_chat_completions(*sa),
+                tracer,
+                version,
+                settings,
+                asynchronous=True,
+            ),
         )
+
+        if kwargs.get("gnani_only"):
+            return
 
         # chat completions parse
         wrap_function_wrapper(

@@ -1,11 +1,11 @@
 import S from '../../semantic-convention';
-import { SpeechSpan, observeStream } from './speech';
+import { GnaniSpan, observeStream } from './speech';
 
 type Call = (...args: any[]) => any;
 type Wrap = (object: any, name: string, decorate: (call: Call) => Call) => void;
 
 export function instrumentTimbre(client: any, wrap: Wrap,
-  start: (model: string, transport: string, operation: string) => SpeechSpan) {
+  start: (model: string, transport: string, operation: string) => GnaniSpan) {
   const synthesis = (model: string, transport: string, input: any) => {
     const span = start(model, transport, 'text_to_speech');
     const voice = input.voice ?? (typeof input.text === 'string'

@@ -1,4 +1,4 @@
-"""Telemetry shared by Gnani's speech transports."""
+"""Telemetry shared by Gnani's speech and chat transports."""
 
 import json
 import logging
@@ -23,7 +23,7 @@ from openlit.__helpers import _apply_custom_span_attributes
 _LOG = logging.getLogger(__name__)
 
 
-class SpeechSpan:
+class GnaniSpan:
     """One public request or realtime session. Never retain audio or request headers."""
 
     def __init__(
@@ -149,6 +149,16 @@ class SpeechSpan:
                     deployment_environment=self.attrs["deployment.environment"],
                     error_type=error_type,
                 )
+                histogram = metrics.get("genai_client_usage_tokens")
+                if histogram is not None:
+                    for key, kind in (
+                        (S.GEN_AI_USAGE_INPUT_TOKENS, "input"),
+                        (S.GEN_AI_USAGE_OUTPUT_TOKENS, "output"),
+                    ):
+                        if key in self.attrs:
+                            histogram.record(
+                                self.attrs[key], {**attrs, S.GEN_AI_TOKEN_TYPE: kind}
+                            )
                 for key, value in (
                     ("genai_client_operation_duration", monotonic() - self.started),
                     ("genai_client_time_to_first_chunk", self.first_chunk),

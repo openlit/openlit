@@ -4,7 +4,9 @@ import { context, createContextKey } from '@opentelemetry/api';
 import { suppressTracing } from '@opentelemetry/core';
 import Config from '../../config';
 import S from '../../semantic-convention';
-import { SpeechSpan, observeStream } from './speech';
+import { GnaniSpan, observeStream } from './speech';
+import { evonEndpoint, traceEvon } from './chat';
+import { isFrameworkLlmActive } from '../../helpers';
 import { instrumentTimbre } from './tts';
 
 const localBatch = createContextKey('openlit.gnani.local-batch');
@@ -19,7 +21,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
   }
 
   protected init() {
-    return new InstrumentationNodeModuleDefinition('gnani-ai', ['>=0.2.2 <0.3'],
+    const speech = new InstrumentationNodeModuleDefinition('gnani-ai', ['>=0.2.2 <0.3'],
       (exports, version) => { this.patchModule(exports, version); return exports; },
       (exports) => {
         this._unwrap(exports, 'createGnani');
@@ -29,7 +31,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
           this._wrap(exports, 'createLocalBatchJob', (create: Call) => async (options: any) => {
             if (!this.isEnabled()) return create(options);
             const endpoint = options.provider ? this.endpoints.get(options.provider) : new URL('https://api.vachana.ai');
-            const span = new SpeechSpan(this.tracer, version, endpoint,
+            const span = new GnaniSpan(this.tracer, version, endpoint,
               'speech_to_text', options.config?.model, 'batch');
             try {
               // The helper can PUT directly to a presigned URL through its private client.
@@ -43,6 +45,23 @@ export default class GnaniInstrumentation extends InstrumentationBase {
           });
           return exports;
         }, exports => { this._unwrap(exports, 'createLocalBatchJob'); })));
+    // Normally the shared OpenAI chat hook owns Evon. Keep it available when both other hooks are disabled.
+    const chat = new InstrumentationNodeModuleDefinition('openai', ['>=4'], (exports, version) => {
+      if (['openai', 'vllm'].every(name => Config.disabledInstrumentors.includes(name))) {
+        const proto = exports.OpenAI?.Chat?.Completions?.prototype;
+        const tracer = this.tracer;
+        if (proto) this._wrap(proto, 'create', (call: Call) => function (this: any, ...args: any[]) {
+          const endpoint = evonEndpoint(this);
+          return endpoint && !isFrameworkLlmActive() ? traceEvon(tracer, version, endpoint, args[0], () => call.apply(this, args))
+            : call.apply(this, args);
+        });
+      }
+      return exports;
+    }, exports => {
+      if (['openai', 'vllm'].every(name => Config.disabledInstrumentors.includes(name)) && exports.OpenAI?.Chat?.Completions)
+        this._unwrap(exports.OpenAI.Chat.Completions.prototype, 'create');
+    });
+    return [speech, chat];
   }
 
   public manualPatch(exports: any) {
@@ -56,7 +75,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
       try { endpoint = new URL(settings?.baseURL ?? 'https://api.vachana.ai'); } catch { return client; }
       this.endpoints.set(client, endpoint);
       const start = (model: string | undefined, transport: string, operation = 'speech_to_text') =>
-        new SpeechSpan(this.tracer, version, endpoint, operation, model, transport);
+        new GnaniSpan(this.tracer, version, endpoint, operation, model, transport);
       // Methods live on each instance. Let unreachable models and clients be collected.
       const wrap = (object: any, name: string, decorate: (call: Call) => Call) => {
         const original = object?.[name];

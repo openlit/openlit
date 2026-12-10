@@ -1,7 +1,7 @@
 ---
 title: "Monitor Gnani AI using OpenTelemetry"
 sidebarTitle: "Gnani AI"
-description: "Trace Prisma speech transcription and Timbre text-to-speech in Python and Node.js."
+description: "Trace Gnani transcription, speech synthesis, and Evon chat completions in Python and Node.js."
 ---
 
 import IntegrationMethods from '/snippets/integration-methods.mdx';
@@ -105,6 +105,49 @@ For SSE, read the stream from `gnani.tts.stream()`. A WebSocket from `gnani.tts.
 </Tabs>
 
 Timbre spans count input characters when the text is available. A custom `audio` rate for a Timbre model is in USD per **1,000 Unicode characters**. A synthesis without a known input length or observed completion has no cost estimate. Input text follows the content-capture setting. Generated audio and voice embeddings are never recorded.
+
+## Evon chat completions
+
+OpenLIT recognizes the exact `api.vachana.ai` hostname on an OpenAI chat client. A custom proxy or a similarly named model at another host retains its existing provider handling. Evon supports chat completions, including streaming, reasoning and tool calls.
+
+<Tabs>
+<Tab title="Python">
+Install `gnani-vachana[llm]` for the [official client](https://docs.gnani.ai/api/LLM/quickstart). It supplies the required headers and defaults to a non-streaming request.
+
+```python
+from gnani.llm import GnaniLLMClient
+
+client = GnaniLLMClient()
+reply = client.chat.completions.create(
+    messages=[{"role": "user", "content": "Say hello."}],
+    reasoning_effort="none",
+)
+```
+
+The same instrumentation covers `AsyncGnaniLLMClient` and the standard OpenAI Python clients pointed at the Gnani endpoint.
+</Tab>
+<Tab title="Node.js">
+Use the published `openai` client for Evon. The community `gnani-ai@0.2.2` package provides the speech APIs. Initialize OpenLIT before loading either client.
+
+```javascript
+const { OpenAI } = require("openai");
+const key = process.env.GNANI_API_KEY;
+const client = new OpenAI({
+  apiKey: key,
+  baseURL: "https://api.vachana.ai/v1",
+  defaultHeaders: { "X-API-Key-ID": key },
+});
+client.chat.completions.create({
+  model: "evon-v3.5", stream: false, reasoning_effort: "none",
+  messages: [{ role: "user", content: "Say hello." }],
+}).then(reply => console.log(reply.choices[0].message.content)).catch(console.error);
+```
+</Tab>
+</Tabs>
+
+For [streaming usage](https://docs.gnani.ai/api/LLM/streaming), request `stream_options.include_usage` and consume the terminal chunk, which can have no choices. OpenLIT emits the token counts the provider reports. Completion tokens already include reasoning. Raw reasoning is never captured. Tool-call count is available with content capture off. Prompt, reply, and tool arguments follow the content-capture setting.
+
+To estimate cost, configure `chat["evon-v3.5"].promptPrice` and `completionPrice` in USD per 1,000 tokens. If the provider reports cached inputs, a configured `cacheReadPrice` applies to those tokens. Costs are omitted without both configured rates and reported usage. Adding `gnani` to the disabled instrumentors disables both speech and chat.
 
 ## Related documentation
 

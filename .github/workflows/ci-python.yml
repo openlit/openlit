@@ -107,5 +107,5 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - run: python -m pip install . 'gnani-vachana==0.12.0' pytest pytest-asyncio
-      - run: python -m pytest -q tests/test_gnani.py
+      - run: python -m pip install . 'gnani-vachana[llm]==0.12.0' pytest pytest-asyncio
+      - run: python -m pytest -q tests/test_gnani.py tests/test_gnani_chat.py
