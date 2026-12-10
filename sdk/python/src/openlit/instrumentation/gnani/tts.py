@@ -71,7 +71,7 @@ def register(patch, make_span):
         try:
             while True:
                 with span.active():
-                    item = await stream.__anext__()
+                    item = await anext(stream)
                 if (
                     isinstance(item, bytes)
                     or type(item).__name__ == "TTSAudioChunkEvent"
