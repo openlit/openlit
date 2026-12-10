@@ -168,6 +168,14 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "atlara", displayName: "Atlara", description: "Local-first, OpenAI-compatible API for open and proprietary models", requiresVault: true,
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
 		providerId: "openai-compatible", displayName: "OpenAI-compatible", description: "Self-hosted or local server that speaks the OpenAI API, such as Ollama, vLLM or LM Studio", requiresVault: false,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
@@ -1423,6 +1431,44 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
 			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// Atlara model IDs are mostly plain names; a few carry a vendor prefix
+	// (`qwen/...`). Context windows and USD prices per million tokens from
+	// Atlara's public catalogue (GET https://api.atlara.ai/v1/model-catalogue);
+	// the full list is GET https://api.atlara.ai/v1/models with a key.
+	atlara: [
+		{
+			id: "DeepSeek-V4.1-Flash",
+			displayName: "DeepSeek V4.1 Flash",
+			contextWindow: 1000000,
+			inputPricePerMToken: 0.1575,
+			outputPricePerMToken: 0.4725,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
+		{
+			id: "GLM-5.3",
+			displayName: "GLM 5.3",
+			contextWindow: 1000000,
+			inputPricePerMToken: 0.63,
+			outputPricePerMToken: 2.625,
+			capabilities: ["function-calling", "streaming", "thinking"],
+		},
+		{
+			id: "qwen/qwen3.8-27b",
+			displayName: "Qwen3.8 27B",
+			contextWindow: 256000,
+			inputPricePerMToken: 0.21,
+			outputPricePerMToken: 2.65,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
+		{
+			id: "sonnet-5.5",
+			displayName: "Claude Sonnet 5.5",
+			contextWindow: 1000000,
+			inputPricePerMToken: 2,
+			outputPricePerMToken: 10,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
 		},
 	],
 };
