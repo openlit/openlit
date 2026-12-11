@@ -8,6 +8,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -873,5 +875,105 @@ func TestSpanErrorType_NonStreamingFailure(t *testing.T) {
 				t.Errorf("error.type: want %q, got %q", tc.want, got)
 			}
 		})
+	}
+}
+
+// A client created WithBaseURL (a proxy or an Anthropic-compatible gateway)
+// must report that endpoint, not api.anthropic.com.
+func TestServerAttributes_FollowBaseURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req MessageRequest
+		json.NewDecoder(r.Body).Decode(&req) //nolint:errcheck
+		if req.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg-1\",\"model\":\"claude-3-haiku-20240307\",\"usage\":{\"input_tokens\":1}}}\n\n")
+			fmt.Fprint(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+			return
+		}
+		json.NewEncoder(w).Encode(MessageResponse{ //nolint:errcheck
+			ID:      "msg-1",
+			Model:   "claude-3-haiku-20240307",
+			Content: []ContentBlock{{Type: "text", Text: "Hi"}},
+		})
+	}))
+	defer srv.Close()
+	srvURL, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPort, err := strconv.ParseInt(srvURL.Port(), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := MessageRequest{Model: "claude-3-haiku-20240307", MaxTokens: 16, Messages: []Message{{Role: "user", Content: "Hi"}}}
+
+	calls := map[string]func(*InstrumentedClient) error{
+		"message": func(c *InstrumentedClient) error {
+			_, err := c.CreateMessage(context.Background(), req)
+			return err
+		},
+		"message stream": func(c *InstrumentedClient) error {
+			stream, err := c.CreateMessageStream(context.Background(), req)
+			if err != nil {
+				return err
+			}
+			defer stream.Close() //nolint:errcheck
+			for {
+				if _, err := stream.Recv(); err == io.EOF {
+					return nil
+				} else if err != nil {
+					return err
+				}
+			}
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			initSDK(t)
+			sr := setupSpanRecorder(t)
+			if err := call(NewClient("sk-ant-test", WithBaseURL(srv.URL))); err != nil {
+				t.Fatalf("call: %v", err)
+			}
+			span := waitForEndedSpan(t, sr)
+			if got := attrString(span, semconv.ServerAddress); got != srvURL.Hostname() {
+				t.Errorf("%s: want %q, got %q", semconv.ServerAddress, srvURL.Hostname(), got)
+			}
+			if got := attrInt(span, semconv.ServerPort); got != wantPort {
+				t.Errorf("%s: want %d, got %d", semconv.ServerPort, wantPort, got)
+			}
+		})
+	}
+}
+
+// roundTripFunc serves requests without a network connection.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestServerAttributes_DefaultBaseURL(t *testing.T) {
+	initSDK(t)
+	sr := setupSpanRecorder(t)
+	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"id":"msg-1","model":"claude-3-haiku-20240307","content":[]}`)),
+			Request:    r,
+		}, nil
+	})}
+	client := NewClient("sk-ant-test", WithHTTPClient(httpClient))
+	if _, err := client.CreateMessage(context.Background(), MessageRequest{
+		Model:     "claude-3-haiku-20240307",
+		MaxTokens: 16,
+		Messages:  []Message{{Role: "user", Content: "Hi"}},
+	}); err != nil {
+		t.Fatalf("CreateMessage: %v", err)
+	}
+	span := waitForEndedSpan(t, sr)
+	if got := attrString(span, semconv.ServerAddress); got != "api.anthropic.com" {
+		t.Errorf("%s: want %q, got %q", semconv.ServerAddress, "api.anthropic.com", got)
+	}
+	if got := attrInt(span, semconv.ServerPort); got != 443 {
+		t.Errorf("%s: want %d, got %d", semconv.ServerPort, 443, got)
 	}
 }

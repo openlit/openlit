@@ -56,7 +56,7 @@ func (c *InstrumentedClient) createChatCompletion(ctx context.Context, req ChatC
 		}
 	}()
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
@@ -155,8 +155,7 @@ func (c *InstrumentedClient) createEmbedding(ctx context.Context, req EmbeddingR
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeEmbedding)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemOpenAI)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	setServerAttributes(span, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
@@ -251,8 +250,7 @@ func (c *InstrumentedClient) createImage(ctx context.Context, req ImageRequest) 
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeImage)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemOpenAI)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	setServerAttributes(span, c.baseURL)
 
 	if helpers.GetCaptureMessageContent() && req.Prompt != "" {
 		semconv.SetStringAttribute(span, semconv.GenAIPrompt, req.Prompt)
@@ -306,13 +304,20 @@ func (c *InstrumentedClient) createImage(ctx context.Context, req ImageRequest) 
 	return &resp, nil
 }
 
+// setServerAttributes records the host and port of the client's base URL, so
+// spans for an OpenAI-compatible endpoint name that endpoint.
+func setServerAttributes(span trace.Span, baseURL string) {
+	addr, port := helpers.SetServerAddressAndPort(baseURL, defaultServerAddress, defaultServerPort)
+	semconv.SetStringAttribute(span, semconv.ServerAddress, addr)
+	semconv.SetIntAttribute(span, semconv.ServerPort, port)
+}
+
 // setRequestAttributes sets common request attributes on a span
-func setRequestAttributes(span trace.Span, req ChatCompletionRequest) {
+func setRequestAttributes(span trace.Span, req ChatCompletionRequest, baseURL string) {
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeChat)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemOpenAI)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	setServerAttributes(span, baseURL)
 	semconv.SetBoolAttribute(span, semconv.GenAIRequestIsStream, req.Stream)
 
 	if req.User != "" {
