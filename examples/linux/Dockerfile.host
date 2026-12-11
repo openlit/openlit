@@ -1,6 +1,6 @@
 FROM openlit-controller:local AS controller
 
-FROM python:3.11-slim-bookworm
+FROM python:3.15.3-slim-bookworm
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates procps && \
