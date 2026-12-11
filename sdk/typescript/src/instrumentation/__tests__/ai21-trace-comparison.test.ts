@@ -310,4 +310,41 @@ describe('AI21 Cross-Language Trace Comparison', () => {
       expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS);
     });
   });
+
+  describe('Responses without usage', () => {
+    const args = [{ messages: [{ role: 'user', content: 'Ping' }], model: 'jamba-mini' }];
+    const responseWithUsage = (usage: any) => ({
+      id: 'ai21-no-usage',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Pong' }, finish_reason: 'stop' }],
+      ...(usage === undefined ? {} : { usage }),
+    });
+    // Without usage, token and cost attributes are left unset, as the typesafe wrapper does.
+    const expectUsageUnset = () => {
+      const attrKeys = (mockSpan.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS);
+      expect((OpenLitHelper as any).getChatModelCost).not.toHaveBeenCalled();
+      const eventAttrs = (OpenLitHelper as any).emitInferenceEvent.mock.calls[0][1];
+      expect(Object.keys(eventAttrs)).not.toContain(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS);
+      expect(Object.keys(eventAttrs)).not.toContain(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS);
+    };
+
+    it('returns the response and leaves usage unset when usage is null', async () => {
+      const response = responseWithUsage(null);
+
+      await expect(
+        AI21Wrapper._chatCompletion({ args, genAIEndpoint: 'ai21.chat.completions', response, span: mockSpan })
+      ).resolves.toBe(response);
+      expectUsageUnset();
+    });
+
+    it('returns the response and leaves usage unset when usage is missing', async () => {
+      const response = responseWithUsage(undefined);
+
+      await expect(
+        AI21Wrapper._chatCompletion({ args, genAIEndpoint: 'ai21.chat.completions', response, span: mockSpan })
+      ).resolves.toBe(response);
+      expectUsageUnset();
+    });
+  });
 });
