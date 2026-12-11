@@ -44,7 +44,7 @@ export default function PromptForm({
 	successCallback,
 }: {
 	versionData?: any;
-	children: JSX.Element;
+	children: React.JSX.Element;
 	successCallback?: () => void;
 }) {
 	const posthog = usePostHog();

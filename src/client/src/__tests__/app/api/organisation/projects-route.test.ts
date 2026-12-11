@@ -27,7 +27,7 @@ import {
 } from "@/lib/organisation";
 import asaw from "@/utils/asaw";
 
-const params = { params: { id: "org1" } };
+const params = { params: Promise.resolve({ id: "org1" }) };
 
 (globalThis as unknown as { Response: { json: unknown } }).Response = {
 	json: (body: unknown, init?: ResponseInit) => ({

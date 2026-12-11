@@ -3,7 +3,7 @@ import getMessage from "@/constants/messages";
 export default function AuthFormContainer({
 	children,
 }: {
-	children: JSX.Element;
+	children: React.JSX.Element;
 }) {
 	const m = getMessage();
 

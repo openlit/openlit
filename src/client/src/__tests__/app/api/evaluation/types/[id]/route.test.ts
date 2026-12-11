@@ -89,7 +89,7 @@ describe("PATCH /api/evaluation/types/[id]", () => {
 
 	it("returns 400 on invalid JSON body", async () => {
 		const response = await PATCH(makeInvalidJsonRequest() as any, {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 		expect(response.status).toBe(400);
 		const data = await response.json();
@@ -99,7 +99,7 @@ describe("PATCH /api/evaluation/types/[id]", () => {
 	it("rejects a non-numeric thresholdScore without calling getEvaluationConfig", async () => {
 		const response = await PATCH(
 			makeRequest({ thresholdScore: "not-a-number" }) as any,
-			{ params: { id: "toxicity" } }
+			{ params: Promise.resolve({ id: "toxicity" }) }
 		);
 
 		expect(response.status).toBe(400);
@@ -112,7 +112,7 @@ describe("PATCH /api/evaluation/types/[id]", () => {
 		(getEvaluationConfig as jest.Mock).mockRejectedValue(new Error("not found"));
 
 		const response = await PATCH(makeRequest({ enabled: true }) as any, {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 
 		expect(response.status).toBe(400);
@@ -130,7 +130,7 @@ describe("PATCH /api/evaluation/types/[id]", () => {
 
 		const response = await PATCH(
 			makeRequest({ thresholdScore: 1.5 }) as any,
-			{ params: { id: "toxicity" } }
+			{ params: Promise.resolve({ id: "toxicity" }) }
 		);
 
 		expect(response.status).toBe(200);
@@ -156,7 +156,7 @@ describe("PATCH /api/evaluation/types/[id]", () => {
 		});
 
 		const response = await PATCH(makeRequest({ enabled: false }) as any, {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 
 		const data = await response.json();
@@ -175,7 +175,7 @@ describe("PATCH /api/evaluation/types/[id]", () => {
 
 		const response = await PATCH(
 			makeRequest({ thresholdScore: null }) as any,
-			{ params: { id: "toxicity" } }
+			{ params: Promise.resolve({ id: "toxicity" }) }
 		);
 
 		const data = await response.json();

@@ -52,7 +52,7 @@ describe("GET /api/pricing/export/[dbConfigId]", () => {
 			data: { chat: { "gpt-4": { promptPrice: 0.01, completionPrice: 0.02 } } },
 		});
 
-		const response = await GET({} as any, { params: { dbConfigId: "db-1" } });
+		const response = await GET({} as any, { params: Promise.resolve({ dbConfigId: "db-1" }) });
 
 		expect(getPricingExport).toHaveBeenCalledWith("db-1");
 		expect(response.status).toBe(200);
@@ -68,7 +68,7 @@ describe("GET /api/pricing/export/[dbConfigId]", () => {
 			status: 404,
 		});
 
-		const response = await GET({} as any, { params: { dbConfigId: "missing" } });
+		const response = await GET({} as any, { params: Promise.resolve({ dbConfigId: "missing" }) });
 
 		expect(response.status).toBe(404);
 		await expect(response.json()).resolves.toEqual({

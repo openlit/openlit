@@ -2,8 +2,8 @@ import { getTraceRecordByTraceId } from "@/lib/platform/traces/read";
 import { withRouteAccess } from "@/lib/access/route-access";
 import { getRequestEnvironment } from "@/constants/openlit-context";
 
-async function GETHandler(request: Request, context: any) {
-	const { id } = context.params || {};
+async function GETHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+	const { id } = (await context.params) || {};
 
 	if (!id)
 		return Response.json("No parent span id provided", {

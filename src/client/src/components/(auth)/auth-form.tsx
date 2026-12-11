@@ -224,7 +224,14 @@ export function AuthForm({ type }: { type: "login" | "register" }) {
 			}
 
 			<form
-				action={type === "login" ? login : register}
+				// Not a form action: React 19 resets the form when an action
+				// finishes, which would clear the email after a failed attempt.
+				onSubmit={(event) => {
+					event.preventDefault();
+					const formData = new FormData(event.currentTarget);
+					if (type === "login") login(formData);
+					else register(formData);
+				}}
 				className="flex flex-col"
 			>
 				<div className="grid gap-4">

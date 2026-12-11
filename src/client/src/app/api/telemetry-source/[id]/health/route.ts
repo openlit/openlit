@@ -12,8 +12,9 @@ const DEFAULT_PROBE_MS = 60 * 60 * 1000;
 
 async function GETHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 

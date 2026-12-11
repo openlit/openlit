@@ -18,12 +18,14 @@ export const metadata: Metadata = {
 		"Open-source Agent Harness Engineering platform for LLM tracing, evaluations, prompt management, and cost tracking.",
 };
 
-export default function RootLayout({
-	children,
-}: {
-	children: React.ReactNode;
-}) {
-	const cookieStore = cookies();
+export default async function RootLayout(
+	{
+		children,
+	}: {
+		children: React.ReactNode;
+	}
+) {
+	const cookieStore = await cookies();
 	const theme = cookieStore.get("theme");
 
 	return (

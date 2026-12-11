@@ -8,19 +8,18 @@ import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 // Get board layout
-export async function GET(
-	_: NextRequest,
-	{ params: { id } }: { params: { id: string } }
-) {
+export async function GET(_: NextRequest, props: { params: Promise<{ id: string }> }) {
+	const params = await props.params;
+
+	const { id } = params;
+
 	const res = await getBoardLayout(id);
 	return Response.json(res);
 }
 
 // Update board layout
-export async function PUT(
-	request: NextRequest,
-	{ params }: { params: { id: string } }
-) {
+export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+	const params = await props.params;
 	const startTimestamp = Date.now();
 	let layoutConfig: any;
 	try {
