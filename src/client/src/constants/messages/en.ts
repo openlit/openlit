@@ -3267,6 +3267,8 @@ export const MEMORY_SESSION_REQUIRED_HINT =
 	"Select a session to load memories from this connector.";
 export const MEMORY_FILTER_REQUIRED_HINT =
 	"Select a user, session, or agent to load memories.";
+export const MEMORY_SEARCH_REQUIRED_HINT =
+	"This connector cannot list memories. Ask Otter to search them.";
 export const MEMORY_FILTER_EMPTY =
 	"This connector has no users or sessions yet.";
 export const MEMORY_GRAPH_EMPTY = "No graph data to display.";
