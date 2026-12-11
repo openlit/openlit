@@ -8,7 +8,11 @@ The **Agents** page (`/agents`) is OpenLIT's AI agent observability view: a sing
 
 ## Agents list
 
-The **Applications** tab lists every agent and service instrumented with the OpenLIT SDK, discovered from `service.name` and `gen_ai.*` span attributes. Each row shows the service name, host system, runtime, providers in use, and when it was last seen. You can filter by System, Provider, or discovery Status.
+The **Applications** tab lists every agent and service instrumented with the OpenLIT SDK, discovered from `service.name` and `gen_ai.*` span attributes. Each row shows the service name, host system, runtime, providers in use, and when it was last seen.
+
+When one service reports two or more agent names (`gen_ai.agent.name`), OpenLIT splits it into one row per named agent. Each of those rows shows the agent name, with the service name as a badge next to it. A service with no agent name or a single agent name keeps one row. Once a service is split, it stays split even if only one of its agents is active later.
+
+You can filter by System, Provider, or discovery Status.
 
 Click any row to open its detail view, which has five tabs:
 
