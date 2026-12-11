@@ -1,8 +1,42 @@
 import migrations from "@/clickhouse/migrations";
 import { dataCollector } from "../common";
 import asaw from "@/utils/asaw";
-import { getAllDBConfigsInternal, getDBConfigByUser } from "@/lib/db-config";
+import {
+	getAllDBConfigsInternal,
+	getDBConfigByIdInternal,
+	getDBConfigByUser,
+} from "@/lib/db-config";
 import { consoleLog } from "@/utils/log";
+
+/**
+ * Migration passes per ClickHouse store, so that two passes over the same
+ * store never run at once: the background startup pass, connection checks,
+ * and configs that point at the same host and database. Concurrent passes
+ * can both see a migration or seed as missing and apply it twice.
+ */
+const migrationQueues = new Map<string, Promise<unknown>>();
+
+async function clickhouseStoreKey(dbConfigId: string): Promise<string> {
+	const [, dbConfig] = await asaw(getDBConfigByIdInternal({ id: dbConfigId }));
+	if (!dbConfig) return `config:${dbConfigId}`;
+	return `store:${dbConfig.host}:${dbConfig.port}/${dbConfig.database}`;
+}
+
+/**
+ * Runs the migrations for one config after any pass already running or
+ * queued for the same ClickHouse store has finished.
+ */
+export async function migrateClickhouseConfig(dbConfigId: string): Promise<void> {
+	const key = await clickhouseStoreKey(dbConfigId);
+	const previous = migrationQueues.get(key) ?? Promise.resolve();
+	const run = previous.catch(() => undefined).then(() => migrations(dbConfigId));
+	migrationQueues.set(key, run);
+	try {
+		await run;
+	} finally {
+		if (migrationQueues.get(key) === run) migrationQueues.delete(key);
+	}
+}
 
 /** The current user's active database config id, if they have one. */
 async function getCurrentDBConfigId(): Promise<string | undefined> {
@@ -25,7 +59,9 @@ export async function pingClickhouse() {
 
 	const pingResponse = await dataCollector({}, "ping", dbConfigId);
 	if (pingResponse.data) {
-		const [err] = await asaw(migrations(dbConfigId));
+		// Waits for a startup pass still migrating this store, so the
+		// connection check only succeeds once the schema is up to date.
+		const [err] = await asaw(migrateClickhouseConfig(dbConfigId));
 		return {
 			err,
 			data: !err,
@@ -45,7 +81,7 @@ export async function runClickhouseMigrations() {
 		return;
 	}
 
-	await migrations(dbConfigId);
+	await migrateClickhouseConfig(dbConfigId);
 }
 
 /** Configs migrated at the same time by the startup pass. */
@@ -58,11 +94,17 @@ export const STARTUP_MIGRATION_CONCURRENCY = 8;
 export const STARTUP_PING_TIMEOUT_MS = 5000;
 
 function pingWithTimeout(dbConfigId: string): Promise<boolean> {
+	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<boolean>((resolve) => {
-		timer = setTimeout(() => resolve(false), STARTUP_PING_TIMEOUT_MS);
+		timer = setTimeout(() => {
+			// Cancel the request too, so a hung host does not keep a pooled
+			// connection busy until the client's own request timeout.
+			controller.abort();
+			resolve(false);
+		}, STARTUP_PING_TIMEOUT_MS);
 	});
-	const ping = dataCollector({}, "ping", dbConfigId)
+	const ping = dataCollector({ abort_signal: controller.signal }, "ping", dbConfigId)
 		.then(({ data }) => data === true)
 		.catch(() => false);
 	return Promise.race([ping, timeout]).finally(() => clearTimeout(timer));
@@ -92,7 +134,7 @@ export async function runClickhouseMigrationsForAllConfigs() {
 				consoleLog(`ClickHouse unreachable; skipped migrations for database config ${dbConfig.id}`);
 				continue;
 			}
-			const [err] = await asaw(migrations(dbConfig.id));
+			const [err] = await asaw(migrateClickhouseConfig(dbConfig.id));
 			if (err) {
 				failed += 1;
 				consoleLog(`ClickHouse migrations failed for database config ${dbConfig.id}:`, String(err));

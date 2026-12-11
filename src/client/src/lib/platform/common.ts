@@ -83,6 +83,7 @@ async function collectClickHouseData(
 		values,
 		clickhouse_settings,
 		enable_readonly,
+		abort_signal,
 	}: CollectorParams,
 	clientQueryType: CollectorQueryType,
 	dbConfigId: string | undefined,
@@ -178,6 +179,7 @@ async function collectClickHouseData(
 		} else if (clientQueryType === "ping") {
 			[respErr, result] = await asaw(client.query({
 				query: "SELECT 1",
+				abort_signal,
 			}));
 			result?.close();
 
