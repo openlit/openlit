@@ -77,10 +77,13 @@ export default async function EncryptVaultValuesMigration(
 		for (const secret of plaintextSecrets) {
 			const encrypted = escapeClickHouseString(encryptValue(secret.value));
 			const secretId = escapeClickHouseString(secret.id);
+			const plaintext = escapeClickHouseString(secret.value);
+			// Only replace the value this migration read: a secret edited since
+			// then already holds a newer (encrypted) value that must be kept.
 			const updateQuery = `
 				ALTER TABLE ${OPENLIT_VAULT_TABLE_NAME}
 				UPDATE value = '${encrypted}'
-				WHERE id = '${secretId}'
+				WHERE id = '${secretId}' AND value = '${plaintext}'
 			`;
 
 			const { err: updateErr } = await dataCollector(
