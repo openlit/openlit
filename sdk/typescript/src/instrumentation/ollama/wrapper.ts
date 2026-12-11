@@ -252,8 +252,10 @@ export default class OllamaWrapper extends BaseWrapper {
     if (options.top_k != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_K, options.top_k);
     }
-    if (options.max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, options.max_tokens);
+    // Ollama names the output limit `num_predict`.
+    const maxTokens = options.num_predict ?? options.max_tokens;
+    if (maxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, maxTokens);
     }
     if (options.repeat_penalty) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, options.repeat_penalty);
@@ -345,7 +347,7 @@ export default class OllamaWrapper extends BaseWrapper {
       primaryModel: responseModel || requestModel,
       temperature: options.temperature ?? null,
       top_p: options.top_p ?? null,
-      max_tokens: options.max_tokens ?? null,
+      max_tokens: maxTokens ?? null,
     });
     if (captureContent) {
       const toolCalls = result.message?.tool_calls;
@@ -563,8 +565,10 @@ export default class OllamaWrapper extends BaseWrapper {
     if (options.top_k != null) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_K, options.top_k);
     }
-    if (options.max_tokens != null) {
-      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, options.max_tokens);
+    // Ollama names the output limit `num_predict`.
+    const maxTokens = options.num_predict ?? options.max_tokens;
+    if (maxTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, maxTokens);
     }
     if (options.repeat_penalty) {
       span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, options.repeat_penalty);
@@ -637,7 +641,7 @@ export default class OllamaWrapper extends BaseWrapper {
       primaryModel: responseModel || requestModel,
       temperature: options.temperature ?? null,
       top_p: options.top_p ?? null,
-      max_tokens: options.max_tokens ?? null,
+      max_tokens: maxTokens ?? null,
     });
 
     if (!OpenlitConfig.disableEvents) {
