@@ -6,11 +6,12 @@ deduplication flags set by the sync wrapper to prevent double-spanning.
 Handles streaming via async generator wrappers.
 """
 
+from contextlib import contextmanager
 import inspect
 import logging
 import time
 from opentelemetry import context as context_api
-from opentelemetry.trace import Link
+from opentelemetry.trace import Link, set_span_in_context
 from openlit.__helpers import handle_exception
 from openlit.instrumentation.agno.utils import (
     process_agno_response,
@@ -50,28 +51,22 @@ def async_general_wrap(
         if gen_ai_endpoint == "workflow_arun" and _agno_workflow_active.get():
             return wrapped(*args, **kwargs)
 
-        # Streaming agent/team runs: return async generator wrapper
-        if gen_ai_endpoint in ("agent_arun", "agent_acontinue_run") and kwargs.get(
-            "stream", False
-        ):
-            return _arun_stream_wrapper(
-                wrapped,
-                instance,
-                args,
-                kwargs,
-                gen_ai_endpoint,
-                tracer,
-                version,
-                environment,
-                application_name,
-                pricing_info,
-                capture_message_content,
-                metrics,
-                disable_metrics,
-            )
+        method_name = getattr(wrapped, "__name__", None)
+        stream = kwargs.get("stream")
+        if method_name == "_arun_stream":
+            stream = True
+        elif stream is None and method_name == "arun":
+            # Preserve the chosen mode when the caller consumes the run later.
+            stream = bool(getattr(instance, "stream", False))
+            kwargs = {**kwargs, "stream": stream}
 
-        if gen_ai_endpoint == "team_arun" and kwargs.get("stream", False):
-            return _team_arun_stream_wrapper(
+        # Streaming agent/team runs return an async generator.
+        if stream and gen_ai_endpoint in (
+            "agent_arun",
+            "agent_acontinue_run",
+            "team_arun",
+        ):
+            return _run_stream(
                 wrapped,
                 instance,
                 args,
@@ -81,7 +76,6 @@ def async_general_wrap(
                 version,
                 environment,
                 application_name,
-                pricing_info,
                 capture_message_content,
                 metrics,
                 disable_metrics,
@@ -200,7 +194,33 @@ async def _async_invoke(
             _agno_parent_agent.reset(parent_agent_token)
 
 
-async def _arun_stream_wrapper(
+def _stream_output_kwargs(wrapped, kwargs):
+    if getattr(wrapped, "__name__", None) == "_arun_stream":
+        if "yield_run_output" not in inspect.signature(wrapped).parameters:
+            return kwargs
+    return {**kwargs, "yield_run_output": True}
+
+
+@contextmanager
+def _stream_context(span, agent, model_info):
+    # Restore the caller's context before yielding events back to it.
+    span_token = context_api.attach(set_span_in_context(span))
+    try:
+        if agent is None:
+            yield
+        else:
+            model_token = _current_agent_model_info.set(model_info)
+            agent_token = _agno_parent_agent.set(agent)
+            try:
+                yield
+            finally:
+                _agno_parent_agent.reset(agent_token)
+                _current_agent_model_info.reset(model_token)
+    finally:
+        context_api.detach(span_token)
+
+
+async def _run_stream(
     wrapped,
     instance,
     args,
@@ -210,154 +230,73 @@ async def _arun_stream_wrapper(
     version,
     environment,
     application_name,
-    pricing_info,
     capture_message_content,
     metrics,
     disable_metrics,
 ):
-    """Async generator wrapper for Agent.arun(stream=True).
-
-    Injects yield_run_output=True to capture the final RunOutput for
-    telemetry extraction, then keeps the span open for the full duration.
-    """
-    operation_type = OPERATION_MAP.get(gen_ai_endpoint, "invoke_agent")
-    span_kind = get_span_kind(operation_type)
-    span_name = generate_span_name(gen_ai_endpoint, instance, args, kwargs)
-
-    model_info_token = None
-    parent_agent_token = None
-    if gen_ai_endpoint.startswith("agent_"):
-        model_info_token = _current_agent_model_info.set(
-            _compute_agent_model_info(instance)
-        )
-        parent_agent_token = _agno_parent_agent.set(instance)
-
-    links = []
-    if gen_ai_endpoint.startswith("agent_"):
-        creation_ctx = getattr(instance, "_openlit_creation_context", None)
-        if creation_ctx:
-            links.append(Link(creation_ctx))
-
-    with tracer.start_as_current_span(span_name, kind=span_kind, links=links) as span:
-        start_time = time.time()
-        final_response = None
-        try:
-            try:
-                from agno.run.agent import RunOutput  # noqa: WPS433
-            except Exception:
-                RunOutput = None
-
-            yield_run_output = kwargs.get("yield_run_output", None) or kwargs.get(
-                "yield_run_response", None
-            )
-            new_kwargs = dict(kwargs)
-            new_kwargs["yield_run_output"] = True
-
-            async for response in wrapped(*args, **new_kwargs):
-                if RunOutput and isinstance(response, RunOutput):
-                    final_response = response
-                    if yield_run_output:
-                        yield response
-                else:
-                    yield response
-
-            if not RunOutput:
-                final_response = getattr(instance, "run_response", None)
-        except GeneratorExit:
-            pass
-        except Exception as e:
-            handle_exception(span, e)
-            logger.error("Error in async agent stream: %s", e)
-            raise
-        finally:
-            try:
-                process_agno_response(
-                    final_response,
-                    gen_ai_endpoint,
-                    span,
-                    instance,
-                    args,
-                    kwargs,
-                    start_time,
-                    environment,
-                    application_name,
-                    metrics,
-                    capture_message_content,
-                    disable_metrics,
-                    version,
-                )
-            except Exception as e:
-                handle_exception(span, e)
-                logger.error("Error in async agent stream telemetry: %s", e)
-            if model_info_token is not None:
-                _current_agent_model_info.reset(model_info_token)
-            if parent_agent_token is not None:
-                _agno_parent_agent.reset(parent_agent_token)
-
-
-async def _team_arun_stream_wrapper(
-    wrapped,
-    instance,
-    args,
-    kwargs,
-    gen_ai_endpoint,
-    tracer,
-    version,
-    environment,
-    application_name,
-    pricing_info,
-    capture_message_content,
-    metrics,
-    disable_metrics,
-):
-    """Async generator wrapper for Team._arun_stream / Team.arun(stream=True)."""
-    operation_type = OPERATION_MAP.get(gen_ai_endpoint, "invoke_workflow")
-    span_kind = get_span_kind(operation_type)
-    span_name = generate_span_name(gen_ai_endpoint, instance, args, kwargs)
-
-    # Span links
-    links = []
-    members = (
-        getattr(instance, "members", None) or getattr(instance, "agents", None) or []
+    """Trace an Agent or Team stream for its lifetime."""
+    agent = instance if gen_ai_endpoint.startswith("agent_") else None
+    model_info = _compute_agent_model_info(agent) if agent is not None else None
+    participants = (
+        (instance,)
+        if agent is not None
+        else (getattr(instance, "members", None) or getattr(instance, "agents", None) or ())
     )
-    for member in members:
-        creation_ctx = getattr(member, "_openlit_creation_context", None)
-        if creation_ctx:
-            links.append(Link(creation_ctx))
+    links = [
+        Link(creation_ctx)
+        for participant in participants
+        if (creation_ctx := getattr(participant, "_openlit_creation_context", None))
+    ]
+    try:
+        if agent is not None:
+            from agno.run.agent import RunOutput as output_type
+        else:
+            from agno.run.team import TeamRunOutput as output_type
+    except Exception:
+        output_type = None
 
-    with tracer.start_as_current_span(span_name, kind=span_kind, links=links) as span:
-        start_time = time.time()
-        final_response = None
+    yield_run_output = kwargs.get("yield_run_output") or kwargs.get(
+        "yield_run_response"
+    )
+    span = tracer.start_span(
+        generate_span_name(gen_ai_endpoint, instance, args, kwargs),
+        kind=get_span_kind(OPERATION_MAP[gen_ai_endpoint]),
+        links=links,
+    )
+    start_time = time.time()
+    final_response = None
+    failed = False
+    stream = None
+    try:
         try:
-            try:
-                from agno.run.team import TeamRunOutput  # noqa: WPS433
-            except Exception:
-                TeamRunOutput = None
-
-            yield_run_output = kwargs.get("yield_run_output", None) or kwargs.get(
-                "yield_run_response", None
-            )
-            new_kwargs = dict(kwargs)
-            new_kwargs["yield_run_output"] = True
-
-            async for response in wrapped(*args, **new_kwargs):
-                if TeamRunOutput and isinstance(response, TeamRunOutput):
+            with _stream_context(span, agent, model_info):
+                stream = aiter(wrapped(*args, **_stream_output_kwargs(wrapped, kwargs)))
+            while True:
+                try:
+                    with _stream_context(span, agent, model_info):
+                        response = await anext(stream)
+                except StopAsyncIteration:
+                    break
+                if output_type is not None and isinstance(response, output_type):
                     final_response = response
-                    if yield_run_output:
-                        yield response
-                else:
-                    yield response
-
-            if not TeamRunOutput:
+                    if not yield_run_output:
+                        continue
+                yield response
+            if output_type is None:
                 final_response = getattr(instance, "run_response", None)
-        except GeneratorExit:
-            pass
-        except Exception as e:
-            handle_exception(span, e)
-            logger.error("Error in team stream run: %s", e)
-            raise
         finally:
-            try:
+            close = getattr(stream, "aclose", None)
+            if close is not None:
+                with _stream_context(span, agent, model_info):
+                    await close()
+    except Exception as exc:
+        failed = True
+        handle_exception(span, exc)
+        logger.error("Error in Agno stream: %s", exc)
+        raise
+    finally:
+        try:
+            with _stream_context(span, agent, model_info):
                 process_agno_response(
                     final_response,
                     gen_ai_endpoint,
@@ -372,10 +311,13 @@ async def _team_arun_stream_wrapper(
                     capture_message_content,
                     disable_metrics,
                     version,
+                    set_success_status=not failed,
                 )
-            except Exception as e:
-                handle_exception(span, e)
-                logger.error("Error creating team stream trace: %s", e)
+        except Exception as exc:
+            handle_exception(span, exc)
+            logger.error("Error creating Agno stream trace: %s", exc)
+        finally:
+            span.end()
 
 
 def async_workflow_wrap(
