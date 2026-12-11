@@ -31,6 +31,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
+from wrapt import wrap_function_wrapper
 
 from openlit._config import OpenlitConfig
 import openlit.instrumentation.pydantic_ai as pydantic_ai_instrumentation
@@ -57,7 +58,8 @@ def exporter(monkeypatch):
     try:
         yield exp
     finally:
-        instrumentor.uninstrument()
+        if instrumentor.is_instrumented_by_opentelemetry:
+            instrumentor.uninstrument()
 
 
 def _agent_spans(spans, agent_name):
@@ -128,3 +130,69 @@ def test_agent_called_from_run_sync_tool_keeps_its_span(exporter):
     delegate_spans = _agent_spans(spans, "delegate")
     assert len(parent_spans) == 1, [span.name for span in parent_spans]
     assert len(delegate_spans) == 1, [span.name for span in delegate_spans]
+
+
+def test_uninstrument_stops_emitting_agent_spans(exporter):
+    from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
+    from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
+        TestModel,
+    )
+
+    agent = Agent(TestModel(custom_output_text="Paris"), name="helper")
+    assert agent.run_sync("Capital of France?").output == "Paris"
+    assert len(_agent_spans(exporter.get_finished_spans(), "helper")) == 1
+
+    PydanticAIInstrumentor().uninstrument()
+    exporter.clear()
+
+    agent = Agent(TestModel(custom_output_text="Rome"), name="helper")
+    assert agent.run_sync("Capital of Italy?").output == "Rome"
+    assert not exporter.get_finished_spans()
+
+
+def test_uninstrument_leaves_a_wrapper_installed_by_the_application(
+    monkeypatch, request
+):
+    from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
+    from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
+        TestModel,
+    )
+
+    monkeypatch.setattr(Agent, "run", Agent.run)
+    exporter = request.getfixturevalue("exporter")
+    calls = []
+
+    def application_wrapper(wrapped, instance, args, kwargs):
+        calls.append(instance)
+        return wrapped(*args, **kwargs)
+
+    wrap_function_wrapper(Agent, "run", application_wrapper)
+    PydanticAIInstrumentor().uninstrument()
+    agent = Agent(TestModel(custom_output_text="Rome"), name="helper")
+
+    assert agent.run_sync("Capital of Italy?").output == "Rome"
+    assert calls == [agent]
+    assert not exporter.get_finished_spans()
+
+
+def test_failed_instrumentation_restores_previously_wrapped_methods(monkeypatch):
+    from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
+
+    original_init = Agent.__init__
+    original_run_sync = Agent.run_sync
+    monkeypatch.setattr(Agent, "__init__", original_init)
+    monkeypatch.setattr(Agent, "run_sync", original_run_sync)
+
+    def fail_to_create_wrapper(*args):
+        raise RuntimeError("cannot create async wrapper")
+
+    monkeypatch.setattr(
+        pydantic_ai_instrumentation, "async_agent_run", fail_to_create_wrapper
+    )
+    instrumentor = PydanticAIInstrumentor()
+    with pytest.raises(RuntimeError, match="cannot create async wrapper"):
+        instrumentor.instrument()
+
+    assert Agent.__init__ is original_init
+    assert Agent.run_sync is original_run_sync
+    assert not instrumentor.is_instrumented_by_opentelemetry
