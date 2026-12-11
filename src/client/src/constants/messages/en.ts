@@ -3153,7 +3153,7 @@ export const MEMORY_CONNECTOR_COGNEE_API_KEY_HELP =
 export const MEMORY_CONNECTOR_AUTH_HELP_SUPERMEMORY =
 	"Use a Supermemory API key. Calls send Authorization: Bearer. A self-hosted Supermemory server can use a custom endpoint with the same authentication. The key must be allowed to list namespaces.";
 export const MEMORY_CONNECTOR_AUTH_HELP_SYNAP =
-	"Use a Synap instance API key (it starts with synap_). Calls send Authorization: Bearer. Searches use Synap credits. On a B2B instance, give a customer as well as a user; a B2C instance takes a user only.";
+	"Use a Synap instance API key (it starts with synap_). Calls send Authorization: Bearer. Searches use Synap credits, and the connection test needs a balance of at least 0.5 credits when credits are enforced. On a B2B instance, give a customer as well as a user; a B2C instance takes a user only.";
 export const MEMORY_CONNECTOR_FIELD_DATASET = "Dataset";
 export const MEMORY_CONNECTOR_FIELD_SUPERMEMORY_NAMESPACE = "Namespace";
 export const MEMORY_CONNECTOR_FIELD_SYNAP_CUSTOMER = "Customer";

@@ -82,9 +82,9 @@ Self-hosted Cognee, Letta, Mem0, Supermemory, or Zep deployments work when you p
 
 ¶ A Letta passage stores only `metadata.tags`. Its create body is `{text, tags}` with no metadata field, so any other key you type into the add dialog's metadata box is not kept server-side. Copies into a Letta connector still keep their port link — OpenLIT stores it on the connector, not in vendor metadata.
 
-◉ The Synap runtime API, which is what an instance API key reaches, has no route that lists memories, so the Memory page shows results only after you search. Synap lists memories on its management plane, which needs a management-scoped key; this connector does not use one.
+◉ The Synap runtime API, which is what an instance API key reaches, has no route that lists memories, so the Memory page has nothing to browse for this connector and asks you to use Ask Otter, which searches Synap. Synap lists memories on its management plane, which needs a management-scoped key; this connector does not use one.
 
-▽ A search reads at the narrowest scope you name: a user, else a customer, else the whole client. Each search uses Synap credits. Hits carry a relevance score when Synap returns one.
+▽ A search reads at the narrowest scope you name: a user, else a customer, else the whole client. Each search uses Synap credits, and when the account enforces credits Synap refuses a search below a 1-credit balance. Hits carry a relevance score when Synap returns one.
 
 △ Adding text to Synap queues a **document**. Synap extracts memories from it in the background, so the record returned by the add is the queued ingestion (its id is prefixed `ingestion:`), not a memory, and it cannot be opened or deleted. A B2B instance requires a customer on a write; a B2C instance takes a user only and rejects a customer.
 
@@ -105,7 +105,7 @@ Self-hosted Cognee, Letta, Mem0, Supermemory, or Zep deployments work when you p
     Select **Claude**, **Cognee**, **LangGraph**, **Letta**, **Mem0**, **Supermemory**, **Synap by Maximem**, or **Zep**.
   </Step>
   <Step title="Configure endpoint and credentials">
-    Set the API URL (defaults work for hosted services), optional SSRF toggles for private networks, and the API key. Mem0 also accepts optional organization and project IDs. LangGraph has no default URL, an optional API key, and an optional namespace template (see [LangGraph namespaces](#langgraph-namespaces)). Cognee has no default URL and an optional API key; pick the dataset on the Memory page. Supermemory takes an API key that can list namespaces; pick the namespace on the Memory page. Synap by Maximem takes an instance API key and keeps the default endpoint; search by user or customer on the Memory page.
+    Set the API URL (defaults work for hosted services), optional SSRF toggles for private networks, and the API key. Mem0 also accepts optional organization and project IDs. LangGraph has no default URL, an optional API key, and an optional namespace template (see [LangGraph namespaces](#langgraph-namespaces)). Cognee has no default URL and an optional API key; pick the dataset on the Memory page. Supermemory takes an API key that can list namespaces; pick the namespace on the Memory page. Synap by Maximem takes an instance API key and keeps the default endpoint; it allows HTTPS only unless you turn on plain HTTP for a self-hosted server. Search by user or customer with Ask Otter.
   </Step>
   <Step title="Test and save">
     Run a health check, then save. Open **Memory** (`/memory`) and select the connector from the dropdown.
@@ -152,7 +152,7 @@ Otter passes required filter arguments (user, session, agent) when the vendor ma
 | **Claude** | API key (`x-api-key`) | Sends the `agent-memory-2026-07-22` beta header for memory store APIs |
 | **Letta** | Bearer (`Authorization: Bearer <apiKey>`) | A Letta Cloud API key, or a self-hosted server's password; an unsecured server needs no key |
 | **Mem0** | Token (`Authorization: Token <apiKey>`) | Works with Mem0 Platform or self-hosted compatible endpoints |
-| **Synap by Maximem** | Bearer (`Authorization: Bearer <apiKey>`) | An instance API key (it starts with `synap_`) from the Synap dashboard. The connection test calls the identity route the Synap SDKs use at start-up, so a wrong, revoked, or expired key fails it |
+| **Synap by Maximem** | Bearer (`Authorization: Bearer <apiKey>`) | An instance API key (it starts with `synap_`) from the Synap dashboard. The connection test calls the identity route the Synap SDKs use at start-up, so a wrong, revoked, or expired key fails it. When the account enforces credits, the test needs a balance of at least 0.5 credits |
 | **Zep** | API key (`Authorization: Api-Key <apiKey>`) | Works with Zep Cloud or self-hosted compatible endpoints |
 | **Cognee** | None, or API key (`X-Api-Key`) | Leave the key empty for self-hosted servers with authentication disabled. Login tokens (Bearer) are not supported |
 | **Supermemory** | Bearer (`Authorization: Bearer <apiKey>`) | Works with Supermemory Cloud or a self-hosted server. The key must be allowed to list namespaces, which the connection test uses |
