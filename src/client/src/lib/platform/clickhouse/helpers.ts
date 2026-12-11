@@ -13,8 +13,17 @@ import { consoleLog } from "@/utils/log";
  * store never run at once: the background startup pass, connection checks,
  * and configs that point at the same host and database. Concurrent passes
  * can both see a migration or seed as missing and apply it twice.
+ *
+ * Kept on the global object: Next.js bundles `instrumentation.ts` and the
+ * route handlers separately, so each gets its own copy of this module.
  */
-const migrationQueues = new Map<string, Promise<unknown>>();
+const globalForMigrations = global as unknown as {
+	openlitClickhouseMigrationQueues?: Map<string, Promise<unknown>>;
+};
+const migrationQueues = (globalForMigrations.openlitClickhouseMigrationQueues ??= new Map<
+	string,
+	Promise<unknown>
+>());
 
 async function clickhouseStoreKey(dbConfigId: string): Promise<string> {
 	const [, dbConfig] = await asaw(getDBConfigByIdInternal({ id: dbConfigId }));

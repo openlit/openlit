@@ -200,6 +200,29 @@ describe("ClickHouse migration helpers", () => {
 			expect(result).toEqual({ migrated: 2, failed: 0 });
 		});
 
+		it("shares the queue between separately bundled copies of the module", async () => {
+			// Next.js loads this module once for instrumentation and once for
+			// route handlers; both copies must use the same queue.
+			let startupCopy!: typeof import("@/lib/platform/clickhouse/helpers");
+			let routeCopy!: typeof import("@/lib/platform/clickhouse/helpers");
+			jest.isolateModules(() => {
+				startupCopy = require("@/lib/platform/clickhouse/helpers");
+			});
+			jest.isolateModules(() => {
+				routeCopy = require("@/lib/platform/clickhouse/helpers");
+			});
+			expect(startupCopy).not.toBe(routeCopy);
+			const overlaps = trackOverlappingMigrations();
+
+			await Promise.all([
+				startupCopy.migrateClickhouseConfig("db-org2"),
+				routeCopy.migrateClickhouseConfig("db-org2"),
+			]);
+
+			expect(mockMigrations).toHaveBeenCalledTimes(2);
+			expect(overlaps).toEqual([]);
+		});
+
 		it("makes a connection check wait for the startup pass on the same config", async () => {
 			mockGetAllDBConfigsInternal.mockResolvedValue([{ id: "db-org2" }]);
 			mockGetDBConfigByUser.mockResolvedValue({ id: "db-org2" });
