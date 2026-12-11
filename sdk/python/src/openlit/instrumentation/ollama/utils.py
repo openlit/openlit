@@ -747,8 +747,15 @@ def common_embedding_logic(
 
     json_body = scope._kwargs.get("json", {}) or {}
     request_model = json_body.get("model") or scope._kwargs.get("model", "llama3.2")
-    prompt_val = json_body.get("prompt", scope._kwargs.get("prompt", ""))
-    input_tokens = general_tokens(str(prompt_val))
+    # /api/embeddings sends "prompt"; /api/embed sends "input" (a string or a list)
+    prompt_val = json_body.get("prompt", scope._kwargs.get("prompt"))
+    if prompt_val is None:
+        prompt_val = json_body.get("input", scope._kwargs.get("input", ""))
+    if isinstance(prompt_val, (list, tuple)):
+        # /api/embed accepts a batch; count each item rather than the list's repr
+        input_tokens = sum(general_tokens(str(item)) for item in prompt_val)
+    else:
+        input_tokens = general_tokens(str(prompt_val))
     is_stream = False  # Ollama embeddings are not streaming
 
     cost = get_embed_model_cost(request_model, pricing_info, input_tokens)
