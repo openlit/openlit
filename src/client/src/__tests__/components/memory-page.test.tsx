@@ -338,8 +338,8 @@ describe("MemoryPage URL selection", () => {
 			}),
 		});
 		render(<MemoryPage />);
-		await waitFor(() => expect(screen.getByLabelText("User")).toBeInTheDocument());
-		expect(screen.getByLabelText("User")).not.toBeDisabled();
+		// The filters are disabled while a load is in flight, so wait for it to settle.
+		await waitFor(() => expect(screen.getByLabelText("User")).not.toBeDisabled());
 		expect(screen.getByLabelText("Session")).not.toBeDisabled();
 		expect(screen.getByLabelText("User")).toHaveTextContent("User");
 	});
