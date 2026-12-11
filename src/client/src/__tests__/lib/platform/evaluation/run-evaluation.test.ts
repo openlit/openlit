@@ -151,6 +151,11 @@ describe('runEvaluation — provider routing', () => {
     expect(createOpenAI).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' }));
   });
 
+  it('creates OpenAI-compatible model for provider=bf16', async () => {
+    await runEvaluation({ ...BASE_PARAMS, provider: 'bf16' });
+    expect(createOpenAI).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.bf16.ai/v1' }));
+  });
+
   it('maps gemini provider alias to google', async () => {
     await runEvaluation({ ...BASE_PARAMS, provider: 'gemini' });
     expect(createGoogleGenerativeAI).toHaveBeenCalled();
