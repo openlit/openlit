@@ -56,8 +56,9 @@ function mutationStatus(message: string): number {
 
 async function GETHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 
@@ -84,8 +85,9 @@ async function GETHandler(
 
 async function PATCHHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 
@@ -139,8 +141,9 @@ async function PATCHHandler(
 
 async function DELETEHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 

@@ -6,8 +6,8 @@ import PostHogServer from "@/lib/posthog";
 import asaw from "@/utils/asaw";
 import { withRouteAccess } from "@/lib/access/route-access";
 
-async function GETHandler(_: Request, context: any) {
-	const { id } = context.params;
+async function GETHandler(_: Request, context: { params: Promise<{ id: string }> }) {
+	const { id } = await context.params;
 	const { err, data }: any = await getContextById(id);
 	if (err) {
 		return Response.json(err, { status: 400 });
@@ -16,9 +16,9 @@ async function GETHandler(_: Request, context: any) {
 	return Response.json(data);
 }
 
-async function PUTHandler(request: Request, context: any) {
+async function PUTHandler(request: Request, context: { params: Promise<{ id: string }> }) {
 	const startTimestamp = Date.now();
-	const { id } = context.params;
+	const { id } = await context.params;
 	const formData = await request.json();
 
 	const contextInput: Partial<ContextInput> = {
@@ -46,9 +46,9 @@ async function PUTHandler(request: Request, context: any) {
 	return Response.json(res);
 }
 
-async function DELETEHandler(_: Request, context: any) {
+async function DELETEHandler(_: Request, context: { params: Promise<{ id: string }> }) {
 	const startTimestamp = Date.now();
-	const { id } = context.params;
+	const { id } = await context.params;
 	const [err, res] = await deleteContext(id);
 	if (err) {
 		PostHogServer.fireEvent({

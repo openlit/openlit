@@ -319,7 +319,7 @@ async function buildAuthOptions(): Promise<AuthOptions> {
 
 async function handler(
 	req: NextRequest,
-	context: { params: { nextauth: string[] } }
+	context: { params: Promise<{ nextauth: string[] }> }
 ) {
 	return NextAuth(req, context, await buildAuthOptions());
 }

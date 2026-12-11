@@ -4,13 +4,13 @@ import { deleteDBConfig } from "@/lib/db-config";
 import asaw from "@/utils/asaw";
 import { errorResponse } from "@/utils/api-response";
 
-async function DELETEHandler(_: Request, context: any) {
+async function DELETEHandler(_: Request, context: { params: Promise<{ id: string }> }) {
 	const [permissionErr] = await asaw(
 		requireCurrentOrganisationPermission("db_config:delete")
 	);
 	if (permissionErr) return errorResponse(permissionErr, "Forbidden", 403);
 
-	const { id } = context.params;
+	const { id } = await context.params;
 	const [err, res] = await asaw(deleteDBConfig(id));
 	if (err)
 		return Response.json(err, {

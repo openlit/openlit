@@ -51,7 +51,7 @@ describe("POST /api/memory/[id]/feedback", () => {
 	it("requires authentication", async () => {
 		(getCurrentUser as jest.Mock).mockResolvedValue(null);
 		const response = await POST(makeRequest({ rating: "positive" }), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(401);
 		expect(submitProjectMemoryFeedback).not.toHaveBeenCalled();
@@ -59,7 +59,7 @@ describe("POST /api/memory/[id]/feedback", () => {
 
 	it("rejects malformed JSON", async () => {
 		const response = await POST(makeRequest("__invalid__"), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(MEMORY_INVALID_JSON);
@@ -68,7 +68,7 @@ describe("POST /api/memory/[id]/feedback", () => {
 
 	it("rejects an invalid rating", async () => {
 		const response = await POST(makeRequest({ rating: "meh" }), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(MEMORY_FEEDBACK_INVALID);
@@ -77,7 +77,7 @@ describe("POST /api/memory/[id]/feedback", () => {
 
 	it("rejects a control-character id", async () => {
 		const response = await POST(makeRequest({ rating: "positive" }), {
-			params: { id: "mem\u0000-1" },
+			params: Promise.resolve({ id: "mem\u0000-1" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(MEMORY_INVALID_FILTER);
@@ -96,7 +96,7 @@ describe("POST /api/memory/[id]/feedback", () => {
 				{ rating: "very_negative", reason: "Wrong person" },
 				"?connectorId=memory:abc"
 			),
-			{ params: { id: "mem-1" } }
+			{ params: Promise.resolve({ id: "mem-1" }) }
 		);
 		expect(response.status).toBe(200);
 		const body = await response.json();

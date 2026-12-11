@@ -21,7 +21,7 @@ export default function ContextForm({
 	successCallback,
 }: {
 	contextData?: Context;
-	children: JSX.Element;
+	children: React.JSX.Element;
 	successCallback?: () => void;
 }) {
 	const [isOpen, setIsOpen] = useState(false);

@@ -7,8 +7,9 @@ import { OPENLIT_CONTEXT_HEADERS } from "@/constants/openlit-context";
 
 async function POSTHandler(
 	request: Request,
-	{ params }: { params: { spanId: string } }
+	{ params: paramsPromise }: { params: Promise<{ spanId: string }> }
 ) {
+	const params = await paramsPromise;
 	const startTimestamp = Date.now();
 	const { spanId } = params;
 	const body = await request.json();

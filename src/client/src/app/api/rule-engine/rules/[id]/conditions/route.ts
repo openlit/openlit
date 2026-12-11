@@ -7,9 +7,9 @@ import PostHogServer from "@/lib/posthog";
 import asaw from "@/utils/asaw";
 import { resolveRuleEngineDatabaseConfigId } from "@/lib/platform/rule-engine/source";
 
-async function POSTHandler(request: Request, context: any) {
+async function POSTHandler(request: Request, context: { params: Promise<{ id: string }> }) {
 	const startTimestamp = Date.now();
-	const { id } = context.params;
+	const { id } = await context.params;
 	const formData = await request.json();
 	const databaseConfigId = await resolveRuleEngineDatabaseConfigId(request);
 

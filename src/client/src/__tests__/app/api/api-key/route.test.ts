@@ -33,13 +33,13 @@ describe("API key routes (community edition)", () => {
 
 	it("does not support editing key access", async () => {
 		const res = await PATCH(jsonRequest({ scopes: ["prompts"] }), {
-			params: { id: "key-1" },
+			params: Promise.resolve({ id: "key-1" }),
 		});
 		expect(res.status).toBe(403);
 	});
 
 	it("rejects invalid JSON on access update", async () => {
-		const res = await PATCH(jsonRequest("{not json"), { params: { id: "key-1" } });
+		const res = await PATCH(jsonRequest("{not json"), { params: Promise.resolve({ id: "key-1" }) });
 		expect(res.status).toBe(400);
 	});
 });

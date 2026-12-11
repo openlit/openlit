@@ -6,8 +6,8 @@ import {
 } from "@/lib/platform/api-key-access/server";
 import getMessage from "@/constants/messages";
 
-async function DELETEHandler(_: Request, context: any) {
-	const { id } = context.params;
+async function DELETEHandler(_: Request, context: { params: Promise<{ id: string }> }) {
+	const { id } = await context.params;
 	const [err, res] = await deleteAPIKey(id);
 	if (err) {
 		return Response.json(err, {
@@ -18,8 +18,8 @@ async function DELETEHandler(_: Request, context: any) {
 	return Response.json(res);
 }
 
-async function PATCHHandler(request: Request, context: any) {
-	const { id } = context.params;
+async function PATCHHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+	const { id } = await context.params;
 	// Never fall back to `{}`: a missing `scopes` means full access.
 	const body = await request.json().catch(() => null);
 	if (!body || typeof body !== "object" || !("scopes" in body)) {

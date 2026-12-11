@@ -21,7 +21,7 @@ export default function SecretForm({
 	successCallback,
 }: {
 	secretData?: any;
-	children: JSX.Element;
+	children: React.JSX.Element;
 	successCallback?: () => void;
 }) {
 	const posthog = usePostHog();

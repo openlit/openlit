@@ -17,8 +17,9 @@ import { getPricingExport } from "@/lib/platform/pricing/export";
  */
 async function GETHandler(
 	_request: NextRequest,
-	{ params }: { params: { dbConfigId: string } }
+	{ params: paramsPromise }: { params: Promise<{ dbConfigId: string }> }
 ) {
+	const params = await paramsPromise;
 	const { dbConfigId } = params;
 	const result = await getPricingExport(dbConfigId);
 

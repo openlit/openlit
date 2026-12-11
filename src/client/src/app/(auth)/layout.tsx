@@ -5,7 +5,7 @@ import CustomPostHogProvider from "@/components/(playground)/posthog";
 export default function AuthLayout({
 	children,
 }: {
-	children: JSX.Element;
+	children: React.ReactNode;
 }) {
 	const telemetryEnabled = process.env.TELEMETRY_ENABLED !== "false";
 

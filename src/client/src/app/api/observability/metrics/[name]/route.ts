@@ -9,8 +9,9 @@ import { jsonWithObservabilityDeprecation } from "@/lib/platform/observability-d
 
 async function POSTHandler(
 	request: Request,
-	{ params }: { params: { name: string } }
+	{ params: paramsPromise }: { params: Promise<{ name: string }> }
 ) {
+	const params = await paramsPromise;
 	const formData = await request.json();
 	const metricName = decodeURIComponent(params.name);
 	const metricType = formData.metricType as string | undefined;
