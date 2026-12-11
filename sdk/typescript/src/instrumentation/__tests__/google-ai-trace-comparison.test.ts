@@ -314,4 +314,58 @@ describe('Google AI Studio Cross-Language Trace Comparison', () => {
       );
     });
   });
+
+  describe('Parallel function calls', () => {
+    const parts = [
+      { functionCall: { name: 'get_weather', args: { location: 'NYC' } } },
+      { functionCall: { name: 'get_time', args: { zone: 'EST' } } },
+    ];
+
+    it.each([true, false])('should record every function call (stream: %s)', async (isStream) => {
+      const args = [{ contents: 'Weather and time?' }];
+      const response = {
+        candidates: [{ content: { parts, role: 'model' }, finishReason: 'STOP' }],
+      };
+
+      if (isStream) {
+        // one call per chunk, as the API streams them
+        async function* chunks() {
+          for (const part of parts) {
+            yield { candidates: [{ content: { parts: [part], role: 'model' } }] };
+          }
+        }
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        for await (const _chunk of GoogleAIWrapper._generateContentStreamGenerator({
+          args,
+          genAIEndpoint: 'google.generativeai.models.generate_content_stream',
+          response: chunks(),
+          span: mockSpan,
+          requestModel: 'gemini-2.0-flash',
+        })) {
+          // consume
+        }
+      } else {
+        await GoogleAIWrapper._generateContent({
+          args,
+          genAIEndpoint: 'google.generativeai.models.generate_content',
+          response: { response },
+          span: mockSpan,
+          requestModel: 'gemini-2.0-flash',
+        });
+      }
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_NAME,
+        'get_weather, get_time'
+      );
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"location":"NYC"}, {"zone":"EST"}'
+      );
+      expect(OpenLitHelper.buildOutputMessages).toHaveBeenCalledWith('', expect.any(String), [
+        { name: 'get_weather', arguments: { location: 'NYC' } },
+        { name: 'get_time', arguments: { zone: 'EST' } },
+      ]);
+    });
+  });
 });
