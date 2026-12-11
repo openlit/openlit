@@ -3144,14 +3144,19 @@ export const MEMORY_CONNECTOR_COGNEE_DESCRIPTION =
 	"Browse, search, and edit the documents and knowledge graph in a Cognee dataset.";
 export const MEMORY_CONNECTOR_SUPERMEMORY_DESCRIPTION =
 	"Store and search long-term agent memories with Supermemory.";
+export const MEMORY_CONNECTOR_SYNAP_DESCRIPTION =
+	"Search and edit long-term agent memories stored in Synap by Maximem.";
 export const MEMORY_CONNECTOR_AUTH_HELP_COGNEE =
 	"Leave the API key empty for a self-hosted Cognee server with authentication disabled. For Cognee Cloud or a server that requires an API key, paste it; it is sent as X-Api-Key. Login tokens (Bearer) are not supported.";
 export const MEMORY_CONNECTOR_COGNEE_API_KEY_HELP =
 	"Optional. Sent as X-Api-Key when set.";
 export const MEMORY_CONNECTOR_AUTH_HELP_SUPERMEMORY =
 	"Use a Supermemory API key. Calls send Authorization: Bearer. A self-hosted Supermemory server can use a custom endpoint with the same authentication. The key must be allowed to list namespaces.";
+export const MEMORY_CONNECTOR_AUTH_HELP_SYNAP =
+	"Use a Synap instance API key (it starts with synap_). Calls send Authorization: Bearer. Searches use Synap credits. On a B2B instance, give a customer as well as a user; a B2C instance takes a user only.";
 export const MEMORY_CONNECTOR_FIELD_DATASET = "Dataset";
 export const MEMORY_CONNECTOR_FIELD_SUPERMEMORY_NAMESPACE = "Namespace";
+export const MEMORY_CONNECTOR_FIELD_SYNAP_CUSTOMER = "Customer";
 export const MEMORY_CONNECTOR_BAD_RESPONSE =
 	"The memory service returned a response OpenLIT could not read.";
 export const MEMORY_CONNECTOR_COGNEE_URL_REQUIRED =
@@ -3170,6 +3175,12 @@ export const MEMORY_CONNECTOR_SUPERMEMORY_AUTH_FAILED =
 	"Supermemory rejected the API key. Check the key and that it can list namespaces.";
 export const MEMORY_CONNECTOR_SUPERMEMORY_ADD_FAILED =
 	"Supermemory accepted the request but marked the document as failed.";
+export const MEMORY_CONNECTOR_SYNAP_AUTH_FAILED =
+	"Synap rejected the API key. Check that it is an active instance key.";
+export const MEMORY_CONNECTOR_SYNAP_ADD_FAILED =
+	"Synap accepted the request but marked the ingestion as failed.";
+export const MEMORY_CONNECTOR_SYNAP_DELETE_PARTIAL = (stores: string) =>
+	`Synap hid the memory but could not clear it everywhere${stores ? ` (${stores})` : ""}. Try deleting it again.`;
 export const MEMORY_CONNECTOR_LANGGRAPH_DESCRIPTION =
 	"Browse and edit long-term memories in a LangGraph Store.";
 export const MEMORY_CONNECTOR_AUTH_HELP_LANGGRAPH =
@@ -3509,6 +3520,11 @@ export const DATA_SOURCE_SETUP_GUIDES: Record<string, { summary: string; steps: 
 		summary: "Connect OpenLIT to Supermemory for long-term agent memory.",
 		steps: ["Create a Supermemory API key in the developer console, or point the endpoint at a self-hosted Supermemory server.", "Paste the API key into the credentials field. It is stored in the OpenLIT vault.", "Save the connector, then pick a namespace on the Memory page. Added text becomes searchable memories after Supermemory finishes processing it."],
 		docsUrl: "https://api.supermemory.ai/v5/reference",
+	},
+	synap: {
+		summary: "Connect OpenLIT to Synap by Maximem to search and edit long-term agent memory.",
+		steps: ["Create an instance API key in the Synap dashboard. Keep the default endpoint unless Synap gave you a dedicated one.", "Paste the API key into the credentials field. It is stored in the OpenLIT vault.", "Save the connector, then search on the Memory page by user or customer. Synap has no route that lists every memory, so a search is how you browse. Added text becomes searchable memories after Synap finishes processing it."],
+		docsUrl: "https://docs.maximem.ai",
 	},
 	trustabl: {
 		summary: "Connect OpenLIT to Trustabl for agent reliability scans.",
