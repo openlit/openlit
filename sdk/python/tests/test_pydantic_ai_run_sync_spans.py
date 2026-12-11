@@ -17,6 +17,7 @@ The test drives a real ``pydantic_ai.Agent`` with the offline ``TestModel``,
 so no network access or API key is needed.
 """
 
+import importlib.metadata
 import os
 
 import pytest
@@ -31,6 +32,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
+from opentelemetry.instrumentation import dependencies
 
 from openlit._config import OpenlitConfig
 import openlit.instrumentation.pydantic_ai as pydantic_ai_instrumentation
@@ -128,3 +130,44 @@ def test_agent_called_from_run_sync_tool_keeps_its_span(exporter):
     delegate_spans = _agent_spans(spans, "delegate")
     assert len(parent_spans) == 1, [span.name for span in parent_spans]
     assert len(delegate_spans) == 1, [span.name for span in delegate_spans]
+
+
+def test_slim_distribution_emits_agent_span(monkeypatch, request):
+    from pydantic_ai import Agent  # pylint: disable=import-outside-toplevel
+    from pydantic_ai.models.test import (  # pylint: disable=import-outside-toplevel
+        TestModel,
+    )
+
+    version = importlib.metadata.version
+    try:
+        version("pydantic-ai-slim")
+    except importlib.metadata.PackageNotFoundError:
+        pytest.skip("pydantic-ai-slim is required")
+
+    def slim_only(name):
+        if name == "pydantic-ai":
+            raise importlib.metadata.PackageNotFoundError(name)
+        return version(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", slim_only)
+    monkeypatch.setattr(dependencies, "version", slim_only)
+    exporter = request.getfixturevalue("exporter")
+
+    agent = Agent(TestModel(custom_output_text="Paris"), name="helper")
+    assert agent.run_sync("Capital of France?").output == "Paris"
+    assert len(_agent_spans(exporter.get_finished_spans(), "helper")) == 1
+
+
+def test_full_distribution_is_used_when_slim_is_absent(monkeypatch):
+    distribution = importlib.metadata.distribution
+
+    def without_slim(name):
+        if name == "pydantic-ai-slim":
+            raise importlib.metadata.PackageNotFoundError(name)
+        return distribution(name)
+
+    monkeypatch.setattr(importlib.metadata, "distribution", without_slim)
+
+    assert PydanticAIInstrumentor().instrumentation_dependencies() == (
+        "pydantic-ai >= 0.2.17",
+    )

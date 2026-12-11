@@ -19,7 +19,12 @@ from openlit.instrumentation.pydantic_ai.async_pydantic_ai import (
     async_agent_run,
 )
 
-_instruments = ("pydantic-ai >= 0.2.17",)
+def _distribution_name():
+    try:
+        importlib.metadata.distribution("pydantic-ai-slim")
+    except importlib.metadata.PackageNotFoundError:
+        return "pydantic-ai"
+    return "pydantic-ai-slim"
 
 
 class PydanticAIInstrumentor(BaseInstrumentor):
@@ -28,7 +33,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
     """
 
     def instrumentation_dependencies(self) -> Collection[str]:
-        return _instruments
+        return (f"{_distribution_name()} >= 0.2.17",)
 
     def _instrument(self, **kwargs):
         application_name = kwargs.get("application_name", "default_application")
@@ -38,7 +43,7 @@ class PydanticAIInstrumentor(BaseInstrumentor):
         pricing_info = kwargs.get("pricing_info", {})
         capture_message_content = kwargs.get("capture_message_content", False)
         disable_metrics = kwargs.get("disable_metrics")
-        version = importlib.metadata.version("pydantic-ai")
+        version = importlib.metadata.version(_distribution_name())
 
         wrap_function_wrapper(
             "pydantic_ai.agent",
