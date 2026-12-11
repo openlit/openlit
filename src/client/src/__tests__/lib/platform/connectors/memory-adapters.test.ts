@@ -5397,6 +5397,7 @@ describe("Synap adapter", () => {
 			method: options.method,
 			headers: options.headers,
 			retry: options.retry,
+			allowHttp: options.allowHttp,
 			body: options.body === undefined ? undefined : JSON.parse(options.body),
 		};
 	}
@@ -5448,6 +5449,9 @@ describe("Synap adapter", () => {
 			expect.arrayContaining(["url", "apiKey"])
 		);
 		expect(described.configFields.find((field) => field.key === "url")?.defaultValue).toBe(BASE);
+		expect(described.configFields.find((field) => field.key === "allowHttp")?.defaultValue).toBe(
+			false
+		);
 		expect(described.filterFields).toEqual([
 			expect.objectContaining({ key: "userId", label: "User" }),
 			expect.objectContaining({ key: "agentId", label: "Customer" }),
@@ -5464,6 +5468,27 @@ describe("Synap adapter", () => {
 		mockSafeFetch.mockResolvedValue({ instance_id: "inst_1" });
 		await new SynapAdapter(synapDescriptor({ url: "" })).healthCheck();
 		expect(call(0).url).toBe(`${BASE}/api/v1/auth/whoami`);
+	});
+
+	describe("plain HTTP", () => {
+		it("sends the key over HTTPS only unless the connector opts in", async () => {
+			mockSafeFetch.mockResolvedValue({ instance_id: "inst_1" });
+			const url = "http://synap.internal:8000";
+			await new SynapAdapter(synapDescriptor({ url })).healthCheck();
+			await new SynapAdapter(synapDescriptor({ url, allowHttp: false })).healthCheck();
+			await new SynapAdapter(synapDescriptor({ url, allowHttp: "false" })).healthCheck();
+			expect(call(0).allowHttp).toBe(false);
+			expect(call(1).allowHttp).toBe(false);
+			expect(call(2).allowHttp).toBe(false);
+			await new SynapAdapter(synapDescriptor({ url, allowHttp: true })).healthCheck();
+			expect(call(3).allowHttp).toBe(true);
+		});
+
+		it("applies the same rule to search and writes", async () => {
+			mockSafeFetch.mockResolvedValue({ context: { items: [] } });
+			await new SynapAdapter(synapDescriptor()).search({ query: "tea" });
+			expect(call(0).allowHttp).toBe(false);
+		});
 	});
 
 	describe("healthCheck", () => {
@@ -5631,7 +5656,7 @@ describe("Synap adapter", () => {
 			const request = call(0);
 			expect(request.method).toBe("POST");
 			expect(request.url).toBe(`${BASE}/v1/context/user/fetch`);
-			expect(request.retry).toBe(true);
+			expect(request.retry).toBe(false);
 			expect(request.body).toEqual({
 				search_query: ["tea"],
 				max_results: 5,
@@ -5752,6 +5777,29 @@ describe("Synap adapter", () => {
 					source_document_id: "doc-1",
 				},
 			});
+		});
+
+		it("keeps caller metadata and lets Synap's own fields win", async () => {
+			mockSafeFetch.mockResolvedValueOnce(
+				memoryRow({
+					metadata: { team: "growth", confidence: "caller", source_document_id: "caller-doc" },
+				})
+			);
+			const record = await new SynapAdapter(synapDescriptor()).get(MEMORY_ID);
+			expect(record?.metadata).toEqual({
+				team: "growth",
+				memory_type: "preference",
+				confidence: 0.9,
+				subcategory: "hot",
+				source_document_id: "doc-1",
+			});
+		});
+
+		it("ignores metadata that is not an object", async () => {
+			mockSafeFetch.mockResolvedValueOnce(memoryRow({ metadata: "nope" }));
+			const record = await new SynapAdapter(synapDescriptor()).get(MEMORY_ID);
+			expect(record?.metadata).toEqual(expect.objectContaining({ memory_type: "preference" }));
+			expect(record?.metadata).not.toHaveProperty("0");
 		});
 
 		it("returns null for a memory Synap cannot find or an id that is not a memory", async () => {

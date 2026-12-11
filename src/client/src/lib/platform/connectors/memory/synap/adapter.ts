@@ -148,6 +148,8 @@ function normalizeMemory(raw: unknown): MemoryRecord | null {
 		id,
 		content,
 		metadata: {
+			// Caller-supplied metadata first, so Synap's own fields win on a clash.
+			...asRecord(row.metadata),
 			...(memoryType ? { memory_type: memoryType } : {}),
 			...(confidence !== undefined ? { confidence } : {}),
 			...(subcategory ? { subcategory } : {}),
@@ -177,6 +179,8 @@ export class SynapAdapter extends BaseMemoryAdapter {
 	) {
 		return memoryRequest<T>(this.descriptor, this.baseUrl, path, {
 			...opts,
+			// The bearer key must not cross plain HTTP unless the operator opts in.
+			httpsOnlyByDefault: true,
 			authHeaders: (secret: ResolvedSecret): Record<string, string> => {
 				const apiKey = secret.credentials.apiKey || secret.raw;
 				return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
@@ -285,6 +289,9 @@ export class SynapAdapter extends BaseMemoryAdapter {
 				...(userId ? { user_id: userId } : {}),
 				...(customerId ? { customer_id: customerId } : {}),
 			},
+			// Synap charges for every search it processes, so a retry after a lost
+			// response would bill the same search twice.
+			retry: false,
 		});
 		requireObject(raw, messages.MEMORY_CONNECTOR_BAD_RESPONSE);
 		return contextItems(raw)
@@ -379,7 +386,10 @@ export const synapAdapterFactory = {
 			displayName: "Synap by Maximem",
 			description: messages.MEMORY_CONNECTOR_SYNAP_DESCRIPTION,
 			capabilities: { ...SYNAP_CAPABILITIES },
-			configFields: memoryHttpVendorFields({ placeholder: DEFAULT_URL }),
+			configFields: memoryHttpVendorFields({
+				placeholder: DEFAULT_URL,
+				allowHttpDefault: false,
+			}),
 			filterFields: memoryPageFilters([
 				"userId",
 				{ key: "agentId", label: messages.MEMORY_CONNECTOR_FIELD_SYNAP_CUSTOMER },
