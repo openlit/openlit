@@ -8,6 +8,14 @@ updates:
     directory: "/src/client/"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "npm"
+    directory: "/sdk/typescript"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "npm"
+    directory: "/examples/openai-agents-js-app"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "pip"
     directory: "/sdk/python" 
     schedule:
