@@ -21,7 +21,7 @@ paths:
                 name:
                   type: string
                   example: tester
-                promptId:
+                id:
                   type: string
                   format: uuid
                   example: a7a55e48-1588-44ee-99e2-d9de5c026238
