@@ -25,6 +25,7 @@
 
 import { Guard, GuardAction, GuardDeniedError, GuardPhase } from './base';
 import { Pipeline } from './pipeline';
+import { PromptInjection } from './prompt-injection';
 
 let warnedStreamingPostflight = false;
 
@@ -222,41 +223,139 @@ const GUARDED_METHODS: GuardedMethod[] = [
 // Preflight / Postflight
 // ---------------------------------------------------------------------------
 
-function applyPreflight(
+type TextPath = Array<string | number>;
+
+function textKeyOrder(extractInput: Extractor): string[] {
+  if (extractInput === extractOpenAIInput) {
+    return ['messages', 'input', 'message', 'prompt', 'text'];
+  }
+  return ['messages', 'message', 'prompt', 'input', 'text'];
+}
+
+/**
+ * Return a path for every independent text field in `kwargs`.
+ *
+ * A path is a list of object keys and array indexes locating a string the
+ * guards should inspect. Recognised containers are checked in the same order
+ * as the provider extractors and the first one present wins. A multi-turn
+ * `messages` array therefore yields one path per turn instead of a single
+ * concatenated blob that can only be written back to the last message.
+ */
+function textPaths(kwargs: Record<string, any>, keys: string[]): TextPath[] {
+  const paths: TextPath[] = [];
+  for (const key of keys) {
+    const value = kwargs[key];
+    if (!value) continue;
+    if (typeof value === 'string') {
+      paths.push([key]);
+    } else if (Array.isArray(value)) {
+      value.forEach((item, index) => {
+        if (typeof item === 'string') {
+          paths.push([key, index]);
+        } else if (typeof item === 'object' && item !== null) {
+          const content = item.content;
+          if (typeof content === 'string') {
+            paths.push([key, index, 'content']);
+          } else if (Array.isArray(content)) {
+            content.forEach((block, blockIndex) => {
+              if (typeof block === 'string') {
+                paths.push([key, index, 'content', blockIndex]);
+              } else if (typeof block === 'object' && block !== null && typeof block.text === 'string') {
+                paths.push([key, index, 'content', blockIndex, 'text']);
+              }
+            });
+          }
+        }
+      });
+    }
+    return paths;
+  }
+  return paths;
+}
+
+function readTextAtPath(kwargs: Record<string, any>, path: TextPath): string | null {
+  let value: any = kwargs;
+  for (const step of path) {
+    if (value == null || typeof value !== 'object') return null;
+    value = value[step];
+  }
+  return typeof value === 'string' ? value : null;
+}
+
+/** Return a copy of `container` with the string at `path` replaced. */
+function writeTextAtPath(container: any, path: TextPath, text: string): any {
+  const [step, ...rest] = path;
+  const replacement = rest.length === 0 ? text : writeTextAtPath(container[step], rest, text);
+  if (Array.isArray(container)) {
+    const copied = [...container];
+    copied[step as number] = replacement;
+    return copied;
+  }
+  return { ...container, [step]: replacement };
+}
+
+/**
+ * Run preflight guards on every text field and return the (possibly
+ * redacted) kwargs. Throws GuardDeniedError when a guard denies.
+ *
+ * Exported for tests.
+ */
+export function applyPreflight(
   pipeline: Pipeline,
   kwargs: Record<string, any>,
   extractInput: Extractor,
 ): Record<string, any> {
-  const inputText = extractInput(kwargs);
-  if (!inputText) return kwargs;
-
-  const result = pipeline.evaluate(inputText, 'preflight');
-
-  if (result.action === GuardAction.DENY) {
-    throw new GuardDeniedError(result);
+  const slots: Array<{ path: TextPath; text: string }> = [];
+  for (const path of textPaths(kwargs, textKeyOrder(extractInput))) {
+    const text = readTextAtPath(kwargs, path);
+    if (text) slots.push({ path, text });
   }
 
-  if (result.action === GuardAction.REDACT && result.transformedText !== null) {
-    for (const key of ['messages', 'input', 'prompt', 'text']) {
-      if (key in kwargs) {
-        const original = kwargs[key];
-        if (typeof original === 'string') {
-          return { ...kwargs, [key]: result.transformedText };
-        }
-        if (Array.isArray(original) && original.length > 0) {
-          const newMessages = [...original];
-          const last = newMessages[newMessages.length - 1];
-          if (typeof last === 'object' && last !== null && 'content' in last) {
-            newMessages[newMessages.length - 1] = { ...last, content: result.transformedText };
-            return { ...kwargs, [key]: newMessages };
-          }
-        }
-        break;
+  if (slots.length === 0) {
+    // Unstructured input: fall back to the provider extractor so that deny
+    // still sees the whole text when no writable field is known.
+    const inputText = extractInput(kwargs);
+    if (!inputText) return kwargs;
+    const result = pipeline.evaluate(inputText, 'preflight');
+    if (result.action === GuardAction.DENY) {
+      throw new GuardDeniedError(result);
+    }
+    return kwargs;
+  }
+
+  // Prompt injection can be split across turns, so it sees the conversation
+  // as a whole. Every other guard runs on each field on its own, and a
+  // redaction is written back to the field it came from. The per-field guards
+  // run first so that a prompt-injection classifier only sees redacted text,
+  // as it did when every guard ran on the joined text in configured order.
+  const contextGuards = pipeline.guards.filter((g) => g instanceof PromptInjection);
+  const slotGuards = pipeline.guards.filter((g) => !(g instanceof PromptInjection));
+
+  let updated = kwargs;
+  const slotTexts = slots.map(({ text }) => text);
+  if (slotGuards.length > 0) {
+    const slotPipeline = new Pipeline({ guards: slotGuards, failOpen: pipeline.failOpen });
+    slots.forEach(({ path, text }, index) => {
+      const result = slotPipeline.evaluate(text, 'preflight');
+      if (result.action === GuardAction.DENY) {
+        throw new GuardDeniedError(result);
       }
+      if (result.action === GuardAction.REDACT && result.transformedText !== null) {
+        updated = writeTextAtPath(updated, path, result.transformedText);
+        slotTexts[index] = result.transformedText;
+      }
+    });
+  }
+
+  if (contextGuards.length > 0) {
+    const result = new Pipeline({ guards: contextGuards, failOpen: pipeline.failOpen })
+      .evaluate(slotTexts.join('\n'), 'preflight');
+    if (result.action === GuardAction.DENY) {
+      throw new GuardDeniedError(result);
     }
   }
 
-  return kwargs;
+  return updated;
 }
 
 function applyPostflight(
