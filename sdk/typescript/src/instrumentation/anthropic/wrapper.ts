@@ -345,7 +345,12 @@ export default class AnthropicWrapper extends BaseWrapper {
 
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);
 
-    const inputTokens = result.usage.input_tokens;
+    // OTel GenAI semconv: gen_ai.usage.input_tokens includes the cache read and
+    // creation counts, which are also reported separately below.
+    const inputTokens =
+      (Number(result.usage.input_tokens) || 0) +
+      (Number(result.usage.cache_read_input_tokens) || 0) +
+      (Number(result.usage.cache_creation_input_tokens) || 0);
     const outputTokens = result.usage.output_tokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);

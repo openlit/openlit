@@ -362,6 +362,45 @@ describe('AnthropicWrapper', () => {
         3
       );
     });
+
+    it('should include cache tokens in input token usage but not in the cost input', async () => {
+      const mockArgs = [{ model: 'claude-3-5-sonnet-latest', messages: [] }];
+      const mockResult = {
+        id: 'msg_1',
+        usage: {
+          input_tokens: 10,
+          output_tokens: 20,
+          cache_creation_input_tokens: 5,
+          cache_read_input_tokens: 3,
+        },
+        model: 'claude-3-5-sonnet-latest',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'cached response' }],
+      };
+
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = false;
+      const costSpy = jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+      const eventSpy = jest.spyOn(OpenLitHelper, 'emitInferenceEvent').mockImplementation(() => {});
+      const setAttributeSpy = jest.spyOn(span, 'setAttribute');
+
+      await AnthropicWrapper._messageCreateCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'anthropic.resources.messages',
+        result: mockResult,
+        span,
+      });
+
+      expect(setAttributeSpy).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS,
+        18
+      );
+      expect(eventSpy).toHaveBeenCalledWith(
+        span,
+        expect.objectContaining({ [SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS]: 18 })
+      );
+      expect(costSpy).toHaveBeenCalledWith('claude-3-5-sonnet-latest', {}, 10, 20, 3, 5);
+    });
   });
 
   describe('_messageCreateGenerator', () => {
