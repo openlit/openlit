@@ -2573,7 +2573,13 @@ def process_transcription_response(
 
     scope._transcription_text = response_dict.get("text", "")
     scope._language = response_dict.get("language", "")
-    scope._duration = response_dict.get("duration", 0)
+    scope._duration = response_dict.get("duration")
+    if scope._duration is None:
+        scope._duration = (
+            usage.get("seconds", 0)
+            if isinstance(usage, dict) and usage.get("type") == "duration"
+            else 0
+        )
 
     common_transcription_logic(
         scope,
