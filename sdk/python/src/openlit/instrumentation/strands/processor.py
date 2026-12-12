@@ -31,6 +31,8 @@ from openlit.__helpers import (
     get_chat_model_cost,
     set_framework_llm_active,
     reset_framework_llm_active,
+    truncate_content,
+    truncate_message_content,
 )
 from openlit.semcov import SemanticConvention
 from openlit.instrumentation.strands.utils import (
@@ -39,8 +41,6 @@ from openlit.instrumentation.strands.utils import (
     infer_provider_name,
     infer_server_address,
     record_strands_metrics,
-    truncate_content,
-    truncate_message_content,
 )
 
 logger = logging.getLogger(__name__)
@@ -675,7 +675,7 @@ class StrandsSpanProcessor(SpanProcessor):
             if response_id:
                 extra["response_id"] = response_id
 
-            if system_instr:
+            if system_instr and self._capture_message_content:
                 extra["system_instructions"] = system_instr
 
             if tool_defs:
