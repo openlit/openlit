@@ -472,7 +472,48 @@ def _fallback_chat_pricing(model):
     cache_write = price.cache_write.get("5m")
     if cache_write is not None:
         model_pricing["cacheCreationPrice"] = cache_write / 1000
+    cache_write_1h = price.cache_write.get("1h")
+    if cache_write_1h is not None:
+        model_pricing["cacheCreation1hPrice"] = cache_write_1h / 1000
     return model_pricing
+
+
+def get_cache_creation_1h_tokens(usage):
+    """
+    Return the tokens written to the 1-hour prompt cache, or None when unknown.
+
+    Reads the TTL split that sits next to the cache-write total:
+        * Anthropic Messages API (also the Claude Agent SDK):
+          ``usage.cache_creation.ephemeral_1h_input_tokens``.
+        * Bedrock Converse: ``usage.cacheDetails``, a list of
+          ``{"ttl": "1h" | "5m", "inputTokens": n}``.
+
+    None means the usage carries no 1-hour count, so a caller can keep a count
+    it already has instead of replacing it with zero.
+    """
+
+    def _get(obj, key):
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    try:
+        if usage is None:
+            return None
+        split = _get(usage, "cache_creation")
+        if split is not None:
+            value = _get(split, "ephemeral_1h_input_tokens")
+            return None if value is None else int(value or 0)
+        details = _get(usage, "cacheDetails")
+        if isinstance(details, (list, tuple)):
+            return sum(
+                int(_get(detail, "inputTokens") or 0)
+                for detail in details
+                if _get(detail, "ttl") == "1h"
+            )
+    except (TypeError, ValueError):
+        pass
+    return None
 
 
 def get_chat_model_cost(
@@ -483,6 +524,7 @@ def get_chat_model_cost(
     cache_read_tokens=0,
     cache_creation_tokens=0,
     prompt_tokens_include_cache=False,
+    cache_creation_1h_tokens=0,
 ):
     """
     Retrieve the cost of processing for a given model based on prompt and tokens.
@@ -491,6 +533,14 @@ def get_chat_model_cost(
         When the model's pricing entry defines ``cacheReadPrice`` /
         ``cacheCreationPrice``, the matching cache tokens are billed at those
         rates instead of the regular prompt price.
+
+    Cache write TTL:
+        ``cache_creation_tokens`` is the total written to the cache.
+        ``cache_creation_1h_tokens`` is the part of it written with a 1-hour
+        TTL (Anthropic bills it at 2x input, a 5-minute write at 1.25x). That
+        part is billed at ``cacheCreation1hPrice``, or at ``cacheCreationPrice``
+        when the model has no 1-hour price, and the rest at
+        ``cacheCreationPrice``.
 
     Token accounting differs across providers:
         * Some providers (e.g. the Anthropic native API) report
@@ -538,12 +588,28 @@ def get_chat_model_cost(
             if prompt_tokens_include_cache:
                 billable_prompt_tokens -= cache_read_tokens
 
+        write_1h_tokens = max(
+            0, min(cache_creation_1h_tokens or 0, cache_creation_tokens)
+        )
+        write_5m_tokens = cache_creation_tokens - write_1h_tokens
+
         if "cacheCreationPrice" in model_pricing:
-            cache_cost += (cache_creation_tokens / 1000) * (
+            cache_cost += (write_5m_tokens / 1000) * (
                 model_pricing["cacheCreationPrice"] or 0
             )
             if prompt_tokens_include_cache:
-                billable_prompt_tokens -= cache_creation_tokens
+                billable_prompt_tokens -= write_5m_tokens
+
+        # A 1-hour write uses cacheCreation1hPrice. When that is missing or
+        # null it falls back to cacheCreationPrice; with neither, the tokens
+        # are left as before (no cache price, no re-pricing).
+        write_1h_price = model_pricing.get("cacheCreation1hPrice")
+        if write_1h_price is None and "cacheCreationPrice" in model_pricing:
+            write_1h_price = model_pricing["cacheCreationPrice"] or 0
+        if write_1h_price is not None:
+            cache_cost += (write_1h_tokens / 1000) * write_1h_price
+            if prompt_tokens_include_cache:
+                billable_prompt_tokens -= write_1h_tokens
 
         billable_prompt_tokens = max(billable_prompt_tokens, 0)
 

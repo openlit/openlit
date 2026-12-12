@@ -14,6 +14,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    get_cache_creation_1h_tokens,
     set_span_cost,
     _apply_custom_span_attributes,
     apply_agent_version_attributes,
@@ -584,6 +585,9 @@ def process_chunk(scope, chunk):
         scope._cache_read_input_tokens = (
             message_usage.get("cache_read_input_tokens", 0) or 0
         )
+        scope._cache_creation_1h_input_tokens = (
+            get_cache_creation_1h_tokens(message_usage) or 0
+        )
         scope._response_model = message.get("model")
         scope._response_role = message.get("role")
 
@@ -637,8 +641,18 @@ def process_chunk(scope, chunk):
         # message_start values alone when it does not, which is what the Go SDK
         # in this repository already does (sdk/go/.../anthropic/streaming.go).
         cache_creation = usage.get("cache_creation_input_tokens")
+        cache_creation_1h = get_cache_creation_1h_tokens(usage)
         if cache_creation is not None:
+            # A changed total without its TTL split leaves the earlier 1-hour
+            # count describing a different total, so it is dropped and the
+            # write is priced at the 5-minute rate.
+            if cache_creation_1h is None and (cache_creation or 0) != getattr(
+                scope, "_cache_creation_input_tokens", 0
+            ):
+                scope._cache_creation_1h_input_tokens = 0
             scope._cache_creation_input_tokens = cache_creation or 0
+        if cache_creation_1h is not None:
+            scope._cache_creation_1h_input_tokens = cache_creation_1h
         cache_read = usage.get("cache_read_input_tokens")
         if cache_read is not None:
             scope._cache_read_input_tokens = cache_read or 0
@@ -685,6 +699,7 @@ def common_chat_logic(
         output_tokens,
         cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0),
         cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0),
+        cache_creation_1h_tokens=getattr(scope, "_cache_creation_1h_input_tokens", 0),
     )
 
     # OTel GenAI semconv: gen_ai.usage.input_tokens includes the cache read
@@ -999,6 +1014,7 @@ def process_chat_response(
     scope._output_tokens = usage.get("output_tokens", 0) or 0
     scope._cache_creation_input_tokens = usage.get("cache_creation_input_tokens", 0) or 0
     scope._cache_read_input_tokens = usage.get("cache_read_input_tokens", 0) or 0
+    scope._cache_creation_1h_input_tokens = get_cache_creation_1h_tokens(usage) or 0
 
     scope._response_model = response_dict.get("model", "")
     scope._finish_reason = response_dict.get("stop_reason", "")
