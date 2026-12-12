@@ -31,6 +31,8 @@ from openlit.__helpers import (
     get_chat_model_cost,
     set_framework_llm_active,
     reset_framework_llm_active,
+    truncate_content,
+    truncate_message_content,
 )
 from openlit.semcov import SemanticConvention
 from openlit.instrumentation.strands.utils import (
@@ -39,8 +41,6 @@ from openlit.instrumentation.strands.utils import (
     infer_provider_name,
     infer_server_address,
     record_strands_metrics,
-    truncate_content,
-    truncate_message_content,
 )
 
 logger = logging.getLogger(__name__)
