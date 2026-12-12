@@ -1,0 +1,115 @@
+---
+title: "Monitor Gnani AI using OpenTelemetry"
+sidebarTitle: "Gnani AI"
+description: "Trace Prisma speech transcription and Timbre text-to-speech in Python and Node.js."
+---
+
+import IntegrationMethods from '/snippets/integration-methods.mdx';
+
+OpenLIT traces Prisma v2.5 and v3.0 over REST, realtime WebSocket, and batch. It also traces Timbre v2.5 and v3.0 over REST, server-sent events (SSE), and WebSocket. Initialize OpenLIT before loading the client. Set `GNANI_API_KEY` on your server and send telemetry to your own OpenTelemetry receiver.
+
+## Get started
+
+<Steps>
+  <Step title="Install the client and OpenLIT">
+    Use `pip install openlit gnani-vachana` for Python or `npm install openlit gnani-ai` for Node.js.
+  </Step>
+  <IntegrationMethods />
+</Steps>
+
+## Transcribe audio
+
+<Tabs>
+<Tab title="Python">
+
+Install `openlit` and the official [Gnani Python client](https://docs.gnani.ai/python-sdk/introduction). This integration was tested with `gnani-vachana==0.12.0`.
+
+```python
+import openlit
+
+openlit.init(otlp_endpoint="http://127.0.0.1:4318", capture_message_content=False)
+
+from gnani.stt import GnaniSTTClient
+
+result = GnaniSTTClient().transcribe("recording.wav", "en-IN", model="prisma-v3.0")
+print(result["transcript"])
+```
+
+The same setup covers the async realtime client and the synchronous and asynchronous batch clients. The instrumentor observes the operations your application performs. It does not poll jobs or download transcripts on its own.
+</Tab>
+<Tab title="Node.js">
+
+Install `openlit` and the [community gnani-ai client](https://www.npmjs.com/package/gnani-ai). Version 0.2.2 requires Node.js 22.12 or later.
+
+```javascript
+const fs = require("node:fs");
+const openlit = require("openlit").default;
+openlit.init({ otlpEndpoint: "http://127.0.0.1:4318", captureMessageContent: false });
+const { gnani, transcribe } = require("gnani-ai");
+
+async function main() {
+  const result = await transcribe({
+    model: gnani.transcription("prisma-v3.0"),
+    audio: fs.readFileSync("recording.wav"),
+  });
+  console.log(result.text);
+}
+main().catch(console.error);
+```
+
+For ESM, preload OpenLIT and the OpenTelemetry loader before importing the client. For example, run `node --experimental-loader=@opentelemetry/instrumentation/hook.mjs --require openlit/register app.mjs`.
+</Tab>
+</Tabs>
+
+## What appears in a trace
+
+Look for `speech_to_text prisma-v3.0` with `gen_ai.provider.name=gnani`. Streaming transcriptions use one span per session. Use a separate client for each simultaneous Python WebSocket connection. A close during an outstanding audio write leaves the duration and cost unknown. Batch management calls record the job ID and status when available. The API's processing time is separate from the audio duration.
+
+OpenLIT never includes audio, filenames, signed download URLs, or API keys in Gnani spans. Transcript text follows the content-capture setting. To disable the integration, add `gnani` to `disabled_instrumentors` in Python or `disabledInstrumentors` in Node.js.
+
+Gnani publishes [speech prices](https://docs.gnani.ai/resources/limits-and-billing) in INR. To record USD estimates, supply an audio rate in USD per second using OpenLIT's [custom pricing configuration](/latest/sdk/features/pricing). Cost is omitted when a rate or audio duration is unavailable.
+
+
+Use a model-keyed `audio` entry with your own USD rate. The following numbers are illustrative. Python accepts a pricing file path in `openlit.init(pricing_json="pricing.json")` with contents such as `{"audio": {"prisma-v3.0": 0.001}}`. In Node.js, pass the JSON itself, for example `openlit.init({ pricingJson: JSON.stringify({ audio: { "prisma-v3.0": 0.001 } }) })`.
+
+## Timbre text-to-speech
+
+Choose a [voice available for the selected model](https://docs.gnani.ai/api/TTS/available-voices). With the initialization shown above, the following calls emit `text_to_speech timbre-v3.0`.
+
+<Tabs>
+<Tab title="Python">
+```python
+from gnani.tts import GnaniTTSClient
+
+audio = GnaniTTSClient().synthesize("Welcome!", "Arko", model="timbre-v3.0")
+```
+
+For streaming, consume `GnaniTTSStreamClient.synthesize_stream()` or the async `GnaniTTSRealtimeClient.synthesize_events()`. The WebSocket event interface exposes confirmed completion. The Python SSE and bytes-only WebSocket iterators expose only audio, so OpenLIT omits their cost estimates even when the caller receives playable audio.
+</Tab>
+<Tab title="Node.js">
+```javascript
+const { gnani } = require("gnani-ai");
+
+async function synthesize() {
+  const { audio } = await gnani.speech("timbre-v3.0").doGenerate({
+    voice: "Arko", text: "Welcome!", outputFormat: "wav",
+  });
+  return audio;
+}
+
+synthesize().catch(console.error);
+```
+
+For SSE, read the stream from `gnani.tts.stream()`. A WebSocket from `gnani.tts.realtime.connect()` can synthesize multiple utterances. Each synthesis has its own span.
+</Tab>
+</Tabs>
+
+Timbre spans count input characters when the text is available. A custom `audio` rate for a Timbre model is in USD per **1,000 Unicode characters**. A synthesis without a known input length or observed completion has no cost estimate. Input text follows the content-capture setting. Generated audio and voice embeddings are never recorded.
+
+## Related documentation
+
+<CardGroup cols={3}>
+  <Card title="SDK quickstart" href="/latest/sdk/quickstart-ai-observability" icon="bolt">Set up your first trace.</Card>
+  <Card title="Configuration" href="/latest/sdk/configuration" icon="sliders">Configure content capture and exporters.</Card>
+  <Card title="Destinations" href="/latest/sdk/destinations/overview" icon="link">Choose where to send telemetry.</Card>
+</CardGroup>

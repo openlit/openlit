@@ -32,6 +32,8 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 
 ## Auto Instrumentation Capabilities
 
+[Gnani AI](https://docs.openlit.io/latest/sdk/integrations/gnani) supports Prisma transcription (REST, WebSocket, batch) and Timbre synthesis (REST, SSE, WebSocket).
+
 | LLMs                                                                      | Vector DBs                                   | Frameworks                                      | GPUs          |
 |--------------------------------------------------------------------------|----------------------------------------------|-------------------------------------------------|---------------|
 | [✅ OpenAI](https://docs.openlit.io/latest/sdk/integrations/openai)                      | [✅ ChromaDB](https://docs.openlit.io/latest/sdk/integrations/chromadb)       | [✅ Langchain](https://docs.openlit.io/latest/sdk/integrations/langchain)      | [✅ NVIDIA](https://docs.openlit.io/latest/sdk/integrations/nvidia-gpu) |

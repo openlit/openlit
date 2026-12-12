@@ -38,6 +38,7 @@ import MCPInstrumentation from './mcp';
 import Mem0Instrumentation from './mem0';
 import ElevenLabsInstrumentation from './elevenlabs';
 import AssemblyAIInstrumentation from './assemblyai';
+import GnaniInstrumentation from './gnani';
 import TransformersInstrumentation from './transformers';
 import PgInstrumentation from './pg';
 import FirecrawlInstrumentation from './firecrawl';
@@ -122,6 +123,7 @@ export default class Instrumentations {
     mem0: new Mem0Instrumentation(),
     elevenlabs: new ElevenLabsInstrumentation(),
     assemblyai: new AssemblyAIInstrumentation(),
+    gnani: new GnaniInstrumentation(),
     transformers: new TransformersInstrumentation(),
     pg: new PgInstrumentation(),
     firecrawl: new FirecrawlInstrumentation(),
