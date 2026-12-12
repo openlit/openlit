@@ -46,6 +46,12 @@ export async function memoryRequest<T>(
 		 * are not idempotent, where a retry after a timeout can apply them twice.
 		 */
 		retry?: boolean;
+		/**
+		 * Plain HTTP only when the connector setting is explicitly on. The shared
+		 * default allows HTTP for local stacks; a vendor that sends a bearer key
+		 * to a custom endpoint opts out of that default here.
+		 */
+		httpsOnlyByDefault?: boolean;
 	}
 ): Promise<T> {
 	const secret = await resolveSourceSecret(
@@ -68,7 +74,10 @@ export async function memoryRequest<T>(
 			opts.rawBody ??
 			(opts.body === undefined ? undefined : JSON.stringify(opts.body)),
 		timeoutMs: opts.timeoutMs ?? 15_000,
-		allowHttp: network.allowHttp,
+		allowHttp: opts.httpsOnlyByDefault
+			? descriptor.settings.allowHttp === true ||
+				descriptor.settings.allowHttp === "true"
+			: network.allowHttp,
 		allowPrivateNetwork: network.allowPrivateNetwork,
 		redactValues: redactableSecretValues(secret),
 		concurrencyKey: descriptor.id,

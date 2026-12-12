@@ -357,13 +357,14 @@ export default function MemoryPage() {
 
 	const needsScope =
 		result?.hint === "filter_required" || result?.hint === "session_required";
+	const needsSearch = result?.hint === "search_required";
 	const connectorError =
 		result?.hint === "auth_failed" || result?.hint === "unavailable";
 	const hasFilterOptions =
 		filterFields.some((field) => field.allowCustom !== false) ||
 		filters.users.length + filters.sessions.length + filters.agents.length > 0;
 	const showBrowse =
-		!loadError && !needsScope && !connectorError && connectors.length > 0;
+		!loadError && !needsScope && !needsSearch && !connectorError && connectors.length > 0;
 
 	function handleConnectorChange(nextId: string) {
 		setConnectorId(nextId);
@@ -698,6 +699,11 @@ export default function MemoryPage() {
 													? messages.MEMORY_SESSION_REQUIRED_HINT
 													: messages.MEMORY_FILTER_REQUIRED_HINT
 										}
+									/>
+								) : needsSearch && !loading ? (
+									<EmptyPanel
+										title={messages.FEATURE_MEMORY}
+										description={messages.MEMORY_SEARCH_REQUIRED_HINT}
 									/>
 								) : showBrowse || loading ? (
 									<>

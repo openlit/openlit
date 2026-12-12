@@ -13,6 +13,7 @@ export const VISIBLE_CONNECTOR_TYPES = [
 	"langgraph",
 	"cognee",
 	"supermemory",
+	"synap",
 	"trustabl",
 ] as const;
 
