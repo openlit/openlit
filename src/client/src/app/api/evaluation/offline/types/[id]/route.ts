@@ -16,10 +16,8 @@ import PostHogServer from "@/lib/posthog";
 import { jsonParse } from "@/utils/json";
 import { errorResponse } from "@/helpers/server/response";
 
-export async function PATCH(
-	request: Request,
-	{ params }: { params: { id: string } }
-) {
+export async function PATCH(request: Request, props: { params: Promise<{ id: string }> }) {
+	const params = await props.params;
 	const startTimestamp = Date.now();
 	const typeId = params.id;
 

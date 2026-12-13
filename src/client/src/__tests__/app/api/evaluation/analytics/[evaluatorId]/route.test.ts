@@ -54,14 +54,14 @@ describe("POST /api/evaluation/analytics/[evaluatorId]", () => {
 			},
 		} as any;
 
-		const res = await POST(request, { params: { evaluatorId: "bias" } });
+		const res = await POST(request, { params: Promise.resolve({ evaluatorId: "bias" }) });
 		expect(res.status).toBe(400);
 		expect(await res.json()).toBe("Invalid JSON body");
 	});
 
 	it("returns 400 when evaluator id is missing", async () => {
 		const res = await POST(makeRequest({ timeLimit: {} }), {
-			params: { evaluatorId: "  " },
+			params: Promise.resolve({ evaluatorId: "  " }),
 		});
 		expect(res.status).toBe(400);
 		expect(await res.json()).toBe("Evaluator id missing!");
@@ -74,7 +74,7 @@ describe("POST /api/evaluation/analytics/[evaluatorId]", () => {
 		});
 
 		const res = await POST(makeRequest({}), {
-			params: { evaluatorId: "bias" },
+			params: Promise.resolve({ evaluatorId: "bias" }),
 		});
 		expect(res.status).toBe(400);
 		expect(await res.json()).toBe("Start date or End date missing!");
@@ -95,7 +95,7 @@ describe("POST /api/evaluation/analytics/[evaluatorId]", () => {
 			makeRequest({
 				timeLimit: { start: "2024-01-01", end: "2024-01-02", type: "24H" },
 			}),
-			{ params: { evaluatorId: "unknown" } }
+			{ params: Promise.resolve({ evaluatorId: "unknown" }) }
 		);
 		expect(res.status).toBe(404);
 		expect(await res.json()).toEqual({ configured: true, found: false });
@@ -116,7 +116,7 @@ describe("POST /api/evaluation/analytics/[evaluatorId]", () => {
 			makeRequest({
 				timeLimit: { start: "2024-01-01", end: "2024-01-02", type: "24H" },
 			}),
-			{ params: { evaluatorId: "bias" } }
+			{ params: Promise.resolve({ evaluatorId: "bias" }) }
 		);
 		expect(res.status).toBe(200);
 		const body = await res.json();

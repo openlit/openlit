@@ -67,13 +67,13 @@ describe("GET /api/memory/[id]", () => {
 
 	it("requires authentication", async () => {
 		(getCurrentUser as jest.Mock).mockResolvedValue(null);
-		const response = await GET(makeRequest(), { params: { id: "mem-1" } });
+		const response = await GET(makeRequest(), { params: Promise.resolve({ id: "mem-1" }) });
 		expect(response.status).toBe(401);
 		expect(getProjectMemory).not.toHaveBeenCalled();
 	});
 
 	it("rejects a control-character id", async () => {
-		const response = await GET(makeRequest(), { params: { id: "mem\u0000-1" } });
+		const response = await GET(makeRequest(), { params: Promise.resolve({ id: "mem\u0000-1" }) });
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(MEMORY_INVALID_FILTER);
 		expect(getProjectMemory).not.toHaveBeenCalled();
@@ -86,7 +86,7 @@ describe("GET /api/memory/[id]", () => {
 			memory: { id: "mem-1", content: "hello", kind: "profile", userId: "alex" },
 		});
 		const response = await GET(makeRequest("?connectorId=memory:abc"), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(200);
 		const body = await response.json();
@@ -99,7 +99,7 @@ describe("GET /api/memory/[id]", () => {
 
 	it("returns 404 when the memory is missing", async () => {
 		(getProjectMemory as jest.Mock).mockRejectedValue(new Error(MEMORY_DETAIL_NOT_FOUND));
-		const response = await GET(makeRequest(), { params: { id: "mem-1" } });
+		const response = await GET(makeRequest(), { params: Promise.resolve({ id: "mem-1" }) });
 		expect(response.status).toBe(404);
 	});
 });
@@ -113,7 +113,7 @@ describe("PATCH /api/memory/[id]", () => {
 	it("requires authentication", async () => {
 		(getCurrentUser as jest.Mock).mockResolvedValue(null);
 		const response = await PATCH(makeBodyRequest({ content: "updated" }), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(401);
 		expect(updateProjectMemory).not.toHaveBeenCalled();
@@ -121,7 +121,7 @@ describe("PATCH /api/memory/[id]", () => {
 
 	it("rejects malformed JSON", async () => {
 		const response = await PATCH(makeBodyRequest("__invalid__"), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(MEMORY_INVALID_JSON);
@@ -136,7 +136,7 @@ describe("PATCH /api/memory/[id]", () => {
 		});
 		const response = await PATCH(
 			makeBodyRequest({ content: "updated" }, "?connectorId=memory:abc"),
-			{ params: { id: "mem-1" } }
+			{ params: Promise.resolve({ id: "mem-1" }) }
 		);
 		expect(response.status).toBe(200);
 		const body = await response.json();
@@ -158,7 +158,7 @@ describe("DELETE /api/memory/[id]", () => {
 
 	it("requires authentication", async () => {
 		(getCurrentUser as jest.Mock).mockResolvedValue(null);
-		const response = await DELETE(makeRequest(), { params: { id: "mem-1" } });
+		const response = await DELETE(makeRequest(), { params: Promise.resolve({ id: "mem-1" }) });
 		expect(response.status).toBe(401);
 		expect(deleteProjectMemory).not.toHaveBeenCalled();
 	});
@@ -170,7 +170,7 @@ describe("DELETE /api/memory/[id]", () => {
 			capabilities: { delete: true },
 		});
 		const response = await DELETE(makeRequest("?connectorId=memory:abc"), {
-			params: { id: "mem-1" },
+			params: Promise.resolve({ id: "mem-1" }),
 		});
 		expect(response.status).toBe(200);
 		await expect(response.json()).resolves.toEqual(

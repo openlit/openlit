@@ -24,8 +24,9 @@ function telemetrySourceId(id: string) {
 
 async function PATCHHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 	let body: Record<string, unknown>;
@@ -51,8 +52,9 @@ async function PATCHHandler(
 
 async function DELETEHandler(
 	_request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 	if (isMemoryConnectorId(params.id)) {

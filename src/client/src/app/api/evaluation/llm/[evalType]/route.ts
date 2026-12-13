@@ -10,8 +10,9 @@ import { NextRequest } from "next/server";
 
 export async function POST(
 	request: NextRequest,
-	{ params: { evalType } }: { params: { evalType: string } }
+	{ params: routeParams }: { params: Promise<{ evalType: string }> }
 ) {
+	const { evalType } = await routeParams;
 	const startTimestamp = Date.now();
 	const formData = await request.json();
 	const timeLimit = formData.timeLimit as TimeLimit;

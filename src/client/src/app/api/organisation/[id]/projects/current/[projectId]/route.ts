@@ -6,8 +6,9 @@ import getMessage from "@/constants/messages";
 
 async function POSTHandler(
 	_request: Request,
-	{ params }: { params: { id: string; projectId: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string; projectId: string }> }
 ) {
+	const params = await paramsPromise;
 	const [err, res] = await asaw(
 		setCurrentProject(params.id, params.projectId)
 	);

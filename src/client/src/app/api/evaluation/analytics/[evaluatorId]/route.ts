@@ -6,10 +6,8 @@ import {
 } from "@/helpers/server/platform";
 import { NextRequest } from "next/server";
 
-export async function POST(
-	request: NextRequest,
-	{ params }: { params: { evaluatorId: string } }
-) {
+export async function POST(request: NextRequest, props: { params: Promise<{ evaluatorId: string }> }) {
+	const params = await props.params;
 	let formData: Record<string, unknown>;
 	try {
 		formData = await request.json();

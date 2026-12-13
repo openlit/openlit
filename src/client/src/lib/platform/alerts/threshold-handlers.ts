@@ -22,7 +22,7 @@ import {
 // Route handlers for threshold alerts. CE routes export them directly; the
 // enterprise overlay calls them from its own alert routes and adds delivery.
 
-type IdContext = { params: { id: string } | Promise<{ id: string }> };
+type IdContext = { params: Promise<{ id: string }> };
 
 export async function alertIdFromContext(context: IdContext): Promise<string> {
 	const params = await context?.params;

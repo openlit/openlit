@@ -35,9 +35,6 @@ const nextConfig = {
 		],
 	},
 	reactStrictMode: false,
-	experimental: {
-		instrumentationHook: true,
-	},
 	async rewrites() {
 		const otlp = process.env.OTLP_PROXY_ORIGIN || "http://127.0.0.1:4318";
 		return [
