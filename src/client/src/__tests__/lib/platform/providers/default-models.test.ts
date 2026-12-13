@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'wowrouter',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -153,6 +153,38 @@ describe('default-models', () => {
       outputPricePerMToken: 0.1785,
     });
     for (const model of runcrateModels) {
+      expect(model.capabilities).toContain('streaming');
+    }
+  });
+
+  it('seeds WowRouter with free and paid chat models', () => {
+    const wowrouterProvider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'wowrouter');
+    expect(wowrouterProvider).toEqual(
+      expect.objectContaining({
+        displayName: 'WowRouter',
+        requiresVault: true,
+      })
+    );
+
+    const wowrouterModels = DEFAULT_MODELS_BY_PROVIDER.wowrouter;
+    expect(wowrouterModels.map((m) => m.id)).toEqual([
+      'deepseek/deepseek-v4.1-flash-free',
+      'moonshotai/kimi-k3.1-pro:free',
+      'anthropic/claude-sonnet-5.5',
+      'z-ai/glm-5.4',
+      'deepseek/deepseek-v4-pro-0813',
+    ]);
+    expect(wowrouterModels.find((m) => m.id === 'deepseek/deepseek-v4.1-flash-free')).toMatchObject({
+      contextWindow: 1048576,
+      inputPricePerMToken: 0,
+      outputPricePerMToken: 0,
+    });
+    expect(wowrouterModels.find((m) => m.id === 'anthropic/claude-sonnet-5.5')).toMatchObject({
+      contextWindow: 1000000,
+      inputPricePerMToken: 2,
+      outputPricePerMToken: 10,
+    });
+    for (const model of wowrouterModels) {
       expect(model.capabilities).toContain('streaming');
     }
   });

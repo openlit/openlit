@@ -32,6 +32,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/seed-google-media-models-migration",
   "@/clickhouse/migrations/seed-atlascloud-provider-migration",
   "@/clickhouse/migrations/seed-runcrate-provider-migration",
+  "@/clickhouse/migrations/seed-wowrouter-provider-migration",
   "@/clickhouse/migrations/encrypt-vault-values-migration",
   "@/clickhouse/migrations/add-chat-conversation-type-migration",
   "@/clickhouse/migrations/add-chat-message-model-attribution-migration",
@@ -179,6 +180,27 @@ describe("ClickHouse migration orchestration", () => {
     await expect(migrations("db-1")).rejects.toThrow(
       'ClickHouse migration "seed-runcrate-provider" failed: seed failed',
     );
+    expect(mockMigration).toHaveBeenCalledTimes(31);
+  });
+
+  it("seeds WowRouter after Runcrate and stops if it fails", async () => {
+    // Distinct mock for the WowRouter seed so a mis-wired module (e.g. the
+    // orchestration calling another seed in its place) cannot pass unnoticed.
+    const mockWowRouterSeed = jest.fn(async () => ({ err: "seed failed" }));
+    jest.doMock("@/clickhouse/migrations/seed-wowrouter-provider-migration", () => ({
+      __esModule: true,
+      default: mockWowRouterSeed,
+    }));
+    mockMigration.mockResolvedValue({ migrationExist: true });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-wowrouter-provider" failed: seed failed',
+    );
+    expect(mockWowRouterSeed).toHaveBeenCalledTimes(1);
+    expect(mockWowRouterSeed).toHaveBeenCalledWith("db-1");
+    // 31 shared-mock migrations run before the WowRouter seed; nothing after.
     expect(mockMigration).toHaveBeenCalledTimes(31);
   });
 });

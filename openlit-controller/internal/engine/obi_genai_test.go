@@ -27,14 +27,15 @@ func buildGenAI(t *testing.T, providers ...string) obiGenAI {
 func TestBuildInstrumentConfigOpenAICompatibleCollapse(t *testing.T) {
 	for _, p := range []string{
 		"openai", "cohere", "mistral", "groq", "deepseek", "together",
-		"fireworks", "runcrate", "azure_inference", "azure_openai", "vercel_ai", "vertex_ai",
+		"fireworks", "runcrate", "wowrouter", "azure_inference", "azure_openai", "vercel_ai", "vertex_ai",
 	} {
 		g := buildGenAI(t, p)
 		if !g.OpenAI.Enabled {
 			t.Fatalf("provider %q should enable the OpenAI extractor", p)
 		}
-		if g.Custom.Enabled || g.Ollama.Enabled {
-			t.Fatalf("provider %q should not enable custom/ollama", p)
+		if g.Anthropic.Enabled || g.Gemini.Enabled || g.Qwen.Enabled ||
+			g.Bedrock.Enabled || g.Retrieval.Enabled || g.Custom.Enabled || g.Ollama.Enabled {
+			t.Fatalf("provider %q should enable only the OpenAI extractor: %+v", p, g)
 		}
 	}
 }

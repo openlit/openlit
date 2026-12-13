@@ -17,6 +17,7 @@
 #define PROVIDER_CUSTOM     13
 #define PROVIDER_ORCAROUTER 14
 #define PROVIDER_RUNCRATE   15
+#define PROVIDER_WOWROUTER  16
 
 /* Key for the llm_endpoints map: destination IPv4 (network byte order) plus
  * destination port (host byte order). Keying on IP+port lets us match

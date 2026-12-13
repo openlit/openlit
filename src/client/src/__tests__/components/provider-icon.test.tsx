@@ -31,6 +31,17 @@ describe("ProviderIcon", () => {
 		).toBe(true);
 	});
 
+	it("renders the WowRouter mark for the wowrouter provider", () => {
+		const { container } = render(<ProviderIcon provider="wowrouter" className="w-5 h-5" />);
+		expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe("WowRouter");
+		expect(container.querySelector("image")?.getAttribute("href")).toBe(
+			"/images/provider/wowrouter.png"
+		);
+		expect(
+			existsSync(join(__dirname, "../../../public/images/provider/wowrouter.png"))
+		).toBe(true);
+	});
+
 	it("still renders nothing for unknown providers", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();

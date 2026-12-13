@@ -168,6 +168,14 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "wowrouter", displayName: "WowRouter", description: "OpenAI-compatible LLM router with free and paid models behind one API", requiresVault: true,
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
 		providerId: "openai-compatible", displayName: "OpenAI-compatible", description: "Self-hosted or local server that speaks the OpenAI API, such as Ollama, vLLM or LM Studio", requiresVault: false,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
@@ -1422,6 +1430,54 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			contextWindow: 131072,
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
+			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// WowRouter model IDs are `org/model`. Context windows and per-token
+	// prices from GET https://api.wowrouter.org/v1/models (public, no key),
+	// converted to USD per million tokens. The first two models are free.
+	wowrouter: [
+		{
+			id: "deepseek/deepseek-v4.1-flash-free",
+			displayName: "DeepSeek V4.1 Flash (free)",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0,
+			outputPricePerMToken: 0,
+			capabilities: ["function-calling", "streaming"],
+		},
+		{
+			id: "moonshotai/kimi-k3.1-pro:free",
+			displayName: "Kimi K3.1 Pro (free)",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0,
+			outputPricePerMToken: 0,
+			capabilities: ["function-calling", "streaming"],
+		},
+		{
+			id: "anthropic/claude-sonnet-5.5",
+			displayName: "Claude Sonnet 5.5",
+			contextWindow: 1000000,
+			inputPricePerMToken: 2,
+			outputPricePerMToken: 10,
+			cacheReadPricePerMToken: 0.1,
+			capabilities: ["function-calling", "streaming"],
+		},
+		{
+			id: "z-ai/glm-5.4",
+			displayName: "GLM 5.4",
+			contextWindow: 1048576,
+			inputPricePerMToken: 1.54,
+			outputPricePerMToken: 4.84,
+			cacheReadPricePerMToken: 0.286,
+			capabilities: ["function-calling", "streaming"],
+		},
+		{
+			id: "deepseek/deepseek-v4-pro-0813",
+			displayName: "DeepSeek V4 Pro 0813",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0.605,
+			outputPricePerMToken: 2.2,
+			cacheReadPricePerMToken: 0.0484,
 			capabilities: ["function-calling", "streaming"],
 		},
 	],
