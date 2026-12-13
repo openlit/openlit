@@ -44,7 +44,7 @@ import {
 } from "@/lib/platform/cron-log";
 import { CronType, CronRunStatus, CronLogData } from "@/types/cron";
 import { differenceInSeconds } from "date-fns";
-import { getFilterPreviousParams } from "@/helpers/server/platform";
+import { agentScopeSpanWhere, getFilterPreviousParams } from "@/helpers/server/platform";
 import { ProviderRegistry } from "@/lib/platform/providers/provider-registry";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@/constants/chat-providers";
 import prisma from "@/lib/prisma";
@@ -1023,6 +1023,14 @@ export async function getEvaluationDetectedByType(
 					.join(", ")})`
 			: "";
 
+	// Named agent: only evaluations of spans in this agent's traces.
+	const agentScopeSql = (parameters: MetricParams) => {
+		const spans = agentScopeSpanWhere(parameters);
+		return spans
+			? `AND span_id IN (SELECT SpanId FROM ${OTEL_TRACES_TABLE_NAME} WHERE ${spans} AND Timestamp >= parseDateTimeBestEffort('${escapeClickHouseString(String(parameters.timeLimit.start))}') AND Timestamp <= parseDateTimeBestEffort('${escapeClickHouseString(String(parameters.timeLimit.end))}'))`
+			: "";
+	};
+
 	const commonQuery = (parameters: MetricParams) => `
 		SELECT
 			COUNT(DISTINCT span_id) AS total_evaluation_detected,
@@ -1035,6 +1043,7 @@ export async function getEvaluationDetectedByType(
 			AND parseDateTimeBestEffort(meta['traceTimeStamp']) >= parseDateTimeBestEffort('${escapeClickHouseString(String(parameters.timeLimit.start))}') 
 			AND parseDateTimeBestEffort(meta['traceTimeStamp']) <= parseDateTimeBestEffort('${escapeClickHouseString(String(parameters.timeLimit.end))}')
 			${serviceScopeSql}
+			${agentScopeSql(parameters)}
 	`;
 
 	const query = `

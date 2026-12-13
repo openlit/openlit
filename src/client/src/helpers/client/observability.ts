@@ -27,6 +27,7 @@ export type ObservabilityScopePreserve = Partial<
 		| "services"
 		| "environments"
 		| "versionFilter"
+		| "agentScope"
 		| "customFilters"
 	>
 >;
@@ -37,7 +38,7 @@ export type ObservabilityScopePreserve = Partial<
  * and attribute-key caches so one signal's filters cannot leak into another.
  *
  * On agent-detail pages, pass `preserveScope` so `serviceNames` /
- * `services` / `environments` / `versionFilter` stay locked. Wiping those
+ * `services` / `environments` / `versionFilter` / `agentScope` stay locked. Wiping those
  * fields makes `AgentScopeProvider` briefly report not-ready, unmount the
  * list, remount it, wipe again, and hit "Maximum update depth exceeded".
  */
@@ -65,6 +66,9 @@ export function prepareObservabilitySignalChange(
 	}
 	if (preserveScope?.versionFilter) {
 		preserved.versionFilter = preserveScope.versionFilter;
+	}
+	if (preserveScope?.agentScope) {
+		preserved.agentScope = { ...preserveScope.agentScope };
 	}
 	if (preserveScope?.customFilters?.length) {
 		preserved.customFilters = [...preserveScope.customFilters];

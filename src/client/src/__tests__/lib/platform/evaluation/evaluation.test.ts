@@ -71,6 +71,7 @@ jest.mock('@/lib/platform/traces/read', () => ({
     require('@/lib/platform/request').getRequestViaSpanId(...args),
 }));
 jest.mock('@/helpers/server/platform', () => ({
+  agentScopeSpanWhere: jest.fn(() => ''),
   getFilterPreviousParams: jest.fn((p) => ({ ...p, timeLimit: { start: '2024-01-01', end: '2024-01-07' } })),
 }));
 jest.mock('@/utils/asaw', () => jest.fn());
@@ -101,6 +102,7 @@ jest.mock('@/lib/platform/rule-engine/evaluate', () => ({
 
 import { getEvaluationsForSpanId, getEvaluationDetectedByType, autoEvaluate, setEvaluationsForSpanId, getEvaluationSummaryForSpanId, storeManualFeedback, extractEvalPromptCompletion, runOfflineEvaluation } from '@/lib/platform/evaluation/index';
 import { dataCollector } from '@/lib/platform/common';
+import { agentScopeSpanWhere } from '@/helpers/server/platform';
 import { getCurrentUser } from '@/lib/session';
 import { getEvaluationConfig, getEvaluationConfigById } from '@/lib/platform/evaluation/config';
 import { getLastRunCronLogByCronId, getLastFailureCronLogBySpanId, insertCronLog } from '@/lib/platform/cron-log';
@@ -308,6 +310,26 @@ describe('getEvaluationDetectedByType', () => {
     await getEvaluationDetectedByType(scopedParams as any, 'toxicity');
     const [{ query }] = (dataCollector as jest.Mock).mock.calls[0];
     expect(query).toContain("AND meta['service.name'] IN ('svc-a', 'svc-b')");
+  });
+
+  it('keeps only evaluations of spans in a named agent\'s traces', async () => {
+    (agentScopeSpanWhere as jest.Mock).mockReturnValueOnce('agent_span = 1').mockReturnValueOnce('agent_span = 2');
+    await getEvaluationDetectedByType(
+      { ...params, selectedConfig: { serviceNames: ['svc'], agentScope: { agentName: 'triage' } } } as any,
+      'toxicity'
+    );
+    const [{ query }] = (dataCollector as jest.Mock).mock.calls[0];
+    // Current and previous windows each get their own span lookup.
+    expect(query).toContain(
+      "AND span_id IN (SELECT SpanId FROM otel_traces WHERE agent_span = 1 AND Timestamp >= parseDateTimeBestEffort('2024-01-01') AND Timestamp <= parseDateTimeBestEffort('2024-01-31'))"
+    );
+    expect(query).toContain("WHERE agent_span = 2 AND Timestamp >= parseDateTimeBestEffort('2024-01-01') AND Timestamp <= parseDateTimeBestEffort('2024-01-07')");
+  });
+
+  it('does not add a span lookup without a named agent', async () => {
+    await getEvaluationDetectedByType(params as any, 'toxicity');
+    const [{ query }] = (dataCollector as jest.Mock).mock.calls[0];
+    expect(query).not.toContain('span_id IN');
   });
 
   it('filters out non-string entries from selectedConfig.serviceNames', async () => {

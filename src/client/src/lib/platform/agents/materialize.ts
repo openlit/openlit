@@ -644,6 +644,23 @@ async function discoverAgents(
 		storedSplitServiceKeys.add(computeAgentKey(cluster, env, serviceName));
 	});
 
+	// Saved named rows by their service-level key and by workload, so a
+	// controller row can reach named agents that discovery did not cover
+	// this tick (quiet for over a day, or a split service with no traffic).
+	const storedNamedByServiceKey = new Map<string, StoredNamedAgent[]>();
+	const storedServiceKeyByWorkload = new Map<string, string>();
+	splitState?.byService.forEach((rows, identity) => {
+		const [cluster, env, serviceName] = JSON.parse(identity) as [string, string, string];
+		const serviceKey = computeAgentKey(cluster, env, serviceName);
+		storedNamedByServiceKey.set(serviceKey, rows);
+		for (const stored of rows) {
+			if (stored.workload_key) {
+				storedServiceKeyByWorkload.set(`${cluster}|${stored.workload_key}`, serviceKey);
+			}
+		}
+	});
+	const quietRefreshes: QuietNamedControllerRefresh[] = [];
+
 	for (const row of ctrlRows) {
 		if (!row.service_name) continue;
 		const cluster = row.cluster_id || "default";
@@ -676,6 +693,28 @@ async function discoverAgents(
 		// The SDK split this workload into named agents: every agent row
 		// shares the controller (same process), and no separate
 		// service-level controller row is created.
+		// Named agents saved for this workload that are not rewritten this
+		// tick still get the controller's current fields, so their status
+		// does not wait for the agent to send traffic again.
+		const storedServiceKey = storedNamedByServiceKey.has(ctrlKey)
+			? ctrlKey
+			: workloadKey
+				? storedServiceKeyByWorkload.get(`${cluster}|${workloadKey}`)
+				: undefined;
+		const quietKeys = (storedServiceKey ? storedNamedByServiceKey.get(storedServiceKey) || [] : [])
+			.map((stored) => stored.agent_key)
+			.filter((key) => key && !merged.has(key));
+		if (quietKeys.length) {
+			quietRefreshes.push({
+				agentKeys: quietKeys,
+				workloadKey,
+				controllerServiceId: row.id,
+				controllerInstanceId: row.controller_instance_id,
+				instrumentationStatus: row.instrumentation_status || "",
+				languageRuntime: row.language_runtime || "",
+			});
+		}
+
 		const splitServiceKey = splitKeysByServiceKey.has(ctrlKey)
 			? ctrlKey
 			: workloadKey
@@ -747,7 +786,81 @@ async function discoverAgents(
 		}
 	}
 
+	await refreshQuietNamedControllerFields(quietRefreshes, dbConfigId);
+
 	return Array.from(merged.values());
+}
+
+/** Controller fields to copy onto saved named rows that are not rewritten. */
+interface QuietNamedControllerRefresh {
+	agentKeys: string[];
+	workloadKey: string;
+	controllerServiceId: string;
+	controllerInstanceId: string;
+	instrumentationStatus: string;
+	languageRuntime: string;
+}
+
+const INSTRUMENTATION_STATUSES = new Set(["discovered", "instrumented"]);
+
+/**
+ * Copy the controller's current fields onto saved named-agent rows without
+ * re-deriving them from traces: the row is re-inserted from its own FINAL
+ * state with only the controller columns replaced, as `attachController`
+ * would set them, and only when one of them changed. Named rows keep their
+ * own activity window, so first/last seen are left alone.
+ */
+async function refreshQuietNamedControllerFields(
+	refreshes: QuietNamedControllerRefresh[],
+	dbConfigId?: string
+): Promise<void> {
+	for (const refresh of refreshes) {
+		const keys = refresh.agentKeys.map((key) => `'${escape(key)}'`).join(", ");
+		const workloadKey = escape(refresh.workloadKey);
+		const serviceId = escape(refresh.controllerServiceId);
+		const instanceId = escape(refresh.controllerInstanceId);
+		const status = INSTRUMENTATION_STATUSES.has(refresh.instrumentationStatus)
+			? `'${refresh.instrumentationStatus}'`
+			: "instrumentation_status";
+		const language = escape(refresh.languageRuntime);
+		const workloadExpr = `if('${workloadKey}' != '', '${workloadKey}', workload_key)`;
+		const res = await intelligenceDataCollector(
+			{
+				query: `
+					INSERT INTO ${AGENTS_SUMMARY_TABLE}
+					SELECT * REPLACE (
+						'both' AS source,
+						${workloadExpr} AS workload_key,
+						'${serviceId}' AS controller_service_id,
+						'${instanceId}' AS controller_instance_id,
+						${status} AS instrumentation_status,
+						if('${language}' != '', '${language}', sdk_language) AS sdk_language,
+						now() AS updated_at
+					)
+					FROM ${AGENTS_SUMMARY_TABLE} FINAL
+					WHERE agent_key IN (${keys})
+						AND (
+							source != 'both'
+							OR workload_key != ${workloadExpr}
+							OR controller_service_id != '${serviceId}'
+							OR controller_instance_id != '${instanceId}'
+							OR instrumentation_status != ${status}
+						)
+				`,
+			},
+			"exec",
+			dbConfigId
+		);
+		if (res.err) {
+			agentsLogger.error("materializer_quiet_named_controller_refresh_failed", {
+				err: res.err,
+				agentKeys: refresh.agentKeys,
+			});
+			continue;
+		}
+		for (const key of refresh.agentKeys) invalidateAgent(key, dbConfigId);
+		invalidatePrefix(`agents:list:${dbConfigId || "default"}:`);
+	}
 }
 
 /**
