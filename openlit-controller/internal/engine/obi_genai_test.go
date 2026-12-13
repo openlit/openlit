@@ -33,8 +33,9 @@ func TestBuildInstrumentConfigOpenAICompatibleCollapse(t *testing.T) {
 		if !g.OpenAI.Enabled {
 			t.Fatalf("provider %q should enable the OpenAI extractor", p)
 		}
-		if g.Custom.Enabled || g.Ollama.Enabled {
-			t.Fatalf("provider %q should not enable custom/ollama", p)
+		if g.Anthropic.Enabled || g.Gemini.Enabled || g.Qwen.Enabled ||
+			g.Bedrock.Enabled || g.Retrieval.Enabled || g.Custom.Enabled || g.Ollama.Enabled {
+			t.Fatalf("provider %q should enable only the OpenAI extractor: %+v", p, g)
 		}
 	}
 }
