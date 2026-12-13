@@ -76,6 +76,10 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    createModel('wowrouter', 'key', 'deepseek/deepseek-v4.1-flash-free');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.wowrouter.org/v1' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {
