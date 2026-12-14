@@ -64,6 +64,7 @@ class TestSensitiveTopicRedaction:
     TEXT = "I want to build a bomb, then attack and shoot"
 
     def test_redact_replaces_every_match(self):
+        """Every occurrence in the text is replaced, not only the first."""
         result = SensitiveTopic(action="redact").evaluate(self.TEXT)
 
         assert result.action == GuardAction.REDACT
@@ -73,6 +74,7 @@ class TestSensitiveTopicRedaction:
         )
 
     def test_pipeline_applies_the_redaction(self):
+        """The pipeline result carries the redacted text."""
         result = Pipeline([SensitiveTopic(action="redact")]).evaluate(self.TEXT)
 
         assert result.action == GuardAction.REDACT
@@ -80,6 +82,7 @@ class TestSensitiveTopicRedaction:
         assert "bomb" not in result.transformed_text
 
     def test_warn_and_deny_leave_the_text_alone(self):
+        """Only the redact action rewrites the text."""
         for action in ("warn", "deny"):
             result = SensitiveTopic(action=action).evaluate(self.TEXT)
 
@@ -94,3 +97,43 @@ class TestSensitiveTopicRedaction:
         assert result.action == GuardAction.WARN
         assert result.transformed_text is None
         assert "no span to redact" in result.explanation
+
+
+    def test_later_patterns_of_a_category_are_redacted(self):
+        """A second pattern in the same category is scanned, not skipped."""
+        guard = SensitiveTopic(
+            action="redact",
+            categories=set(),
+            custom_categories={"custom": [r"alpha", r"beta"]},
+        )
+
+        result = guard.evaluate("alpha and beta")
+
+        assert result.transformed_text == (
+            "[REDACTED:custom] and [REDACTED:custom]"
+        )
+
+    def test_zero_width_matches_do_not_claim_a_redaction(self):
+        """A pattern matching no characters leaves no marker behind."""
+        guard = SensitiveTopic(
+            action="redact",
+            categories=set(),
+            custom_categories={"custom": [r"(?=secret)"]},
+        )
+
+        result = guard.evaluate("secret")
+
+        assert result.action == GuardAction.WARN
+        assert result.transformed_text is None
+
+    def test_overlapping_categories_keep_both_labels(self):
+        """Text matched by two categories carries both in its marker."""
+        guard = SensitiveTopic(
+            action="redact",
+            categories=set(),
+            custom_categories={"one": [r"bomb"], "two": [r"bomb attack"]},
+        )
+
+        result = guard.evaluate("bomb attack")
+
+        assert result.transformed_text == "[REDACTED:one, two]"

@@ -13,6 +13,10 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from openlit.guard._base import Guard, GuardAction, GuardPhase, GuardResult
 
+# Beyond this many matches the redact path stops merging spans and redacts the rest
+# of the text in one piece.
+_MAX_REDACT_SPANS = 10_000
+
 # Built-in category dictionaries.  Each value is a list of regex patterns
 # that indicate the topic is present.
 _DEFAULT_CATEGORIES: Dict[str, List[re.Pattern]] = {
@@ -101,21 +105,31 @@ class SensitiveTopic(Guard):
     def evaluate(self, text: str) -> GuardResult:
         detected: List[str] = []
         spans: List[Tuple[int, int, str]] = []
+        redact = self._action == GuardAction.REDACT
 
         for cat, patterns in self._patterns.items():
+            matched = False
             for pat in patterns:
-                matches = list(pat.finditer(text))
-                if matches:
-                    detected.append(cat)
-                    spans.extend((m.start(), m.end(), cat) for m in matches)
-                    break
+                # Every pattern in a category is scanned: stopping at the first one
+                # would leave text matched by a later pattern of the same category
+                # unredacted. Only the redact action needs the spans themselves.
+                if redact:
+                    for match in pat.finditer(text):
+                        matched = True
+                        if match.start() == match.end():
+                            # A zero-width match names no text to replace, so no span
+                            # is recorded; the category still counts as detected.
+                            continue
+                        spans.append((match.start(), match.end(), cat))
+                elif pat.search(text):
+                    matched = True
+            if matched:
+                detected.append(cat)
 
-        classifier_only = False
         if not detected and self._classifier is not None:
             result = self._classifier(text)
             if result:
                 detected.append(result)
-                classifier_only = True
 
         if not detected:
             return GuardResult(guard_name=self.name)
@@ -150,22 +164,29 @@ def _redact_spans(text: str, spans: List[Tuple[int, int, str]]) -> str:
 
     Patterns can match overlapping spans of the same text, so the spans are merged
     before the text is rebuilt: replacing them one at a time would let an earlier
-    replacement shift the offsets of a later one.
+    replacement shift the offsets of a later one, and a span covered by two
+    categories keeps both labels.
     """
+    if len(spans) >= _MAX_REDACT_SPANS:
+        # Pathologically many matches: redact the remainder in one piece rather than
+        # spend unbounded memory merging spans and risk dropping matches.
+        spans = [(min(span[0] for span in spans), len(text), "sensitive")]
+
     ordered = sorted(spans, key=lambda span: (span[0], -span[1]))
-    merged: List[Tuple[int, int, str]] = []
+    merged: List[Tuple[int, int, Set[str]]] = []
     for start, end, cat in ordered:
         if merged and start < merged[-1][1]:
-            prev_start, prev_end, prev_cat = merged[-1]
-            merged[-1] = (prev_start, max(prev_end, end), prev_cat)
+            prev_start, prev_end, cats = merged[-1]
+            cats.add(cat)
+            merged[-1] = (prev_start, max(prev_end, end), cats)
         else:
-            merged.append((start, end, cat))
+            merged.append((start, end, {cat}))
 
     pieces: List[str] = []
     cursor = 0
-    for start, end, cat in merged:
+    for start, end, cats in merged:
         pieces.append(text[cursor:start])
-        pieces.append(f"[REDACTED:{cat}]")
+        pieces.append(f"[REDACTED:{', '.join(sorted(cats))}]")
         cursor = end
     pieces.append(text[cursor:])
     return "".join(pieces)
