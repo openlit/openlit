@@ -79,11 +79,18 @@ class TestPricingFileUnavailable:
 
     def test_provider_prefixed_and_bedrock_ids(self):
         expected = 1000 / 1e6 * 3.0 + 500 / 1e6 * 15.0
-        for model in (
-            "anthropic/claude-sonnet-4-5-20250929",
-            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
-        ):
-            assert get_chat_model_cost(model, {}, 1000, 500) == _approx(expected)
+        assert get_chat_model_cost(
+            "anthropic/claude-sonnet-4-5-20250929", {}, 1000, 500
+        ) == _approx(expected)
+        # AWS bills Claude on Bedrock's regional endpoints (us., eu., in-Region ids)
+        # 10% above the global profile, which matches Anthropic's list price.
+        regional = 1000 / 1e6 * 3.3 + 500 / 1e6 * 16.5
+        assert get_chat_model_cost(
+            "us.anthropic.claude-sonnet-4-5-20250929-v1:0", {}, 1000, 500
+        ) == _approx(regional)
+        assert get_chat_model_cost(
+            "global.anthropic.claude-sonnet-4-5-20250929-v1:0", {}, 1000, 500
+        ) == _approx(expected)
 
 
 class TestModelsMissingFromPricingFile:
