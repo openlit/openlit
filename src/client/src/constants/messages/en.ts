@@ -2912,6 +2912,8 @@ export const SCANNER_JOB_ID_INVALID = "Scanner job id is invalid.";
 export const SCANNER_JOB_RUNNING =
 	"A scan is already running for this connector. Wait for it to finish.";
 export const SCANNER_SCAN_FAILED = "The scanner failed before producing a report.";
+export const SCANNER_METADATA_CONFLICT =
+	"The scanner history changed while it was being saved. Try again.";
 export const SCANNER_INVALID_JSON = "Request body is not valid JSON.";
 export const SCANNER_LOAD_FAILED = "Failed to load scanner data.";
 export const SCANNER_INSTALL_FAILED = "Failed to prepare the scanner runtime.";

@@ -42,7 +42,8 @@ import {
 	SCANNER_SCAN_FAILED,
 	TELEMETRY_SOURCE_INVALID_SETTINGS,
 } from "@/constants/messages/en";
-import { hasRunningScannerJob, jobsFromMetadata, prependScannerJob } from "./jobs";
+import { hasRunningScannerJob, jobsFromMetadata, prependScannerJob, startScannerJob } from "./jobs";
+import { parseJsonObject } from "./metadata";
 import {
 	normalizeScannerDetectors,
 	normalizeScannerRef,
@@ -97,19 +98,12 @@ export type ScannerConnectorPublic = {
 	jobs: ScannerJob[];
 };
 
+/** Metadata keys served by their own routes, never in the connector payload. */
+const PRIVATE_METADATA_KEYS = ["jobs"];
+
 function publicConnectorMetadata(raw: string): string {
-	const parsed = (() => {
-		try {
-			const value = JSON.parse(raw || "{}");
-			if (value && typeof value === "object" && !Array.isArray(value)) {
-				return value as Record<string, unknown>;
-			}
-		} catch {
-			/* keep empty */
-		}
-		return {};
-	})();
-	delete parsed.jobs;
+	const parsed = parseJsonObject(raw);
+	for (const key of PRIVATE_METADATA_KEYS) delete parsed[key];
 	return JSON.stringify(parsed);
 }
 
@@ -546,7 +540,7 @@ export async function runScannerJob(id: string, input: ScannerScanInput = {}) {
 		params: parseScannerScanInput(input as Record<string, unknown>),
 		startedAt: new Date().toISOString(),
 	};
-	await prependScannerJob(row.id, running);
+	await startScannerJob(row.id, running);
 	try {
 		const job = await adapter.scan(input);
 		await prependScannerJob(row.id, job);
