@@ -70,3 +70,33 @@ def test_custom_callable_is_used_when_the_pattern_does_not_match():
     result = guard.run("this is blocked", GuardPhase.PREFLIGHT)
 
     assert result.action == GuardAction.DENY
+
+
+def test_custom_redact_uses_a_capture_group_from_a_lookahead():
+    """A zero-width pattern that captures text still redacts that text."""
+    guard = Custom(action="redact", pattern=r"(?=(secret-\d+))")
+
+    result = guard.run("a secret-1 b secret-22 c", GuardPhase.PREFLIGHT)
+
+    assert result.action == GuardAction.REDACT
+    assert result.transformed_text == "a [REDACTED:custom] b [REDACTED:custom] c"
+
+
+def test_custom_redact_merges_overlapping_capture_spans():
+    """Overlapping capture spans from a lookahead collapse into one marker."""
+    guard = Custom(action="redact", pattern=r"(?=(\w+-\d+))")
+
+    result = guard.run("aa-11", GuardPhase.PREFLIGHT)
+
+    assert result.action == GuardAction.REDACT
+    assert result.transformed_text == "[REDACTED:custom]"
+
+
+def test_custom_redact_caps_the_number_of_tracked_spans():
+    """A pathological input is redacted in one piece instead of per match."""
+    guard = Custom(action="redact", pattern=r"x")
+
+    result = guard.run("x" * 20000, GuardPhase.PREFLIGHT)
+
+    assert result.action == GuardAction.REDACT
+    assert result.transformed_text == "[REDACTED:custom]"
