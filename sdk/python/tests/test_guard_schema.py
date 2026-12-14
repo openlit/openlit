@@ -262,3 +262,43 @@ def test_untyped_schema_checks_array_items():
     assert denied.action == GuardAction.DENY
     assert denied.classification == "schema_mismatch"
     assert allowed.action == GuardAction.ALLOW
+
+
+# Malformed or tuple-form keywords must not raise out of the guard: it reports on the
+# model's output, so a schema the validator cannot read is skipped, not fatal.
+def test_untyped_schema_tolerates_malformed_keywords():
+    """A non-mapping properties value and a non-list required value do not raise."""
+    result = Schema(schema={"properties": None, "required": ["name"]}).evaluate("{}")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+
+
+def test_untyped_schema_skips_non_mapping_property_schema():
+    """A property whose schema is not a mapping is skipped instead of raising."""
+    schema = {"properties": {"name": None}, "required": ["name"]}
+    result = Schema(schema=schema).evaluate('{"name": "Ada"}')
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_tuple_form_items_validates_positions():
+    """A list of item schemas validates positionally and does not raise."""
+    schema = {"items": [{"type": "integer"}, {"type": "string"}]}
+    allowed = Schema(schema=schema).evaluate('[1, "a"]')
+    denied = Schema(schema=schema).evaluate('["a", 1]')
+
+    assert allowed.action == GuardAction.ALLOW
+    assert denied.action == GuardAction.DENY
+    assert denied.classification == "schema_mismatch"
+
+
+def test_items_false_rejects_any_item():
+    """items: false allows an empty array and denies one with items."""
+    schema = {"items": False}
+    allowed = Schema(schema=schema).evaluate("[]")
+    denied = Schema(schema=schema).evaluate("[1]")
+
+    assert allowed.action == GuardAction.ALLOW
+    assert denied.action == GuardAction.DENY
+    assert denied.classification == "schema_mismatch"

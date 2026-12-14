@@ -27,6 +27,9 @@ def _validate_json_schema(
     ``type`` may be a single name or a list of names, such as
     ``["string", "null"]`` for a nullable field.
     """
+    if not isinstance(schema, dict):
+        return None
+
     schema_type = schema.get("type")
     types = schema_type if isinstance(schema_type, list) else [schema_type]
     if schema_type:
@@ -69,26 +72,46 @@ def _validate_json_schema(
     if isinstance(data, dict) and (
         "object" in types or "properties" in schema or "required" in schema
     ):
-        for field_name in schema.get("required", []):
-            if field_name not in data:
-                return f"Missing required field '{field_name}' at {path or 'root'}"
+        # A keyword with an unexpected shape is skipped rather than raising: the guard
+        # reports on the model's output, and a malformed schema must not turn that into
+        # an exception for the caller.
+        required = schema.get("required")
+        if isinstance(required, list):
+            for field_name in required:
+                if field_name not in data:
+                    return f"Missing required field '{field_name}' at {path or 'root'}"
 
-        properties = schema.get("properties", {})
-        for prop_name, prop_schema in properties.items():
-            if prop_name in data:
-                err = _validate_json_schema(
-                    data[prop_name], prop_schema, f"{path}.{prop_name}"
-                )
-                if err:
-                    return err
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            for prop_name, prop_schema in properties.items():
+                if prop_name in data and isinstance(prop_schema, dict):
+                    err = _validate_json_schema(
+                        data[prop_name], prop_schema, f"{path}.{prop_name}"
+                    )
+                    if err:
+                        return err
 
     if isinstance(data, list) and ("array" in types or "items" in schema):
         items_schema = schema.get("items")
-        if items_schema:
+        if items_schema is False:
+            # ``items: false`` allows no items at all.
+            if data:
+                return f"Expected no items at {path or 'root'}, got {len(data)}"
+        elif isinstance(items_schema, dict):
             for i, item in enumerate(data):
                 err = _validate_json_schema(item, items_schema, f"{path}[{i}]")
                 if err:
                     return err
+        elif isinstance(items_schema, list):
+            # Tuple form: one schema per position, extra items are allowed.
+            for i, item in enumerate(data[: len(items_schema)]):
+                positional_schema = items_schema[i]
+                if isinstance(positional_schema, dict):
+                    err = _validate_json_schema(
+                        item, positional_schema, f"{path}[{i}]"
+                    )
+                    if err:
+                        return err
 
     return None
 
