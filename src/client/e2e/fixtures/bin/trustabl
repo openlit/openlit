@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+/**
+ * Hermetic stand-in for the Trustabl CLI used by the e2e suite. Help and
+ * version text are recorded from Trustabl 0.1.8.
+ *
+ * `scan <url>` reads the fixture repository and `scan <dir>` that directory,
+ * so a fixed file stops being reported. Any other command is answered by
+ * `e2e/fixtures/cli/commands/<command>.js` when it exists: a function of
+ * `(args, cli)` that returns `{ stdout, stderr, code, delayMs }`. Commands run
+ * with an env allowlist may not see `E2E_STATE_DIR`, so specs steer the CLI
+ * through files in the state directory, which falls back to
+ * `src/client/.e2e-state`.
+ */
+const { existsSync, readFileSync } = require("fs");
+const { join, resolve } = require("path");
+
+const CLI = join(__dirname, "..", "cli");
+const FIXTURE_REPO = join(__dirname, "..", "repo");
+const STATE = process.env.E2E_STATE_DIR || join(__dirname, "..", "..", "..", ".e2e-state");
+const AGENT_FILE = "research-agent/research_agent/agent.py";
+
+const fixture = (name) => readFileSync(join(CLI, name), "utf8");
+
+function state(name) {
+	const file = join(STATE, name);
+	return existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+}
+
+/** 1-based line range of the AgentDefinition that starts with `marker`. */
+function agentRange(lines, marker) {
+	const start = lines.findIndex((line) => line.includes(marker));
+	if (start < 0) return null;
+	let end = start;
+	while (end < lines.length && lines[end].trim() !== "),") end += 1;
+	return { start: start + 1, end: end + 1, body: lines.slice(start, end + 1).join("\n") };
+}
+
+function scanReport(root) {
+	const source = readFileSync(join(root, AGENT_FILE), "utf8");
+	const lines = source.split("\n");
+	const findings = [];
+	const analyst = agentRange(lines, '"data-analyst"');
+	if (analyst && analyst.body.includes('"Bash"')) {
+		findings.push({
+			rule_id: "CSDK-101",
+			category: "claude_sdk",
+			scope: "agent",
+			severity: "high",
+			tool_name: "data-analyst",
+			file_path: AGENT_FILE,
+			start_line: analyst.start,
+			end_line: analyst.end,
+			title: "Claude subagent is granted the Bash tool",
+			explanation:
+				"This AgentDefinition grants the built-in Bash tool, giving the subagent arbitrary shell-command execution. Subagents are dispatched autonomously by a lead agent, so a prompt-injected or mis-scoped task can reach the shell with no human in the loop.",
+			suggested_fix:
+				'Remove "Bash" from this subagent\'s tools list unless shell execution is essential to its job. If it is essential, gate it with a PreToolUse hook that allowlists the specific commands the subagent may run.',
+			confidence: 0.8,
+		});
+	}
+	const researcher = agentRange(lines, '"researcher"');
+	if (researcher && researcher.body.includes('"WebSearch"')) {
+		findings.push({
+			rule_id: "CSDK-102",
+			category: "claude_sdk",
+			scope: "agent",
+			severity: "medium",
+			tool_name: "researcher",
+			file_path: AGENT_FILE,
+			start_line: researcher.start,
+			end_line: researcher.end,
+			title: "Claude subagent is granted the WebSearch tool",
+			explanation: "This subagent can fetch arbitrary web content, which can carry prompt injection.",
+			confidence: 0.7,
+		});
+	}
+	return {
+		scan_id: "e2e-scan",
+		repo: "https://github.com/anthropics/claude-agent-sdk-demos",
+		overall_score: 0.62,
+		rules_source: "signed",
+		rules_version: "9eca09df82f84b232638a08a68eb20d6cda4f864",
+		languages: ["python"],
+		sdks: ["claude_agent_sdk"],
+		tools: [{ name: "fetch_url" }],
+		agents: [{ name: "research-agent" }],
+		mcp_servers: [{ name: "filesystem" }],
+		coverage: { files_parsed: 1, files_skipped: 0 },
+		findings,
+	};
+}
+
+const cli = { fixture, state, scanReport, STATE, FIXTURE_REPO };
+
+function respond(args) {
+	const [command, sub] = args;
+	if (command === "version") return { stdout: fixture("version.txt") };
+	if ((command === "scan" && args.includes("--help")) || (command === "help" && sub === "scan")) {
+		return { stdout: fixture("scan-help.txt") };
+	}
+	if (command === "scan") {
+		const root = /^https?:\/\//.test(sub) ? FIXTURE_REPO : resolve(sub);
+		const report = scanReport(root);
+		return { stdout: JSON.stringify(report), code: report.findings.length ? 1 : 0 };
+	}
+	const handler = join(CLI, "commands", `${command}.js`);
+	if (/^[a-z-]+$/.test(command || "") && existsSync(handler)) return require(handler)(args, cli);
+	return { stderr: `trustabl: unknown command ${JSON.stringify(args.join(" "))}\n`, code: 2 };
+}
+
+const args = process.argv.slice(2);
+const { stdout = "", stderr = "", code = 0, delayMs = 0 } = respond(args);
+// Optional pause so screenshots can catch the running state.
+setTimeout(() => {
+	process.exitCode = code;
+	process.stderr.write(stderr);
+	process.stdout.write(stdout);
+}, delayMs);
