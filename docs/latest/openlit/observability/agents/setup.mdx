@@ -18,7 +18,7 @@ description: "What it takes for an agent to show up on the Agents page - zero co
             completion = client.chat.completions.create(...)
     ```
 
-    These stamp `gen_ai.agent.name` and `gen_ai.agent.version` on every span inside the block, and are what power per-agent grouping and version fingerprints when you don't want to rely on inferred grouping from `service.name` alone. See [Custom Attributes](/latest/sdk/features/custom-attributes#tag-spans-with-agent-identity) for the full API.
+    `agent_version_context()` stamps `gen_ai.agent.version` on chat spans inside the block, which powers version grouping. `agent_context()` tags LLM metrics inside the block with `gen_ai.agent.name`, but not spans. The Applications tab splits a service into one row per named agent only when its traces carry two or more distinct `gen_ai.agent.name` values as span or resource attributes. See [Custom Attributes](/latest/sdk/features/custom-attributes#tag-spans-with-agent-identity) for the full API.
   </Step>
   <Step title="Check the Agents page">
     Once spans land, the agent appears automatically on the Applications tab - refresh the [Agents page](/latest/openlit/observability/agents/overview) after a request or two. No restart or manual sync is needed.
