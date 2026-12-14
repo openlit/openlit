@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'keln',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -154,6 +154,30 @@ describe('default-models', () => {
     });
     for (const model of runcrateModels) {
       expect(model.capabilities).toContain('streaming');
+    }
+  });
+
+  it('seeds Keln with its open-model chat catalog', () => {
+    const kelnProvider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'keln');
+    expect(kelnProvider).toEqual(
+      expect.objectContaining({
+        displayName: 'Keln',
+        requiresVault: true,
+      })
+    );
+
+    const kelnModels = DEFAULT_MODELS_BY_PROVIDER.keln;
+    expect(kelnModels[0].id).toBe('zai-org/glm-5.3');
+    expect(new Set(kelnModels.map((m) => m.id)).size).toBe(kelnModels.length);
+    expect(kelnModels.find((m) => m.id === 'zai-org/glm-5.3')).toMatchObject({
+      contextWindow: 1048576,
+      inputPricePerMToken: 1.4,
+      outputPricePerMToken: 4.4,
+      cacheReadPricePerMToken: 0.29,
+    });
+    for (const model of kelnModels) {
+      expect(model.capabilities).toContain('streaming');
+      expect(model.outputPricePerMToken).toBeGreaterThan(0);
     }
   });
 
