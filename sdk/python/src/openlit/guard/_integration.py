@@ -486,6 +486,7 @@ def _apply_postflight(
         # Guard errors from evaluate() propagate per the pipeline's fail_open
         # contract and a per-block DENY always raises; only the in-place
         # assignment is protected, for response objects that reject it.
+        block_redacted = False
         for block in blocks:
             block_result = pipeline.evaluate(block.text, phase="postflight")
             if block_result.action == GuardAction.DENY:
@@ -496,10 +497,22 @@ def _apply_postflight(
             ):
                 try:
                     block.text = block_result.transformed_text
+                    block_redacted = True
                 except Exception:
                     logger.warning(
                         "Postflight redaction could not be applied", exc_info=True
                     )
+        if (
+            result.action == GuardAction.REDACT
+            and result.transformed_text is not None
+            and not block_redacted
+        ):
+            # The match exists only in the joined text, so no single block can be
+            # redacted in place and the value would reach the caller intact.
+            # Fail closed rather than return it unredacted.
+            raise GuardDeniedError(
+                PipelineResult(action=GuardAction.DENY, results=result.results)
+            )
         return response
 
     choices = getattr(response, "choices", None)

@@ -413,6 +413,19 @@ class TestPostflightIntegration:
         assert response.content[2].text == "No PII here"
         assert len(response.content) == 3
 
+    def test_postflight_denies_when_a_match_spans_anthropic_blocks(self):
+        """A value split across two text blocks cannot be redacted in place."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="card 4111 1111"),
+                types.SimpleNamespace(text="1111 1111 expiry 12/29"),
+            ]
+        )
+
+        with pytest.raises(GuardDeniedError):
+            _apply_postflight(pipeline, response, _extract_anthropic_output)
+
     def test_postflight_redacts_single_anthropic_block(self):
         """Single-block Anthropic output keeps its original shape."""
         pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
