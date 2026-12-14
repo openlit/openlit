@@ -502,15 +502,35 @@ def _apply_postflight(
                     )
         return response
 
+    choices = getattr(response, "choices", None)
+    if choices:
+        # Each choice is its own output. Writing the joined redaction into every
+        # choice would hand each of them the whole concatenated text, so the
+        # choices are evaluated and redacted one at a time, as the Anthropic
+        # blocks above are.
+        for choice in choices:
+            msg = getattr(choice, "message", None)
+            choice_text = getattr(msg, "content", None) if msg is not None else None
+            if not isinstance(choice_text, str):
+                continue
+            choice_result = pipeline.evaluate(choice_text, phase="postflight")
+            if choice_result.action == GuardAction.DENY:
+                raise GuardDeniedError(choice_result)
+            if (
+                choice_result.action == GuardAction.REDACT
+                and choice_result.transformed_text is not None
+            ):
+                try:
+                    msg.content = choice_result.transformed_text
+                except Exception:
+                    logger.warning(
+                        "Postflight redaction could not be applied", exc_info=True
+                    )
+        return response
+
     if result.action == GuardAction.REDACT and result.transformed_text is not None:
         try:
-            choices = getattr(response, "choices", None)
-            if choices:
-                for choice in choices:
-                    msg = getattr(choice, "message", None)
-                    if msg and hasattr(msg, "content"):
-                        msg.content = result.transformed_text
-            elif hasattr(response, "text"):
+            if hasattr(response, "text"):
                 response.text = result.transformed_text
         except Exception:
             pass

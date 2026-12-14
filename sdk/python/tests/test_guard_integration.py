@@ -440,6 +440,46 @@ class TestPostflightIntegration:
 
         assert response.choices[0].message.content == "Email [REDACTED:email]"
 
+    def test_postflight_redacts_each_openai_choice_independently(self):
+        """Every choice keeps its own text instead of the joined redaction."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Email alice@example.com")
+                ),
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Call bob@example.com now")
+                ),
+            ]
+        )
+
+        from openlit.guard._integration import _extract_openai_output
+
+        _apply_postflight(pipeline, response, _extract_openai_output)
+
+        assert response.choices[0].message.content == "Email [REDACTED:email]"
+        assert response.choices[1].message.content == "Call [REDACTED:email] now"
+
+    def test_postflight_deny_in_a_later_openai_choice(self):
+        """A deny in any choice still blocks the whole response."""
+        pipeline = Pipeline(guards=[PII(action="deny")], fail_open=True)
+        response = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Nothing to see")
+                ),
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Email alice@example.com")
+                ),
+            ]
+        )
+
+        from openlit.guard._integration import _extract_openai_output
+
+        with pytest.raises(GuardDeniedError):
+            _apply_postflight(pipeline, response, _extract_openai_output)
+
     def test_postflight_redacts_later_block_past_scan_limit(self):
         """A long earlier block must not hide PII in a later block."""
         pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
