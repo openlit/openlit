@@ -418,7 +418,7 @@ def general_tokens(text):
 # a self-hosted model served by Ollama or vLLM under the same id is never billed
 # at a third party's rate.
 _FALLBACK_PRICING_PROVIDERS = frozenset(
-    {"anthropic", "openai", "google", "deepseek", "mistral", "xai", "cohere"}
+    {"anthropic", "openai", "google", "deepseek", "mistral", "xai", "cohere", "bedrock"}
 )
 
 
