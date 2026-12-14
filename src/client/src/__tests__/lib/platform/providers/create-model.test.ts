@@ -76,6 +76,10 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    createModel('keln', 'key', 'zai-org/glm-5.3');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.keln.ai/v1' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {

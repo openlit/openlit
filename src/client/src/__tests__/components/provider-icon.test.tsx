@@ -31,6 +31,12 @@ describe("ProviderIcon", () => {
 		).toBe(true);
 	});
 
+	it("renders the Keln mark for the keln provider", () => {
+		const { container } = render(<ProviderIcon provider="keln" className="w-5 h-5" />);
+		expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe("Keln");
+		expect(container.querySelectorAll("polygon")).toHaveLength(2);
+	});
+
 	it("still renders nothing for unknown providers", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();
