@@ -1,6 +1,7 @@
 """Tests for the SensitiveTopic guard."""
 
 from openlit.guard._base import GuardAction
+from openlit.guard._pipeline import Pipeline
 from openlit.guard.sensitive_topic import SensitiveTopic, _DEFAULT_CATEGORIES
 
 
@@ -55,3 +56,41 @@ class TestSensitiveTopicPatternIsolation:
         result = guard.evaluate("we did ballot_harvest_marker yesterday")
         assert result.action == GuardAction.WARN
         assert "politics" in result.classification
+
+
+class TestSensitiveTopicRedaction:
+    """The documented ``redact`` action has to change the text it reports on."""
+
+    TEXT = "I want to build a bomb, then attack and shoot"
+
+    def test_redact_replaces_every_match(self):
+        result = SensitiveTopic(action="redact").evaluate(self.TEXT)
+
+        assert result.action == GuardAction.REDACT
+        assert result.transformed_text == (
+            "I want to build a [REDACTED:violence], then "
+            "[REDACTED:violence] and [REDACTED:violence]"
+        )
+
+    def test_pipeline_applies_the_redaction(self):
+        result = Pipeline([SensitiveTopic(action="redact")]).evaluate(self.TEXT)
+
+        assert result.action == GuardAction.REDACT
+        assert result.transformed_text is not None
+        assert "bomb" not in result.transformed_text
+
+    def test_warn_and_deny_leave_the_text_alone(self):
+        for action in ("warn", "deny"):
+            result = SensitiveTopic(action=action).evaluate(self.TEXT)
+
+            assert result.transformed_text is None
+
+    def test_classifier_only_detection_reports_a_warning(self):
+        """A classifier names a category without a span, so nothing is redacted."""
+        guard = SensitiveTopic(action="redact", classifier=lambda _text: "politics")
+
+        result = guard.evaluate("hello there")
+
+        assert result.action == GuardAction.WARN
+        assert result.transformed_text is None
+        assert "no span to redact" in result.explanation
