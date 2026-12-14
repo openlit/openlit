@@ -2,6 +2,7 @@ import { Pool } from "generic-pool";
 import { getDBConfigByIdForBackground, getDBConfigByUser } from "../db-config";
 import createClickhousePool from "./clickhouse/clickhouse-client";
 import asaw from "@/utils/asaw";
+import { ensureClickhouseReady } from "./clickhouse/migration-state";
 import {
 	ClickHouseClient,
 	QueryParams,
@@ -83,6 +84,7 @@ async function collectClickHouseData(
 		values,
 		clickhouse_settings,
 		enable_readonly,
+		abort_signal,
 	}: CollectorParams,
 	clientQueryType: CollectorQueryType,
 	dbConfigId: string | undefined,
@@ -100,6 +102,11 @@ async function collectClickHouseData(
 	let client: ClickHouseClient | undefined;
 
 	try {
+		// Pings need no schema and must remain usable by startup workers.
+		// All reads and writes wait before acquiring a client or using OpenPlait.
+		if (clientQueryType !== "ping" && dbConfig?.id) {
+			await ensureClickhouseReady(dbConfig);
+		}
 		if (clientQueryType === "query" && readPath === "openplait") {
 			if (!query) return { err: "No query specified!" };
 			const { executeOpenPlaitRead } = await import("./openplait");
@@ -178,6 +185,7 @@ async function collectClickHouseData(
 		} else if (clientQueryType === "ping") {
 			[respErr, result] = await asaw(client.query({
 				query: "SELECT 1",
+				abort_signal,
 			}));
 			result?.close();
 
