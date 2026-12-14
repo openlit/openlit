@@ -219,3 +219,46 @@ def test_default_mode_still_denies_schema_mismatch():
 
     assert result.action == GuardAction.DENY
     assert result.classification == "schema_mismatch"
+
+
+# JSON Schema applies object and array keywords by shape, so a schema that leaves out
+# "type" still validates the object and array it describes.
+UNTYPED_OBJECT_SCHEMA = {
+    "properties": {"name": {"type": "string"}},
+    "required": ["name"],
+}
+
+
+def test_untyped_schema_checks_required_fields():
+    """A schema with properties and required but no "type" still enforces them."""
+    result = Schema(schema=UNTYPED_OBJECT_SCHEMA).evaluate("{}")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+    assert "name" in result.explanation
+
+
+def test_untyped_schema_checks_property_types():
+    """Property types are checked without a declared object type."""
+    result = Schema(schema=UNTYPED_OBJECT_SCHEMA).evaluate('{"name": 42}')
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+
+
+def test_untyped_schema_accepts_a_matching_object():
+    """The untyped object schema still accepts a document that matches it."""
+    result = Schema(schema=UNTYPED_OBJECT_SCHEMA).evaluate('{"name": "Ada"}')
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_untyped_schema_checks_array_items():
+    """An items schema is applied to arrays without a declared array type."""
+    schema = {"items": {"type": "integer"}}
+    denied = Schema(schema=schema).evaluate('[1, "x"]')
+    allowed = Schema(schema=schema).evaluate("[1, 2]")
+
+    assert denied.action == GuardAction.DENY
+    assert denied.classification == "schema_mismatch"
+    assert allowed.action == GuardAction.ALLOW

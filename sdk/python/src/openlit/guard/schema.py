@@ -61,7 +61,14 @@ def _validate_json_schema(
                 f"got {type(data).__name__}"
             )
 
-    if "object" in types and isinstance(data, dict):
+    # JSON Schema applies the object and array keywords to any value of the matching
+    # shape, whether or not the schema also names that type. A schema written as
+    # ``{"properties": ..., "required": [...]}`` with no ``type`` is still an object
+    # schema, so gating these checks on the declared type let such a schema pass
+    # anything through.
+    if isinstance(data, dict) and (
+        "object" in types or "properties" in schema or "required" in schema
+    ):
         for field_name in schema.get("required", []):
             if field_name not in data:
                 return f"Missing required field '{field_name}' at {path or 'root'}"
@@ -75,7 +82,7 @@ def _validate_json_schema(
                 if err:
                     return err
 
-    if "array" in types and isinstance(data, list):
+    if isinstance(data, list) and ("array" in types or "items" in schema):
         items_schema = schema.get("items")
         if items_schema:
             for i, item in enumerate(data):
