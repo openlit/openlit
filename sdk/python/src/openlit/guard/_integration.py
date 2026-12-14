@@ -508,6 +508,7 @@ def _apply_postflight(
         # choice would hand each of them the whole concatenated text, so the
         # choices are evaluated and redacted one at a time, as the Anthropic
         # blocks above are.
+        choice_redacted = False
         for choice in choices:
             msg = getattr(choice, "message", None)
             choice_text = getattr(msg, "content", None) if msg is not None else None
@@ -522,10 +523,22 @@ def _apply_postflight(
             ):
                 try:
                     msg.content = choice_result.transformed_text
+                    choice_redacted = True
                 except Exception:
                     logger.warning(
                         "Postflight redaction could not be applied", exc_info=True
                     )
+        if (
+            result.action == GuardAction.REDACT
+            and result.transformed_text is not None
+            and not choice_redacted
+        ):
+            # The match exists only in the joined text, so no single choice can be
+            # redacted in place and the value would reach the caller intact.
+            # Fail closed rather than return it unredacted.
+            raise GuardDeniedError(
+                PipelineResult(action=GuardAction.DENY, results=result.results)
+            )
         return response
 
     if result.action == GuardAction.REDACT and result.transformed_text is not None:
