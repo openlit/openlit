@@ -1,3 +1,6 @@
+jest.mock('@/lib/platform/clickhouse/migration-state', () => ({
+  ensureClickhouseReady: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('@/lib/db-config', () => ({
   getDBConfigByUser: jest.fn(),
   getDBConfigById: jest.fn(),

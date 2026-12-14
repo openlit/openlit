@@ -13,6 +13,8 @@ export async function register() {
 			// unreachable database configs they can take minutes, and the
 			// server must not wait for them before taking traffic. A config
 			// that is not migrated here is migrated by its next connection check.
+			// Database reads and writes wait for their store's migrations in
+			// common.ts; unrelated configs and non-database routes can proceed.
 			const { runClickhouseMigrationsForAllConfigs } = await import(
 				"@/lib/platform/clickhouse/helpers"
 			);

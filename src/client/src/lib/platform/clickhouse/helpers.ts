@@ -7,28 +7,12 @@ import {
 	getDBConfigByUser,
 } from "@/lib/db-config";
 import { consoleLog } from "@/utils/log";
+import { clickhouseStoreKey, migrationQueues, migrationState } from "./migration-state";
 
-/**
- * Migration passes per ClickHouse store, so that two passes over the same
- * store never run at once: the background startup pass, connection checks,
- * and configs that point at the same host and database. Concurrent passes
- * can both see a migration or seed as missing and apply it twice.
- *
- * Kept on the global object: Next.js bundles `instrumentation.ts` and the
- * route handlers separately, so each gets its own copy of this module.
- */
-const globalForMigrations = global as unknown as {
-	openlitClickhouseMigrationQueues?: Map<string, Promise<unknown>>;
-};
-const migrationQueues = (globalForMigrations.openlitClickhouseMigrationQueues ??= new Map<
-	string,
-	Promise<unknown>
->());
-
-async function clickhouseStoreKey(dbConfigId: string): Promise<string> {
+async function getClickhouseStoreKey(dbConfigId: string): Promise<string> {
 	const [, dbConfig] = await asaw(getDBConfigByIdInternal({ id: dbConfigId }));
-	if (!dbConfig) return `config:${dbConfigId}`;
-	return `store:${dbConfig.host}:${dbConfig.port}/${dbConfig.database}`;
+	if (!dbConfig) throw new Error("ClickHouse database config is not available");
+	return clickhouseStoreKey(dbConfig);
 }
 
 /**
@@ -36,9 +20,15 @@ async function clickhouseStoreKey(dbConfigId: string): Promise<string> {
  * queued for the same ClickHouse store has finished.
  */
 export async function migrateClickhouseConfig(dbConfigId: string): Promise<void> {
-	const key = await clickhouseStoreKey(dbConfigId);
+	const key = await getClickhouseStoreKey(dbConfigId);
 	const previous = migrationQueues.get(key) ?? Promise.resolve();
-	const run = previous.catch(() => undefined).then(() => migrations(dbConfigId));
+	const run = previous.catch(() => undefined).then(() =>
+		migrationState.context.run(key, async () => {
+			migrationState.ready.delete(key);
+			await migrations(dbConfigId);
+			migrationState.ready.add(key);
+		})
+	);
 	migrationQueues.set(key, run);
 	try {
 		await run;

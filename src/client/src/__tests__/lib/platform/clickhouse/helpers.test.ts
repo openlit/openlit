@@ -25,8 +25,11 @@ import {
 	STARTUP_MIGRATION_CONCURRENCY,
 } from "@/lib/platform/clickhouse/helpers";
 
+import { migrationState } from "@/lib/platform/clickhouse/migration-state";
+
 describe("ClickHouse migration helpers", () => {
 	beforeEach(() => {
+		migrationState.ready.clear();
 		jest.clearAllMocks();
 		jest.spyOn(console, "log").mockImplementation();
 		mockMigrations.mockResolvedValue(undefined);
