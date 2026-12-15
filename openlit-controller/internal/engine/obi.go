@@ -396,7 +396,7 @@ func BuildInstrumentConfig(
 	// is parsed by the OpenAI extractor, so enabling any of them enables OpenAI.
 	openAICompatible := []string{
 		"openai", "cohere", "mistral", "groq", "deepseek", "together",
-		"fireworks", "orcarouter", "runcrate", "azure_inference", "azure_openai", "vercel_ai", "vertex_ai",
+		"fireworks", "orcarouter", "runcrate", "nodecode", "azure_inference", "azure_openai", "vercel_ai", "vertex_ai",
 	}
 	for _, p := range openAICompatible {
 		if enabledProviders[p] {

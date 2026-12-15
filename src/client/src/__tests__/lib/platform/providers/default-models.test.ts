@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'nodecode',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -214,5 +214,24 @@ describe('default-models', () => {
     expect(
       DEFAULT_MODELS_BY_PROVIDER.atlascloud.find((m) => m.id === 'openai/gpt-4.1-mini')
     ).toMatchObject({ inputPricePerMToken: 0.4, outputPricePerMToken: 1.6 });
+  });
+
+  it('seeds Nodecode with Cyber v1 chat model', () => {
+    const nodecodeProvider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'nodecode');
+    expect(nodecodeProvider).toEqual(
+      expect.objectContaining({
+        providerId: 'nodecode',
+        displayName: 'Nodecode',
+        requiresVault: true,
+      })
+    );
+    const nodecodeModels = DEFAULT_MODELS_BY_PROVIDER.nodecode;
+    expect(nodecodeModels.map((m) => m.id)).toEqual(['nodecode-cyber-v1']);
+    expect(nodecodeModels[0]).toMatchObject({
+      contextWindow: 1048576,
+      inputPricePerMToken: 0.33,
+      outputPricePerMToken: 1.32,
+      cacheReadPricePerMToken: 0.009,
+    });
   });
 });

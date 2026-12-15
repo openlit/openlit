@@ -47,6 +47,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/alter-telemetry-rollups-dimensions-migration",
   "@/clickhouse/migrations/drop-vcs-migration",
   "@/clickhouse/migrations/backfill-otel-tenant-environment-migration",
+  "@/clickhouse/migrations/seed-nodecode-provider-migration",
 ];
 
 describe("ClickHouse migration orchestration", () => {
@@ -180,5 +181,21 @@ describe("ClickHouse migration orchestration", () => {
       'ClickHouse migration "seed-runcrate-provider" failed: seed failed',
     );
     expect(mockMigration).toHaveBeenCalledTimes(31);
+  });
+
+  it("seeds Nodecode last and stops if it fails", async () => {
+    let callCount = 0;
+    mockMigration.mockImplementation(async () => {
+      callCount += 1;
+      if (callCount === MIGRATION_MODULES.length) return { err: "seed failed" };
+      return { migrationExist: true };
+    });
+
+    const { default: migrations } = await import("@/clickhouse/migrations");
+
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-nodecode-provider" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(MIGRATION_MODULES.length);
   });
 });
