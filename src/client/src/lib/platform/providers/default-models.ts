@@ -1260,6 +1260,15 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 	],
 	minimax: [
 		{
+			id: "MiniMax-M4",
+			displayName: "MiniMax M4",
+			contextWindow: 1000000,
+			inputPricePerMToken: 0.8,
+			outputPricePerMToken: 3.1,
+			cacheReadPricePerMToken: 0.05,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
 			id: "MiniMax-M3",
 			displayName: "MiniMax M3",
 			contextWindow: 1000000,
