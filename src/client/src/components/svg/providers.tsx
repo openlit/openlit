@@ -462,6 +462,25 @@ export function RuncrateSvg({ className }: SvgProps) {
 	);
 }
 
+export function NodecodeSvg({ className }: SvgProps) {
+	return (
+		<svg
+			role="img"
+			aria-label="Nodecode"
+			viewBox="0 0 24 24"
+			xmlns="http://www.w3.org/2000/svg"
+			className={className}
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="2.2"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+		>
+			<path d="M5 19V5l14 14V5" />
+		</svg>
+	);
+}
+
 const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	openai: OpenAISvg,
 	anthropic: AnthropicSvg,
@@ -472,6 +491,7 @@ const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	orcarouter: OrcaRouterSvg,
 	atlascloud: AtlasCloudSvg,
 	runcrate: RuncrateSvg,
+	nodecode: NodecodeSvg,
 	azure_openai: AzureSvg,
 	azure_inference: AzureSvg,
 	bedrock: BedrockSvg,

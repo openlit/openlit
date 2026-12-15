@@ -168,6 +168,14 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "nodecode", displayName: "Nodecode", description: "Zero-data-retention OpenAI-compatible API for Cyber v1", requiresVault: true,
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 131072, step: 1, default: 4096, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
 		providerId: "openai-compatible", displayName: "OpenAI-compatible", description: "Self-hosted or local server that speaks the OpenAI API, such as Ollama, vLLM or LM Studio", requiresVault: false,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
@@ -1386,6 +1394,19 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			outputPricePerMToken: 0.38,
 			cacheReadPricePerMToken: 0.13,
 			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// Nodecode Cyber v1 context window and USD per-million-token prices from
+	// GET https://api.nodecode.ai/v1/models (https://nodecode.ai/cyber).
+	nodecode: [
+		{
+			id: "nodecode-cyber-v1",
+			displayName: "Cyber v1",
+			contextWindow: 1048576,
+			inputPricePerMToken: 0.33,
+			outputPricePerMToken: 1.32,
+			cacheReadPricePerMToken: 0.009,
+			capabilities: ["function-calling", "streaming", "vision"],
 		},
 	],
 	// Runcrate model IDs are Hugging Face style (`org/model`). Context windows

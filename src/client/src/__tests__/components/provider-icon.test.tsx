@@ -35,4 +35,9 @@ describe("ProviderIcon", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();
 	});
+
+	it("renders the Nodecode mark for the nodecode provider", () => {
+		const { container } = render(<ProviderIcon provider="nodecode" className="w-5 h-5" />);
+		expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe("Nodecode");
+	});
 });
