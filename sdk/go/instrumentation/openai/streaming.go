@@ -33,7 +33,7 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 		req.StreamOptions = &StreamOptions{IncludeUsage: true}
 	}
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {

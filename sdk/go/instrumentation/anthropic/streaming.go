@@ -29,7 +29,7 @@ func (c *InstrumentedClient) createMessageStream(ctx context.Context, req Messag
 
 	req.Stream = true
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
