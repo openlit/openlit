@@ -97,13 +97,10 @@ function resolveTargetSpan(options: LogScoreOptions): Span | undefined {
   if (options.span) {
     return options.span;
   }
-  const activeSpan = trace.getActiveSpan();
-  if (activeSpan?.isRecording()) {
-    return activeSpan;
-  }
   if (options.traceId && options.spanId) {
     return spanFromIds(options.traceId, options.spanId);
   }
+  const activeSpan = trace.getActiveSpan();
   return activeSpan ?? undefined;
 }
 
