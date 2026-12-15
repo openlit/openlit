@@ -537,7 +537,17 @@ export default class OpenLitHelper {
           }
         }
 
-        if (parts.length > 0) {
+        if (
+          role === 'tool' &&
+          typeof msg.tool_call_id === 'string' &&
+          (typeof content === 'string' || Array.isArray(content))
+        ) {
+          const response = typeof content === 'string' ? content : parts;
+          otelMessages.push({
+            role,
+            parts: [{ type: 'tool_call_response', id: msg.tool_call_id, response }],
+          });
+        } else if (parts.length > 0) {
           otelMessages.push({ role, parts });
         }
       }
