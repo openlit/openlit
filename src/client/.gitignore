@@ -11,6 +11,7 @@
 /test-results/
 /playwright-report/
 /.e2e-state/
+/.e2e-state.lock
 
 # next.js
 /.next/

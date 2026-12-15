@@ -42,6 +42,10 @@ async function writeScannerMetadata(
 			data: { metadata: JSON.stringify(metadata) },
 		});
 		if (count) return metadata;
+		// Back off a little, with jitter, so competing writers stop colliding.
+		if (attempt < METADATA_WRITE_ATTEMPTS - 1) {
+			await new Promise((resolve) => setTimeout(resolve, (10 + Math.random() * 40) * (attempt + 1)));
+		}
 	}
 	throw new Error(SCANNER_METADATA_CONFLICT);
 }

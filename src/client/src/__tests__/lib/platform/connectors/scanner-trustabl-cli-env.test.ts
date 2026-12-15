@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { buildTrustablCliEnv } from "@/lib/platform/connectors/scanner/trustabl/cli-env";
 
 describe("buildTrustablCliEnv", () => {
@@ -46,5 +47,39 @@ describe("buildTrustablCliEnv", () => {
 		expect(env.HOME).toBe("/tmp/run");
 		expect(env.OPENAI_API_KEY).toBe("sk-user");
 		expect(env).not.toHaveProperty("EMPTY");
+	});
+
+	it("does not let extras replace the fixed values", () => {
+		const env = buildTrustablCliEnv({
+			extra: { TRUSTABL_TELEMETRY: "full", NO_COLOR: "0", PATH: "/evil/bin", HOME: "/elsewhere" },
+		});
+		expect(env.TRUSTABL_TELEMETRY).toBe("disabled");
+		expect(env.NO_COLOR).toBe("1");
+		expect(env.PATH).toBe("/usr/bin");
+		expect(env.HOME).toBe("/home/server");
+	});
+
+	it("passes the variables a Windows CLI needs and points its profile at the given home", () => {
+		process.env.SYSTEMROOT = "C:\\Windows";
+		process.env.USERPROFILE = "C:\\Users\\server";
+		process.env.TEMP = "C:\\Temp";
+		expect(buildTrustablCliEnv()).toMatchObject({
+			SYSTEMROOT: "C:\\Windows",
+			USERPROFILE: "C:\\Users\\server",
+			TEMP: "C:\\Temp",
+		});
+		expect(buildTrustablCliEnv({ home: "C:\\run" }).USERPROFILE).toBe("C:\\run");
+	});
+
+	it("points the Windows app-data folders at the given home", () => {
+		process.env.APPDATA = "C:\\Users\\server\\AppData\\Roaming";
+		process.env.LOCALAPPDATA = "C:\\Users\\server\\AppData\\Local";
+		expect(buildTrustablCliEnv()).toMatchObject({
+			APPDATA: "C:\\Users\\server\\AppData\\Roaming",
+			LOCALAPPDATA: "C:\\Users\\server\\AppData\\Local",
+		});
+		const env = buildTrustablCliEnv({ home: "/run/home" });
+		expect(env.APPDATA).toBe(join("/run/home", "AppData", "Roaming"));
+		expect(env.LOCALAPPDATA).toBe(join("/run/home", "AppData", "Local"));
 	});
 });

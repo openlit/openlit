@@ -1,9 +1,12 @@
-import { SCANNER_JOB_RUNNING } from "@/constants/messages/en";
+import { SCANNER_CONNECTOR_NOT_FOUND, SCANNER_JOB_RUNNING } from "@/constants/messages/en";
 import type { ScannerJob } from "./types";
 import { summarizeJob } from "./report";
 import { parseJsonObject, updateScannerMetadata } from "./metadata";
 
 const MAX_JOBS = 20;
+// The CLI is killed after 8 minutes, so a scan still "running" after 15 was
+// left behind by a crash or a failed save and must not block new scans.
+const STALE_RUNNING_MS = 15 * 60 * 1000;
 
 export function jobsOf(metadata: Record<string, unknown>): ScannerJob[] {
 	return Array.isArray(metadata.jobs) ? (metadata.jobs as ScannerJob[]) : [];
@@ -13,8 +16,14 @@ export function jobsFromMetadata(raw: string): ScannerJob[] {
 	return jobsOf(parseJsonObject(raw));
 }
 
+// A running entry without a readable start time counts as stale, so it cannot block scans forever.
+function isLiveRunningJob(job: ScannerJob, now = Date.now()): boolean {
+	const startedAt = Date.parse(job.startedAt);
+	return job.status === "running" && Number.isFinite(startedAt) && now - startedAt <= STALE_RUNNING_MS;
+}
+
 export function hasRunningScannerJob(raw: string): boolean {
-	return jobsFromMetadata(raw).some((job) => job.status === "running");
+	return jobsFromMetadata(raw).some((job) => isLiveRunningJob(job));
 }
 
 export async function recordScannerJobs(
@@ -37,12 +46,14 @@ export async function startScannerJob(
 	job: ScannerJob
 ): Promise<ScannerJob[]> {
 	let next: ScannerJob[] = [];
-	await updateScannerMetadata(instanceId, (metadata) => {
+	const saved = await updateScannerMetadata(instanceId, (metadata) => {
 		const jobs = jobsOf(metadata);
-		if (jobs.some((item) => item.status === "running")) throw new Error(SCANNER_JOB_RUNNING);
-		next = [summarizeJob(job), ...jobs.filter((item) => item.id !== job.id)].slice(0, MAX_JOBS);
+		if (jobs.some((item) => isLiveRunningJob(item))) throw new Error(SCANNER_JOB_RUNNING);
+		const kept = jobs.filter((item) => item.id !== job.id && item.status !== "running");
+		next = [summarizeJob(job), ...kept].slice(0, MAX_JOBS);
 		return { ...metadata, category: "scanner", jobs: next };
 	});
+	if (!saved) throw new Error(SCANNER_CONNECTOR_NOT_FOUND);
 	return next;
 }
 

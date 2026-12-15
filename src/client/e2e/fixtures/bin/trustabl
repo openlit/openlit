@@ -4,7 +4,9 @@
  * version text are recorded from Trustabl 0.1.8.
  *
  * `scan <url>` reads the fixture repository and `scan <dir>` that directory,
- * so a fixed file stops being reported. Any other command is answered by
+ * so a fixed file stops being reported. A scan must ask for JSON and a URL
+ * must be FIXTURE_URL (the e2e helpers' SCAN_TARGET), so a wrong invocation
+ * fails instead of passing on the canned report. Any other command is answered by
  * `e2e/fixtures/cli/commands/<command>.js` when it exists: a function of
  * `(args, cli)` that returns `{ stdout, stderr, code, delayMs }`. Commands run
  * with an env allowlist may not see `E2E_STATE_DIR`, so specs steer the CLI
@@ -18,6 +20,7 @@ const CLI = join(__dirname, "..", "cli");
 const FIXTURE_REPO = join(__dirname, "..", "repo");
 const STATE = process.env.E2E_STATE_DIR || join(__dirname, "..", "..", "..", ".e2e-state");
 const AGENT_FILE = "research-agent/research_agent/agent.py";
+const FIXTURE_URL = "https://github.com/anthropics/claude-agent-sdk-demos";
 
 const fixture = (name) => readFileSync(join(CLI, name), "utf8");
 
@@ -99,7 +102,15 @@ function respond(args) {
 		return { stdout: fixture("scan-help.txt") };
 	}
 	if (command === "scan") {
-		const root = /^https?:\/\//.test(sub) ? FIXTURE_REPO : resolve(sub);
+		const format = args.indexOf("--format");
+		if (format < 0 || args[format + 1] !== "json") {
+			return { stderr: "trustabl e2e fixture: scan must request --format json\n", code: 2 };
+		}
+		const remote = /^https?:\/\//.test(sub);
+		if (remote && sub !== FIXTURE_URL && !sub.startsWith(`${FIXTURE_URL}/tree/`)) {
+			return { stderr: `trustabl e2e fixture: unexpected target ${sub}\n`, code: 2 };
+		}
+		const root = remote ? FIXTURE_REPO : resolve(sub);
 		const report = scanReport(root);
 		return { stdout: JSON.stringify(report), code: report.findings.length ? 1 : 0 };
 	}

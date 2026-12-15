@@ -541,10 +541,9 @@ export async function runScannerJob(id: string, input: ScannerScanInput = {}) {
 		startedAt: new Date().toISOString(),
 	};
 	await startScannerJob(row.id, running);
+	let job: ScannerJob;
 	try {
-		const job = await adapter.scan(input);
-		await prependScannerJob(row.id, job);
-		return { connector, job };
+		job = await adapter.scan(input);
 	} catch (error) {
 		const failed: ScannerJob = {
 			...running,
@@ -552,7 +551,25 @@ export async function runScannerJob(id: string, input: ScannerScanInput = {}) {
 			finishedAt: new Date().toISOString(),
 			error: error instanceof Error ? error.message : SCANNER_SCAN_FAILED,
 		};
-		await prependScannerJob(row.id, failed);
+		await recordFinishedScannerJob(row.id, failed);
 		throw error;
+	}
+	await recordFinishedScannerJob(row.id, job);
+	return { connector, job };
+}
+
+// A scan that ran is reported as it ran even when saving it to the history
+// fails; the running entry it leaves behind expires instead of blocking scans.
+async function recordFinishedScannerJob(instanceId: string, job: ScannerJob) {
+	try {
+		await prependScannerJob(instanceId, job);
+	} catch (error) {
+		// Nothing to undo: the history keeps its previous state.
+		console.error("[scanner] scan history save failed", {
+			connectorId: instanceId,
+			jobId: job.id,
+			status: job.status,
+			error: error instanceof Error ? error.message : String(error),
+		});
 	}
 }

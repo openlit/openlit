@@ -28,15 +28,17 @@ jest.mock("@/lib/prisma", () => ({
 	},
 }));
 
-import { prependScannerJob, startScannerJob } from "@/lib/platform/connectors/scanner/jobs";
+import { hasRunningScannerJob, prependScannerJob, startScannerJob } from "@/lib/platform/connectors/scanner/jobs";
 import type { ScannerJob } from "@/lib/platform/connectors/scanner/types";
-import { SCANNER_JOB_RUNNING } from "@/constants/messages/en";
+import { SCANNER_CONNECTOR_NOT_FOUND, SCANNER_JOB_RUNNING } from "@/constants/messages/en";
 
 const ID = "scanner:1";
 
-function job(id: string, status: ScannerJob["status"]): ScannerJob {
-	return { id, status, target: "https://github.com/acme/app", startedAt: "2026-12-14T00:00:00.000Z" };
+function job(id: string, status: ScannerJob["status"], startedAt = new Date().toISOString()): ScannerJob {
+	return { id, status, target: "https://github.com/acme/app", startedAt };
 }
+
+const SIXTEEN_MINUTES_AGO = () => new Date(Date.now() - 16 * 60 * 1000).toISOString();
 
 function seed(jobs: ScannerJob[]) {
 	mockRows.set(ID, { id: ID, metadata: JSON.stringify({ category: "scanner", other: 1, jobs }) });
@@ -66,6 +68,23 @@ describe("scanner jobs", () => {
 		seed([job("job:a", "running")]);
 		await expect(startScannerJob(ID, job("job:b", "running"))).rejects.toThrow(SCANNER_JOB_RUNNING);
 		expect(stored().jobs.map((item) => item.id)).toEqual(["job:a"]);
+	});
+
+	it("refuses to start a scan for a deleted connector", async () => {
+		await expect(startScannerJob(ID, job("job:a", "running"))).rejects.toThrow(SCANNER_CONNECTOR_NOT_FOUND);
+	});
+
+	it("starts a scan when the running job is stale and drops it", async () => {
+		seed([job("job:stuck", "running", SIXTEEN_MINUTES_AGO())]);
+		await startScannerJob(ID, job("job:b", "running"));
+		expect(stored().jobs.map((item) => [item.id, item.status])).toEqual([["job:b", "running"]]);
+	});
+
+	it("treats only a recent running job as running", () => {
+		const raw = (startedAt: string) => JSON.stringify({ jobs: [job("job:a", "running", startedAt)] });
+		expect(hasRunningScannerJob(raw(new Date().toISOString()))).toBe(true);
+		expect(hasRunningScannerJob(raw(SIXTEEN_MINUTES_AGO()))).toBe(false);
+		expect(hasRunningScannerJob(raw("not a date"))).toBe(false);
 	});
 
 	it("replaces the running entry with the finished job and keeps other metadata", async () => {

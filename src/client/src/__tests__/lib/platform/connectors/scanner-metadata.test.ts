@@ -74,10 +74,12 @@ describe("updateScannerMetadata", () => {
 		const updateMany = jest.requireMock("@/lib/prisma").default.connectorInstance.updateMany as jest.Mock;
 		const conditionalWrite = updateMany.getMockImplementation();
 		updateMany.mockImplementation(async () => ({ count: 0 }));
+		const writesBefore = updateMany.mock.calls.length;
 		try {
 			await expect(
 				updateScannerMetadata("scanner:1", (metadata) => ({ ...metadata, jobs: [1] }))
 			).rejects.toThrow(SCANNER_METADATA_CONFLICT);
+			expect(updateMany.mock.calls.length - writesBefore).toBe(5);
 		} finally {
 			updateMany.mockImplementation(conditionalWrite);
 		}
