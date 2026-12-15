@@ -3,10 +3,13 @@ package httpserver
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	colllog "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -162,5 +165,96 @@ func TestStatsNotOnPublicHandler(t *testing.T) {
 	stats.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/stats", nil))
 	if rr.Code != http.StatusOK {
 		t.Fatalf("stats handler %d", rr.Code)
+	}
+}
+
+// OTLP/JSON encodes trace and span IDs as hex strings, as the OpenTelemetry
+// JavaScript OTLP/HTTP JSON exporter and the OTLP specification do.
+func TestJSONHexTraceAndSpanIDs(t *testing.T) {
+	const (
+		traceID  = "5b8efff798038103d269b633813fc60c"
+		spanID   = "eee19b7ec3c1b174"
+		parentID = "eee19b7ec3c1b173"
+		linkID   = "0af7651916cd43dd8448eb211c80319c"
+	)
+	body := []byte(`{"resourceSpans":[{"scopeSpans":[{"spans":[{` +
+		`"traceId":"` + traceID + `","spanId":"` + spanID + `","parentSpanId":"` + parentID + `",` +
+		`"name":"chat","kind":3,"startTimeUnixNano":"1","endTimeUnixNano":"2",` +
+		`"links":[{"traceId":"` + linkID + `","spanId":"` + spanID + `"}]}]}]}]}`)
+	var req colltrace.ExportTraceServiceRequest
+	if err := unmarshal(body, "application/json", &req); err != nil {
+		t.Fatal(err)
+	}
+	span := req.ResourceSpans[0].ScopeSpans[0].Spans[0]
+	for name, got := range map[string]struct {
+		id   []byte
+		want string
+	}{
+		"traceId":       {span.TraceId, traceID},
+		"spanId":        {span.SpanId, spanID},
+		"parentSpanId":  {span.ParentSpanId, parentID},
+		"links.traceId": {span.Links[0].TraceId, linkID},
+		"links.spanId":  {span.Links[0].SpanId, spanID},
+	} {
+		if hex.EncodeToString(got.id) != got.want {
+			t.Errorf("%s = %x, want %s", name, got.id, got.want)
+		}
+	}
+}
+
+func TestJSONHexLogRecordIDs(t *testing.T) {
+	const (
+		traceID = "5b8efff798038103d269b633813fc60c"
+		spanID  = "eee19b7ec3c1b174"
+	)
+	body := []byte(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{` +
+		`"traceId":"` + traceID + `","spanId":"` + spanID + `","body":{"stringValue":"hi"}}]}]}]}`)
+	var req colllog.ExportLogsServiceRequest
+	if err := unmarshal(body, "application/json", &req); err != nil {
+		t.Fatal(err)
+	}
+	rec := req.ResourceLogs[0].ScopeLogs[0].LogRecords[0]
+	if hex.EncodeToString(rec.TraceId) != traceID || hex.EncodeToString(rec.SpanId) != spanID {
+		t.Fatalf("log record ids = %x/%x, want %s/%s", rec.TraceId, rec.SpanId, traceID, spanID)
+	}
+}
+
+// The OTLP specification makes hex IDs case-insensitive.
+func TestJSONUppercaseHexIDs(t *testing.T) {
+	const (
+		traceID = "5b8efff798038103d269b633813fc60c"
+		spanID  = "eee19b7ec3c1b174"
+	)
+	body := []byte(`{"resourceSpans":[{"scopeSpans":[{"spans":[{` +
+		`"traceId":"` + strings.ToUpper(traceID) + `","spanId":"` + strings.ToUpper(spanID) + `","name":"x"}]}]}]}`)
+	var req colltrace.ExportTraceServiceRequest
+	if err := unmarshal(body, "application/json", &req); err != nil {
+		t.Fatal(err)
+	}
+	span := req.ResourceSpans[0].ScopeSpans[0].Spans[0]
+	if hex.EncodeToString(span.TraceId) != traceID || hex.EncodeToString(span.SpanId) != spanID {
+		t.Fatalf("ids = %x/%x, want %s/%s", span.TraceId, span.SpanId, traceID, spanID)
+	}
+}
+
+// Base64 IDs (the protojson default, used by the onboarding sample trace)
+// keep working.
+func TestJSONBase64TraceAndSpanIDs(t *testing.T) {
+	traceID, _ := hex.DecodeString("5b8efff798038103d269b633813fc60c")
+	spanID, _ := hex.DecodeString("0102030405060708")
+	req := &colltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{TraceId: traceID, SpanId: spanID, Name: "x"}}}},
+	}}}
+	body, err := protojson.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded colltrace.ExportTraceServiceRequest
+	if err := unmarshal(body, "application/json", &decoded); err != nil {
+		t.Fatal(err)
+	}
+	span := decoded.ResourceSpans[0].ScopeSpans[0].Spans[0]
+	if !bytes.Equal(span.TraceId, traceID) || !bytes.Equal(span.SpanId, spanID) {
+		t.Fatalf("ids = %x/%x, want %x/%x", span.TraceId, span.SpanId, traceID, spanID)
 	}
 }
