@@ -293,6 +293,11 @@ export interface ScannerAdapterFactory {
 	type: string;
 	create(descriptor: ScannerSourceDescriptor): ScannerAdapter;
 	describe(): ScannerTypeDescriptor;
+	/**
+	 * Runtime info the type's CLI reports beyond the scan schema, probed with
+	 * the same binary and version, such as the skill command's schema.
+	 */
+	describeRuntime?(bin: string, version: string): Promise<Pick<ScannerRuntimeInfo, "forge">>;
 }
 
 export class UnsupportedScannerCapabilityError extends Error {

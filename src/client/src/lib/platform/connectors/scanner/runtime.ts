@@ -6,7 +6,7 @@ import { scannerCliSchemaFromHelp, type ScannerCliSchema } from "./cli-schema";
 import { getScannerProcessRunner } from "./process";
 import { compareScannerVersions, normalizeScannerVersion } from "./release";
 import type { ScannerRuntimeInfo } from "./types";
-import { __resetForgeSchemaCacheForTests, describeForgeSchema } from "./trustabl/forge-runtime";
+import { getScannerAdapterFactory } from "./registry";
 
 export const TRUSTABL_FALLBACK_VERSION = "v0.1.8";
 /** @deprecated Use TRUSTABL_FALLBACK_VERSION. Kept for adapter tests and descriptors. */
@@ -79,7 +79,6 @@ export async function resolveTrustablBinary(
 
 export function __resetScannerCliSchemaCacheForTests(): void {
 	schemaCache.clear();
-	__resetForgeSchemaCacheForTests();
 }
 
 async function describeScanSchema(bin: string, version?: string | null): Promise<ScannerCliSchema | undefined> {
@@ -110,6 +109,15 @@ async function describeScanSchema(bin: string, version?: string | null): Promise
 		return schema;
 	} catch {
 		return undefined;
+	}
+}
+
+/** Runtime info the registered type adds; empty when it adds none or its probe fails. */
+async function describeRuntimeExtras(bin: string, version: string): Promise<Pick<ScannerRuntimeInfo, "forge">> {
+	try {
+		return (await getScannerAdapterFactory("trustabl")?.describeRuntime?.(bin, version)) ?? {};
+	} catch {
+		return {};
 	}
 }
 
@@ -152,7 +160,7 @@ export async function probeTrustablRuntime(latestTag?: string): Promise<ScannerR
 	const schemaVersion =
 		resolved.binaryVersion || (installedVersion ? `v${installedVersion}` : reported);
 	const schema = await describeScanSchema(resolved.bin, schemaVersion);
-	const forge = await describeForgeSchema(resolved.bin, schemaVersion);
+	const extras = await describeRuntimeExtras(resolved.bin, schemaVersion);
 	return {
 		installed: true,
 		version: reported,
@@ -161,7 +169,7 @@ export async function probeTrustablRuntime(latestTag?: string): Promise<ScannerR
 		latestVersion,
 		upgradeAvailable: Boolean(latest) && compareScannerVersions(installedVersion, latest) < 0,
 		schema,
-		forge,
+		...extras,
 	};
 }
 

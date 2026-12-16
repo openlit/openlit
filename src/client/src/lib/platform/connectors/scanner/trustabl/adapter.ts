@@ -47,7 +47,7 @@ import {
 	isScanJobForRepo,
 	latestScanJobForRepo,
 } from "./forge-policies";
-import { withEmptyForgeDir } from "./forge-runtime";
+import { describeForgeSchema, withEmptyForgeDir } from "./forge-runtime";
 import { parseForgeCheckOutput, parseForgeSkill } from "./forge-skill";
 import {
 	SCANNER_FORGE_EMPTY_OUTPUT,
@@ -385,5 +385,8 @@ export const trustablAdapterFactory: ScannerAdapterFactory = {
 			docsUrl: "https://github.com/trustabl/trustabl",
 			pinnedVersion: TRUSTABL_PINNED_VERSION,
 		};
+	},
+	async describeRuntime(bin: string, version: string) {
+		return { forge: await describeForgeSchema(bin, version) };
 	},
 };

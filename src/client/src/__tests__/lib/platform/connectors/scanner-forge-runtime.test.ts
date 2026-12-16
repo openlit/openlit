@@ -1,3 +1,8 @@
+// The adapter module reads Vault secrets through the session; the probes never do.
+jest.mock("@/lib/platform/connectors/datasource/http/secret", () => ({
+	resolveSourceSecret: jest.fn(),
+}));
+
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +15,11 @@ import {
 	__resetForgeSchemaCacheForTests,
 	describeForgeSchema,
 } from "@/lib/platform/connectors/scanner/trustabl/forge-runtime";
+import {
+	__resetScannerRegistryForTests,
+	registerScannerAdapterFactory,
+} from "@/lib/platform/connectors/scanner/registry";
+import { trustablAdapterFactory } from "@/lib/platform/connectors/scanner/trustabl/adapter";
 import {
 	__resetScannerProcessRunnerForTests,
 	setScannerProcessRunnerForTests,
@@ -33,9 +43,12 @@ describe("Trustabl runtime forge schema", () => {
 		process.env.TRUSTABL_BIN = bin;
 		process.env.OPENLIT_RUNTIME_CACHE = join(root, "cache");
 		__resetScannerCliSchemaCacheForTests();
+		__resetForgeSchemaCacheForTests();
+		registerScannerAdapterFactory(trustablAdapterFactory);
 	});
 
 	afterEach(() => {
+		__resetScannerRegistryForTests();
 		__resetScannerProcessRunnerForTests();
 		process.env.TRUSTABL_BIN = previousBin;
 		process.env.OPENLIT_RUNTIME_CACHE = previousCache;
@@ -126,6 +139,15 @@ describe("Trustabl runtime forge schema", () => {
 		__resetForgeSchemaCacheForTests();
 		await describeForgeSchema("/opt/trustabl", "v0.1.8");
 		expect(helpCalls()).toBe(3);
+	});
+
+	it("probes no forge schema when no registered type describes one", async () => {
+		__resetScannerRegistryForTests();
+		const calls = fakeCli(() => ({ exitCode: 0, stdout: FORGE_HELP, stderr: "" }));
+		const runtime = await probeTrustablRuntime();
+		expect(runtime.installed).toBe(true);
+		expect(runtime).not.toHaveProperty("forge");
+		expect(calls.some((call) => call.argv[0] === "forge")).toBe(false);
 	});
 
 	it("omits the forge schema when the CLI has no forge command", async () => {

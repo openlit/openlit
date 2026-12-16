@@ -63,6 +63,7 @@ import {
 	type ScannerProcessRunInput,
 } from "@/lib/platform/connectors/scanner/process";
 import { __resetScannerCliSchemaCacheForTests } from "@/lib/platform/connectors/scanner/runtime";
+import { __resetForgeSchemaCacheForTests } from "@/lib/platform/connectors/scanner/trustabl/forge-runtime";
 import {
 	SCANNER_CONNECTOR_NOT_FOUND,
 	SCANNER_FORGE_EXTRAS_INVALID,
@@ -127,6 +128,7 @@ describe("Trustabl Forge API integration", () => {
 		process.env.TRUSTABL_BIN = join(root, "trustabl");
 		process.env.OPENLIT_RUNTIME_CACHE = join(root, "cache");
 		__resetScannerCliSchemaCacheForTests();
+		__resetForgeSchemaCacheForTests();
 		mockProjectId.current = "proj-1";
 		calls = [];
 		fakeTrustabl(calls);
