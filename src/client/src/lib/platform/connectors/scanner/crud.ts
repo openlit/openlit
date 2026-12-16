@@ -99,7 +99,7 @@ export type ScannerConnectorPublic = {
 };
 
 /** Metadata keys served by their own routes, never in the connector payload. */
-const PRIVATE_METADATA_KEYS = ["jobs"];
+const PRIVATE_METADATA_KEYS = ["jobs", "enrichRuns"];
 
 function publicConnectorMetadata(raw: string): string {
 	const parsed = parseJsonObject(raw);

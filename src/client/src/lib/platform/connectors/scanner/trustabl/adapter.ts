@@ -15,9 +15,15 @@ import {
 	scannerCloneTarget,
 	scannerRefFromTarget,
 } from "../target";
+import { runTrustablEnrich } from "./enrich";
+import { TRUSTABL_ENRICH_PROVIDERS, isTrustablSecretFinding } from "./enrich-providers";
 import type {
 	ScannerAdapterFactory,
 	ScannerCapabilities,
+	ScannerEnrichProviderSpec,
+	ScannerEnrichRequest,
+	ScannerEnrichRun,
+	ScannerFinding,
 	ScannerJob,
 	ScannerRuntimeInfo,
 	ScannerScanInput,
@@ -34,6 +40,7 @@ const TRUSTABL_CAPABILITIES: ScannerCapabilities = {
 	install: true,
 	scan: true,
 	listFindings: true,
+	enrich: true,
 };
 
 const SCAN_TIMEOUT_MS = 8 * 60 * 1000;
@@ -174,6 +181,26 @@ export class TrustablAdapter extends BaseScannerAdapter {
 			report: parsed.report,
 			cliVersion,
 		};
+	}
+
+	async enrich(request: ScannerEnrichRequest): Promise<Partial<ScannerEnrichRun>> {
+		const runtime = await probeTrustablRuntime();
+		const resolved = runtime.installed ? await resolveTrustablBinary() : null;
+		if (!resolved) throw new Error(SCANNER_RUNTIME_NOT_INSTALLED);
+		return runTrustablEnrich(request, { bin: resolved.bin, schema: runtime.schema });
+	}
+
+	enrichProviders(): ScannerEnrichProviderSpec[] {
+		return TRUSTABL_ENRICH_PROVIDERS;
+	}
+
+	isSecretFinding(finding: Pick<ScannerFinding, "ruleId">): boolean {
+		return isTrustablSecretFinding(finding);
+	}
+
+	/** Probes the CLI only: no version lookup, unlike healthCheck. */
+	async isRuntimeInstalled(): Promise<boolean> {
+		return (await probeTrustablRuntime()).installed;
 	}
 }
 
