@@ -2957,7 +2957,7 @@ export const SCANNER_ENRICH_NOT_DETECTED = (ref: string) =>
 export const SCANNER_ENRICH_NOT_APPLIED =
 	"The model did not produce a change that could be applied to the flagged lines.";
 export const SCANNER_ENRICH_APPLIED_BY_OPENLIT = (location: string) =>
-	`Trustabl CLI declined --apply for ${location}; OpenLIT applied the model's change to the review copy and re-checked it.`;
+	`The scanner CLI declined --apply for ${location}; OpenLIT applied the model's change to the review copy and re-checked it.`;
 export const SCANNER_ENRICH_STILL_DETECTED = (ruleId: string, attempts: number) =>
 	`${ruleId} is still detected after ${attempts === 1 ? "1 attempt" : `${attempts} attempts`}.`;
 export const SCANNER_ENRICH_PROVIDER_FAILED = "The LLM provider rejected the request.";
