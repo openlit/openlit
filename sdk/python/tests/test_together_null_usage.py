@@ -49,14 +49,14 @@ def _together_instance():
 
 def _wrapper(factory, tracer):
     return factory(
-        "test-version",
-        "test-env",
-        "test-app",
-        tracer,
-        {},
-        True,
-        None,
-        True,
+        version="test-version",
+        environment="test-env",
+        application_name="test-app",
+        tracer=tracer,
+        pricing_info={},
+        capture_message_content=True,
+        metrics=None,
+        disable_metrics=True,
     )
 
 
