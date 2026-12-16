@@ -358,7 +358,8 @@ func emitOneAssistantTurn(in normalize.Input, p claudePayload, t coalescedTurn) 
 	if t.msg.Model != "" {
 		rate := pricing.Lookup(t.msg.Model)
 		// Anthropic prompt caching has *two* rates: cache reads (~10%
-		// of input) and cache writes (~125% of input). Pass them
+		// of input on most models, less on some Claude 5 models) and
+		// cache writes (~125% of input). Pass them
 		// through separately so the pricing layer can apply the
 		// correct premium — bundling them under the read rate
 		// silently under-bills cache-write-heavy turns by up to 12x.
