@@ -6,6 +6,7 @@ import { scannerCliSchemaFromHelp, type ScannerCliSchema } from "./cli-schema";
 import { getScannerProcessRunner } from "./process";
 import { compareScannerVersions, normalizeScannerVersion } from "./release";
 import type { ScannerRuntimeInfo } from "./types";
+import { __resetForgeSchemaCacheForTests, describeForgeSchema } from "./trustabl/forge-runtime";
 
 export const TRUSTABL_FALLBACK_VERSION = "v0.1.8";
 /** @deprecated Use TRUSTABL_FALLBACK_VERSION. Kept for adapter tests and descriptors. */
@@ -78,6 +79,7 @@ export async function resolveTrustablBinary(
 
 export function __resetScannerCliSchemaCacheForTests(): void {
 	schemaCache.clear();
+	__resetForgeSchemaCacheForTests();
 }
 
 async function describeScanSchema(bin: string, version?: string | null): Promise<ScannerCliSchema | undefined> {
@@ -147,10 +149,10 @@ export async function probeTrustablRuntime(latestTag?: string): Promise<ScannerR
 	}
 	const installedVersion = normalizeScannerVersion(reported);
 	const latest = normalizeScannerVersion(latestVersion);
-	const schema = await describeScanSchema(
-		resolved.bin,
-		resolved.binaryVersion || (installedVersion ? `v${installedVersion}` : reported)
-	);
+	const schemaVersion =
+		resolved.binaryVersion || (installedVersion ? `v${installedVersion}` : reported);
+	const schema = await describeScanSchema(resolved.bin, schemaVersion);
+	const forge = await describeForgeSchema(resolved.bin, schemaVersion);
 	return {
 		installed: true,
 		version: reported,
@@ -159,6 +161,7 @@ export async function probeTrustablRuntime(latestTag?: string): Promise<ScannerR
 		latestVersion,
 		upgradeAvailable: Boolean(latest) && compareScannerVersions(installedVersion, latest) < 0,
 		schema,
+		forge,
 	};
 }
 
