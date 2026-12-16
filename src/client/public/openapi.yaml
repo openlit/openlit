@@ -1509,9 +1509,10 @@ paths:
       summary: List scanner connectors and scan jobs
       description: |
         Return scanner connectors for the current project and environment, including
-        recent scan jobs and their findings. Use this to read the data of a scan after
-        `POST /api/scanners/{id}/scan`. Jobs are environment-scoped. Secrets are never
-        returned.
+        recent scan jobs and their findings, recent pre-coding skill runs (without skill content),
+        and the capabilities of each connector type. Use this to read the data of a scan
+        after `POST /api/scanners/{id}/scan`. Jobs are environment-scoped. Secrets are
+        never returned.
       security:
         - ApiKeyAuth: []
       parameters:
@@ -1572,6 +1573,173 @@ paths:
           $ref: '#/components/responses/BadRequestError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+
+  /api/scanners/{id}/forge:
+    post:
+      tags:
+        - Scanner
+      summary: Generate a pre-coding skill
+      description: |
+        Generate a pre-coding `SKILL.md` with the connector's scanner CLI from the
+        rules for the selected policies. The repository is not cloned: when
+        `policies` is omitted, OpenLIT uses the policies found by the latest succeeded
+        scan of the same repository. The target must be an
+        `https://github.com/owner/repo` URL and defaults to the connector setting.
+
+        The response is `{ connector, run }`: the finished run without the skill content.
+        Read the content with `GET /api/scanners/{id}/forge/{runId}`. A run takes up to
+        120 seconds. A second skill run is rejected with HTTP 409 while one is already
+        running on the same connector.
+
+        `connector` is read before the run is saved, so its `forgeRuns` does not include
+        this run. Use `run` for the result.
+
+        A run that fails inside the Trustabl CLI still returns HTTP 200: the run is
+        recorded and its `status` is `failed` or `runtime-missing`, with the reason in
+        `run.error`. Failures of this kind include a missing CLI, a CLI that cannot generate
+        skills, a nonzero exit, a timeout, empty output, and output over 512 KB. Always
+        check `run.status` before reading the skill. HTTP 400 is only returned when the
+        request or its preconditions are rejected, as listed under the 400 response.
+
+        Every error body is a JSON object `{ "err": "..." }`, plus `run` when a failed
+        run was recorded. There are no bare string bodies.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OpenLitOrganisationId'
+        - $ref: '#/components/parameters/OpenLitProjectId'
+        - $ref: '#/components/parameters/OpenLitEnvironment'
+        - $ref: '#/components/parameters/ScannerConnectorId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScannerForgeRequest'
+      responses:
+        '200':
+          description: The connector and the recorded run. `connector` is read before the run is saved, so its `forgeRuns` does not include this run; use `run`. The HTTP status is 200 even when the run failed inside the Trustabl CLI, so check `run.status` (`succeeded`, `failed`, or `runtime-missing`) and read `run.error` when it is not `succeeded`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgeResponse'
+        '400':
+          description: |
+            The request or its preconditions were rejected. The body is `{err}`, or `{err, run}` when a failed run was recorded:
+
+            - A body that is not valid JSON or not a JSON object (`null`, an array, a string, or a number) returns `{err}`.
+            - Invalid policies (more than 32, or ids that do not match the pattern) return `{err}`.
+            - An invalid file name, rules ref, or target, `extras` that is not an object or has a flag the installed CLI does not accept, no policies (none sent and no scan to take them from), or a connector type that does not support pre-coding skills return `{err}`.
+            - A policy the installed CLI does not accept returns `{err, run}` with the recorded failed `run`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgeError'
+        '401':
+          $ref: '#/components/responses/ScannerForgeUnauthorized'
+        '404':
+          $ref: '#/components/responses/ScannerForgeNotFound'
+        '409':
+          description: |
+            A skill run is already running on the connector, or the scanner history changed while the run was saved. The body is `{err}`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgeError'
+        '500':
+          $ref: '#/components/responses/ScannerForgeServerError'
+
+  /api/scanners/{id}/forge/{runId}:
+    get:
+      tags:
+        - Scanner
+      summary: Get a pre-coding skill run
+      description: Return one pre-coding skill run, including the generated `SKILL.md` in `content`. `content` is kept for the newest 3 runs that have a skill, and only for the newest succeeded run of each repository. Older runs omit `content`; the UI shows them as no longer stored. Regenerate to get an older skill again.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OpenLitOrganisationId'
+        - $ref: '#/components/parameters/OpenLitProjectId'
+        - $ref: '#/components/parameters/OpenLitEnvironment'
+        - $ref: '#/components/parameters/ScannerConnectorId'
+        - $ref: '#/components/parameters/ScannerForgeRunId'
+      responses:
+        '200':
+          description: Pre-coding skill run with content.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run:
+                    $ref: '#/components/schemas/ScannerForgeRun'
+        '400':
+          description: '`runId` is not a skill run id. The body is `{err}`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgeError'
+        '401':
+          $ref: '#/components/responses/ScannerForgeUnauthorized'
+        '404':
+          $ref: '#/components/responses/ScannerForgeNotFound'
+        '500':
+          $ref: '#/components/responses/ScannerForgeServerError'
+
+  /api/scanners/{id}/forge/{runId}/check:
+    get:
+      tags:
+        - Scanner
+      summary: Check whether a pre-coding skill is current
+      description: |
+        Check the stored skill against the current rules with the connector's scanner
+        CLI. `current` means the skill was generated from the current rules, `stale`
+        means the rules changed (regenerate it), and `error` means the check could not
+        run. A check takes up to 60 seconds. A run whose skill is no longer stored
+        returns 400.
+
+        A `current` or `stale` result is reused for up to 10 minutes per server, so
+        repeated reads do not run the CLI again; an `error` result is not kept. At most
+        2 checks run at once on a server. Another check is refused with HTTP 429 and
+        `Too many skill checks are running. Try again in a minute.`
+
+        Every error body is a JSON object `{ "err": "..." }`.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OpenLitOrganisationId'
+        - $ref: '#/components/parameters/OpenLitProjectId'
+        - $ref: '#/components/parameters/OpenLitEnvironment'
+        - $ref: '#/components/parameters/ScannerConnectorId'
+        - $ref: '#/components/parameters/ScannerForgeRunId'
+      responses:
+        '200':
+          description: Check result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  check:
+                    $ref: '#/components/schemas/ScannerForgeCheck'
+        '400':
+          description: '`runId` is not a skill run id, the run''s skill is no longer stored so there is nothing to check, or the connector type does not support pre-coding skills. The body is `{err}`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgeError'
+        '401':
+          $ref: '#/components/responses/ScannerForgeUnauthorized'
+        '404':
+          $ref: '#/components/responses/ScannerForgeNotFound'
+        '429':
+          description: 'Too many skill checks are running on this server. The body is `{ "err": "Too many skill checks are running. Try again in a minute." }`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgeError'
+        '500':
+          $ref: '#/components/responses/ScannerForgeServerError'
 
   /api/scanners/findings:
     get:
@@ -1642,6 +1810,23 @@ components:
       schema:
         type: string
         example: production
+    ScannerConnectorId:
+      name: id
+      in: path
+      required: true
+      description: Scanner connector ID (`scanner:<uuid>`).
+      schema:
+        type: string
+        example: scanner:3f1c9a2b-4d6e-4a11-9c8f-1b2a3c4d5e6f
+    ScannerForgeRunId:
+      name: runId
+      in: path
+      required: true
+      description: Skill run ID (`forge:<uuid>`).
+      schema:
+        type: string
+        pattern: '^forge:[A-Za-z0-9_-]+$'
+        example: forge:7d2e4b1a-0c3f-4e5d-8a9b-6c7d8e9f0a1b
     OpenLitProjectIdOptional:
       name: x-openlit-project-id
       in: header
@@ -2192,6 +2377,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ScannerJob'
+        forgeRuns:
+          type: array
+          description: Recent pre-coding skill runs, without skill content.
+          items:
+            $ref: '#/components/schemas/ScannerForgeRun'
+        capabilities:
+          $ref: '#/components/schemas/ScannerCapabilities'
+
+    ScannerCapabilities:
+      type: object
+      description: What the scanner connector type supports.
+      properties:
+        install:
+          type: boolean
+        scan:
+          type: boolean
+        listFindings:
+          type: boolean
+        forge:
+          type: boolean
 
     ScannerListResponse:
       type: object
@@ -2208,6 +2413,197 @@ components:
           $ref: '#/components/schemas/ScannerConnector'
         job:
           $ref: '#/components/schemas/ScannerJob'
+
+    ScannerForgeRequest:
+      type: object
+      description: |
+        Optional skill overrides. The body must be a JSON object. Omit `policies` to use
+        the policies from the latest succeeded scan of the repository. String values are
+        trimmed and cut to 500 characters. Policy ids are trimmed, lowercased and
+        de-duplicated before the pattern and the 32-id limit are applied.
+      properties:
+        target:
+          type: string
+          description: GitHub repository URL. Falls back to the connector setting.
+          example: https://github.com/acme/checkout-agent
+        policies:
+          description: Policy ids, as an array or a comma-separated string. Ids are lowercased and de-duplicated.
+          oneOf:
+            - type: array
+              maxItems: 32
+              items:
+                type: string
+                pattern: '^[a-z][a-z0-9_]{0,62}$'
+            - type: string
+              example: claude_sdk,mcp
+          example: [claude_sdk, mcp]
+        rulesRef:
+          type: string
+          description: Rules branch or tag (`--rules-ref`).
+        fileName:
+          type: string
+          description: File name for display and download. Defaults to `SKILL.md`. Must not start with a dot or contain folders.
+          pattern: '^[A-Za-z0-9._-]{1,100}\.md$'
+          example: SKILL.md
+        sourceJobId:
+          type: string
+          description: Scan job the policies came from, recorded on the run.
+        extras:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: boolean
+          description: Other `trustabl forge` flags reported by the installed CLI, keyed in camelCase. Keys and values that are not accepted are ignored.
+
+    ScannerForgeRun:
+      type: object
+      properties:
+        id:
+          type: string
+          example: forge:3f1c9a2b-4d6e-4a11-9c8f-1b2a3c4d5e6f
+        status:
+          type: string
+          enum: [running, succeeded, failed, runtime-missing]
+          description: Check this on the POST response. `failed` and `runtime-missing` come back with HTTP 200 and the reason in `error`.
+        target:
+          type: string
+        policies:
+          type: array
+          items:
+            type: string
+        policySource:
+          type: object
+          properties:
+            kind:
+              type: string
+              enum: [scan, manual]
+            jobId:
+              type: string
+            scannedAt:
+              type: string
+              format: date-time
+        rulesRef:
+          type: string
+        fileName:
+          type: string
+        extras:
+          type: object
+          description: Extra `trustabl forge` flags the run used.
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: boolean
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        durationMs:
+          type: integer
+        exitCode:
+          type: integer
+        error:
+          type: string
+          description: Why the run did not succeed. Set when `status` is `failed` or `runtime-missing`.
+        cliVersion:
+          type: string
+          example: v0.1.8
+        command:
+          type: string
+          example: trustabl forge --policy claude_sdk,mcp
+        summary:
+          type: object
+          description: Stats read from the generated skill.
+          properties:
+            name:
+              type: string
+            description:
+              type: string
+            stamp:
+              type: object
+              properties:
+                generated:
+                  type: string
+                rulesSha:
+                  type: string
+                schema:
+                  type: string
+                sdks:
+                  type: array
+                  items:
+                    type: string
+            ruleCount:
+              type: integer
+            severityCounts:
+              type: object
+              properties:
+                critical:
+                  type: integer
+                high:
+                  type: integer
+                medium:
+                  type: integer
+                low:
+                  type: integer
+            sections:
+              type: array
+              items:
+                type: object
+                properties:
+                  title:
+                    type: string
+                  ruleCount:
+                    type: integer
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title:
+                          type: string
+                        ruleCount:
+                          type: integer
+            lineCount:
+              type: integer
+            byteLength:
+              type: integer
+        content:
+          type: string
+          description: Generated SKILL.md. Only returned by `GET /api/scanners/{id}/forge/{runId}`.
+
+    ScannerForgeCheck:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [current, stale, error]
+        message:
+          type: string
+          example: "outdated: generated from ab52af6, current rules are 9eca09d"
+        checkedAt:
+          type: string
+          format: date-time
+
+    ScannerForgeResponse:
+      type: object
+      description: Returned with HTTP 200 whether or not the run succeeded. Check `run.status`.
+      properties:
+        connector:
+          $ref: '#/components/schemas/ScannerConnector'
+        run:
+          $ref: '#/components/schemas/ScannerForgeRun'
+
+    ScannerForgeError:
+      type: object
+      description: Error body of the pre-coding skill routes. `run` is set only when a failed run was recorded.
+      required: [err]
+      properties:
+        err:
+          type: string
+        run:
+          $ref: '#/components/schemas/ScannerForgeRun'
 
     ScannerFindingsResponse:
       type: object
@@ -2245,6 +2641,24 @@ components:
           example: /scanner?connectorId=scanner%3Aabc&jobId=job%3A1
 
   responses:
+    ScannerForgeUnauthorized:
+      description: 'There is no signed-in user. The body is `{ "err": "Unauthorized" }`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ScannerForgeError'
+    ScannerForgeNotFound:
+      description: The connector is not in the current project, or, on the run routes, the run does not exist. The body is `{err}`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ScannerForgeError'
+    ScannerForgeServerError:
+      description: Any other failure, including a connector whose type has no adapter. The message does not include internal details. The body is `{err}`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ScannerForgeError'
     UnauthorizedError:
       description: Authentication failed or credentials missing.
       content:
