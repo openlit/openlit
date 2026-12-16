@@ -459,6 +459,46 @@ def _apply_preflight(
     return updated_kwargs, _merge_results(combined_result, slot_result)
 
 
+def _apply_postflight_slots(
+    pipeline: Pipeline,
+    slots: List[Tuple[Any, str, str]],
+    aggregate_result: PipelineResult,
+) -> None:
+    """Evaluate every output text field on its own and write redactions back.
+
+    ``slots`` holds ``(target, attribute, text)`` triples. A deny in any slot
+    raises. When the aggregate result redacted text that no single slot
+    matched, the match only exists in the joined text, so it cannot be written
+    back in place; fail closed instead of returning it unredacted.
+    """
+    redacted_any = False
+    for target, attribute, text in slots:
+        slot_result = pipeline.evaluate(text, phase="postflight")
+        if slot_result.action == GuardAction.DENY:
+            raise GuardDeniedError(slot_result)
+        if (
+            slot_result.action == GuardAction.REDACT
+            and slot_result.transformed_text is not None
+        ):
+            try:
+                setattr(target, attribute, slot_result.transformed_text)
+                redacted_any = True
+            except Exception:
+                logger.warning(
+                    "Postflight redaction could not be applied", exc_info=True
+                )
+    if (
+        aggregate_result.action == GuardAction.REDACT
+        and aggregate_result.transformed_text is not None
+        and not redacted_any
+    ):
+        raise GuardDeniedError(
+            PipelineResult(
+                action=GuardAction.DENY, results=aggregate_result.results
+            )
+        )
+
+
 def _apply_postflight(
     pipeline: Pipeline,
     response: Any,
@@ -475,6 +515,26 @@ def _apply_postflight(
     result = pipeline.evaluate(output_text, phase="postflight")
     if result.action == GuardAction.DENY:
         raise GuardDeniedError(result)
+
+    output = getattr(response, "output", None)
+    if extract_output is _extract_openai_output and isinstance(output, list):
+        # OpenAI Responses nest their text one level deeper than chat
+        # completions, so the aggregate redaction has no single field to land
+        # in. Evaluate every output block and string item content on its own
+        # and write the redacted text back where it came from.
+        slots: List[Tuple[Any, str, str]] = []
+        for item in output:
+            item_content = getattr(item, "content", None)
+            if isinstance(item_content, str):
+                slots.append((item, "content", item_content))
+            elif isinstance(item_content, list):
+                for block in item_content:
+                    text = getattr(block, "text", None)
+                    if isinstance(text, str):
+                        slots.append((block, "text", text))
+        if slots:
+            _apply_postflight_slots(pipeline, slots, result)
+            return response
 
     content = getattr(response, "content", None)
     blocks = (
