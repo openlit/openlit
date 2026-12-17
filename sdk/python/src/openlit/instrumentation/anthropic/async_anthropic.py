@@ -128,7 +128,7 @@ def async_messages(
     Generates a telemetry wrapper for Anthropic AsyncMessages.create calls.
     """
 
-    class TracedAsyncStream:
+    class TracedAsyncStream:  # pylint: disable=too-many-instance-attributes
         """
         Wrapper for async streaming responses to collect telemetry.
         """
@@ -168,6 +168,7 @@ def async_messages(
             self._event_provider = event_provider
             self._streaming_response_processed = False
             self._streaming_failed = False
+            self._parsed_stream = None
 
         async def __aenter__(self):
             await self.__wrapped__.__aenter__()
@@ -190,6 +191,39 @@ def async_messages(
         def __class__(self):
             """Report the wrapped SDK stream class to keep isinstance() checks working (#1704)."""
             return self.__wrapped__.__class__
+
+        def parse(self, *args, **kwargs):
+            """Trace the stream that a raw response parses into.
+
+            `with_raw_response` and `with_streaming_response` return the SDK's
+            response object, and the caller reads the events from `parse()`,
+            which bypasses `__anext__` here. Wrap that stream with the same span.
+            The legacy raw response of older SDKs parses synchronously.
+            """
+            parsed = self.__wrapped__.parse(*args, **kwargs)
+            if inspect.isawaitable(parsed):
+
+                async def traced_parse():
+                    return self._trace_parsed(await parsed)
+
+                return traced_parse()
+            return self._trace_parsed(parsed)
+
+        def _trace_parsed(self, parsed):
+            if not hasattr(parsed, "__anext__"):
+                return parsed
+            if self._parsed_stream is None:
+                self._parsed_stream = TracedAsyncStream(
+                    parsed,
+                    self._span,
+                    self._span_name,
+                    self._kwargs,
+                    self._server_address,
+                    self._server_port,
+                    self._event_provider,
+                )
+                self._parsed_stream._start_time = self._start_time
+            return self._parsed_stream
 
         def __getattr__(self, name):
             """Delegate attribute access to the wrapped object."""
@@ -215,6 +249,9 @@ def async_messages(
 
         def _finalize_streaming_span(self, error=None):
             """Complete and end the span exactly once (see the sync twin)."""
+            if self._parsed_stream is not None:
+                self._parsed_stream._finalize_streaming_span(error)
+                return
             if self._streaming_response_processed:
                 return
             self._streaming_response_processed = True
