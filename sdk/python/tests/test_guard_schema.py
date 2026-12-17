@@ -219,3 +219,11 @@ def test_default_mode_still_denies_schema_mismatch():
 
     assert result.action == GuardAction.DENY
     assert result.classification == "schema_mismatch"
+
+
+def test_redact_action_is_rejected():
+    """Schema cannot transform text, so redact is a config error."""
+    from openlit.guard._base import GuardConfigError
+
+    with pytest.raises(GuardConfigError, match="does not support action='redact'"):
+        Schema(action="redact")
