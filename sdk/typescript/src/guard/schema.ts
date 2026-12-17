@@ -31,7 +31,7 @@ function validateJsonSchema(
     }
   }
 
-  if (schemaType === 'object' && typeof data === 'object' && data !== null && !Array.isArray(data)) {
+  if ((!schemaType || schemaType === 'object') && typeof data === 'object' && data !== null && !Array.isArray(data)) {
     const dataObj = data as Record<string, unknown>;
     const required = (schema.required as string[]) || [];
     for (const fieldName of required) {
@@ -49,7 +49,7 @@ function validateJsonSchema(
     }
   }
 
-  if (schemaType === 'array' && Array.isArray(data)) {
+  if ((!schemaType || schemaType === 'array') && Array.isArray(data)) {
     const itemsSchema = schema.items as Record<string, unknown> | undefined;
     if (itemsSchema) {
       for (let i = 0; i < data.length; i++) {
