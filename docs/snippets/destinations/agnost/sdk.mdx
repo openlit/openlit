@@ -25,9 +25,10 @@
           ```
 
           Set these environment variables:
-          ```shell
+          ```bash
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.agnost.ai"
           export OTEL_EXPORTER_OTLP_HEADERS="X-Agnost-Project-ID=YOUR_PROJECT_ID"
+          export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
           ```
 
           Replace `YOUR_PROJECT_ID` with your Agnost AI project ID.
@@ -42,7 +43,7 @@
 
         <Tabs>
           <Tab title="CLI Arguments">
-          ```shell
+          ```bash
           openlit-instrument \
             --otlp-endpoint "https://otel.agnost.ai" \
             --otlp-headers "X-Agnost-Project-ID=YOUR_PROJECT_ID" \
@@ -55,9 +56,10 @@
           </Tab>
 
           <Tab title="Environment Variables">
-          ```shell
+          ```bash
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.agnost.ai"
           export OTEL_EXPORTER_OTLP_HEADERS="X-Agnost-Project-ID=YOUR_PROJECT_ID"
+          export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
           export OTEL_SERVICE_NAME="my-ai-service"
           export OTEL_DEPLOYMENT_ENVIRONMENT="production"
 
@@ -72,6 +74,10 @@
       </Tab>
     </Tabs>
 
+<Note>
+Agnost AI accepts OTLP over HTTP only. If your environment sets `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, OpenLIT switches to the gRPC exporter and the export fails, so set it to `http/protobuf` (or unset it) for every setup above.
+</Note>
+
 #### Group calls into conversations
 
 Agnost AI groups spans into conversations and users. Tag each request with [`using_attributes`](/latest/sdk/features/custom-attributes) so every span created inside it carries the conversation and user IDs:
@@ -79,8 +85,11 @@ Agnost AI groups spans into conversations and users. Tag each request with [`usi
 ```python
 import openlit
 
-with openlit.using_attributes({"gen_ai.conversation.id": "session-abc", "user.id": "user-42"}):
-    response = client.chat.completions.create(...)
+def handle_message(conversation_id: str, user_id: str, messages: list):
+    with openlit.using_attributes({"gen_ai.conversation.id": conversation_id, "user.id": user_id}):
+        return client.chat.completions.create(model="gpt-4o-mini", messages=messages)
 ```
+
+Pass the IDs of the current request, such as your chat session ID and the signed-in user's ID, so each conversation and user stays separate.
 
 Spans without a conversation ID are grouped into one conversation per trace.
