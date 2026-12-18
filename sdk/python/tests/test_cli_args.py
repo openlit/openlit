@@ -2,6 +2,7 @@
 """Tests for openlit-instrument CLI boolean flag parsing and env propagation."""
 
 import os
+from unittest.mock import patch
 
 import pytest
 
@@ -13,6 +14,68 @@ CAPTURE_ENV_VAR = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
 def parse(monkeypatch, argv):
     monkeypatch.setattr("sys.argv", ["openlit-instrument"] + argv)
     return parse_arguments()
+
+
+@pytest.mark.parametrize(
+    "option_names",
+    [
+        (
+            "--service-name",
+            "--deployment-environment",
+            "--otlp-endpoint",
+            "--disabled-instrumentors",
+        ),
+        ("--service_name", "--environment", "--otlp_endpoint", "--disabled_instrumentors"),
+    ],
+)
+def test_documented_and_legacy_cli_option_spellings(monkeypatch, option_names):
+    service_flag, environment_flag, endpoint_flag, disabled_flag = option_names
+    env = {
+        "OTEL_SERVICE_NAME": "myapp",
+        "OTEL_DEPLOYMENT_ENVIRONMENT": "production",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
+        "OPENLIT_DISABLED_INSTRUMENTORS": "chromadb,pinecone",
+    }
+    args, command = parse(
+        monkeypatch,
+        [
+            service_flag,
+            "myapp",
+            environment_flag,
+            "production",
+            endpoint_flag,
+            "http://127.0.0.1:4318",
+            disabled_flag,
+            "chromadb,pinecone",
+            "python",
+            "app.py",
+            "--service-name",
+            "target argument",
+        ],
+    )
+    assert command == ["python", "app.py", "--service-name", "target argument"]
+    with patch.dict(os.environ, clear=True):
+        set_environment_from_cli_args(args)
+        assert dict(os.environ) == env
+
+
+def test_hyphenated_boolean_aliases_share_the_existing_destinations(monkeypatch):
+    args, _ = parse(
+        monkeypatch,
+        ["--disable-batch", "--no-capture-message-content", "python", "app.py"],
+    )
+    assert args.disable_batch is True
+    assert args.capture_message_content is False
+    with pytest.raises(SystemExit):
+        parse(
+            monkeypatch,
+            [
+                "--capture-message-content",
+                "--no_capture_message_content",
+                "python",
+                "app.py",
+            ],
+        )
 
 
 class TestBooleanFlags:

@@ -57,7 +57,10 @@ Environment Variables (take precedence over CLI arguments):
     # Dynamically add CLI arguments from PARAMETER_CONFIG
     cli_params = get_cli_parameters()
     for param_name, config in cli_params.items():
-        cli_arg = f"--{param_name}"  # Use underscores like function parameters
+        cli_args = [f"--{param_name}", *config.get("cli_aliases", ())]
+        hyphenated = param_name.replace("_", "-")
+        if hyphenated != param_name:
+            cli_args.append(f"--{hyphenated}")
         cli_help = (
             f"{config.get('cli_help', '')} (equivalent to {config.get('env_var', '')})"
         )
@@ -72,10 +75,11 @@ Environment Variables (take precedence over CLI arguments):
                 # last one.
                 group = parser.add_mutually_exclusive_group()
                 group.add_argument(
-                    cli_arg, action="store_true", default=None, help=cli_help
+                    *cli_args, action="store_true", default=None, help=cli_help
                 )
                 group.add_argument(
                     f"--no_{param_name}",
+                    f"--no-{hyphenated}",
                     dest=param_name,
                     action="store_false",
                     default=None,
@@ -83,10 +87,10 @@ Environment Variables (take precedence over CLI arguments):
                 )
             else:
                 parser.add_argument(
-                    cli_arg, action="store_true", default=None, help=cli_help
+                    *cli_args, action="store_true", default=None, help=cli_help
                 )
         else:
-            parser.add_argument(cli_arg, help=cli_help)
+            parser.add_argument(*cli_args, help=cli_help)
 
     parser.add_argument("--version", action="version", version="%(prog)s 1.0.0")
 
