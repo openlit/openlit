@@ -36,9 +36,14 @@ _p(
     r"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+",
 )
 _p("twilio-api-key", r"(?<![0-9A-Za-z])SK[0-9a-fA-F]{32}[0-9A-Za-z]*")
-_p("sendgrid-api-key", r"(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}[A-Za-z0-9_-]*")
+_p(
+    "sendgrid-api-key",
+    r"(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}[A-Za-z0-9_-]*",
+)
 _p("mailgun-api-key", r"(?<![0-9A-Za-z])key-[0-9a-zA-Z]{32}[0-9A-Za-z]*")
-_p("azure-key", r"(?<![0-9A-Za-z])[0-9a-f]{32}[0-9A-Za-z]*")  # very generic; kept short to reduce FPs
+_p(
+    "azure-key", r"(?<![0-9A-Za-z])[0-9a-f]{32}[0-9A-Za-z]*"
+)  # very generic; kept short to reduce FPs
 _p("heroku-api-key", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # ---- PII ----
