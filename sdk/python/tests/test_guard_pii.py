@@ -288,14 +288,13 @@ class TestPIIRedaction:
             == "contact [REDACTED:email] or call [REDACTED:phone-us]"
         )
 
-    def test_adjacent_spans_still_redact_separately(self):
-        """Touching but non-overlapping matches are not merged into one span."""
+    def test_adjacent_secrets_leave_no_fragment(self):
+        """Touching secrets are redacted without leaving a piece of either."""
         guard = PII(action="redact")
-        result = guard.evaluate("SK" + "a" * 32 + "github_pat_" + "b" * 22)
-        assert (
-            result.transformed_text
-            == "[REDACTED:twilio-api-key][REDACTED:github-fine-grained]"
-        )
+        text = "SK" + "a" * 32 + "github_pat_" + "b" * 22
+        out = guard.evaluate(text).transformed_text or text
+        assert "[REDACTED:" in out
+        assert "a" * 8 not in out and "b" * 8 not in out, out
 
     def test_long_prompt_redacts_start_and_end(self):
         """Redaction processes the whole prompt, not just the scan prefix."""
@@ -337,3 +336,81 @@ class TestPIICustomPatterns:  # pylint: disable=too-few-public-methods
         result = guard.evaluate("Reference: INT-123456")
         assert result.action == GuardAction.DENY
         assert "internal-id" in result.classification
+
+
+# Assembled at runtime so the file contains no string that a secret scanner
+# reads as a live credential. Both still match the patterns under test.
+TWILIO_LIKE = "SK" + "0123456789abcdef" * 2
+MAILGUN_LIKE = "key-" + "0123456789abcdef" * 2
+
+
+class TestFixedLengthSecretBoundaries:
+    """A fixed-length secret pattern must never redact only part of a token.
+
+    Before the fix these patterns had no boundary at all, so a value embedded
+    in a longer run was matched by its prefix and the rest of the token stayed
+    in the output: a secret pasted with trailing characters leaked its tail,
+    and a 40-character digest came out as ``[REDACTED:azure-key]395428ab``.
+    """
+
+    @pytest.mark.parametrize(
+        "label,text,tail",
+        [
+            ("azure-key", "d41d8cd98f00b204e9800998ecf8427eTAIL", "TAIL"),
+            ("gcp-api-key", "AIzaSyA1234567890abcdefghijklmnopqrstuvXYZ", "XYZ"),
+            ("twilio-api-key", TWILIO_LIKE + "EXTRA", "EXTRA"),
+            (
+                "sendgrid-api-key",
+                "SG.abcdefghijklmnopqrstuv.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrsxyz",
+                "xyz",
+            ),
+            ("mailgun-api-key", MAILGUN_LIKE + "XYZ", "XYZ"),
+        ],
+    )
+    def test_token_is_redacted_whole(self, label, text, tail):
+        """The whole run is replaced, so no part of the value survives."""
+        guard = PII(action="redact")
+        result = guard.evaluate(text)
+        out = result.transformed_text or text
+        assert tail not in out, f"{label} left part of the token behind: {out!r}"
+        assert out != text, f"{label} was not detected at all: {out!r}"
+
+    def test_long_hex_digest_leaves_no_fragment(self):
+        """A 40-character digest is never redacted in part."""
+        guard = PII(action="redact")
+        digest = "356a192b7913b04c54574d18c28d46e6395428ab"
+        out = guard.evaluate(f"commit {digest}").transformed_text or f"commit {digest}"
+        assert "395428ab" not in out
+        assert out in {f"commit {digest}", "commit [REDACTED:azure-key]"}
+
+    def test_real_fixed_length_secret_still_detected(self):
+        """The boundaries must not stop genuine values from being caught."""
+        guard = PII(action="deny")
+        for text in (
+            "d41d8cd98f00b204e9800998ecf8427e",
+            "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+            TWILIO_LIKE,
+            MAILGUN_LIKE,
+        ):
+            assert guard.evaluate(text).action == GuardAction.DENY, text
+
+    @pytest.mark.parametrize(
+        "text,tail",
+        [
+            ("call 555-123-4567x89 now", "x89"),
+            ("call 555-123-4567 ext. 89", "89"),
+            ("dial (212) 555-0199#12", "#12"),
+        ],
+    )
+    def test_phone_number_with_extension_is_redacted_whole(self, text, tail):
+        """A number with an extension is one value and goes in full."""
+        guard = PII(action="redact")
+        out = guard.evaluate(text).transformed_text or text
+        assert tail not in out, f"extension left behind: {out!r}"
+        assert out != text
+
+    def test_ordinary_phone_number_still_detected(self):
+        """Bounding the phone pattern must not stop it matching real numbers."""
+        guard = PII(action="deny")
+        for text in ("call 555-123-4567 now", "reach me at (212) 555-0199"):
+            assert guard.evaluate(text).action == GuardAction.DENY, text
