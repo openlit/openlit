@@ -20,6 +20,7 @@ PARAMETER_CONFIG = {
         "env_var": "OTEL_DEPLOYMENT_ENVIRONMENT",
         "cli_help": "Deployment environment",
         "cli_type": str,
+        "cli_aliases": ("--deployment-environment",),
     },
     "application_name": {
         "default": "default",
