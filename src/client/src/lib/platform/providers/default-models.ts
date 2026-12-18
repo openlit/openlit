@@ -1431,7 +1431,7 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			capabilities: ["function-calling", "streaming"],
 		},
 	],
-	// Default quotes in USD per million tokens from https://api.cheaperinference.com/public/models.
+	// USD per million tokens, sampled 2026-12-18 from https://api.cheaperinference.com/public/models.
 	// These editable estimates exclude long-context and routing adjustments.
 	cheaperinference: [
 		{
@@ -1447,9 +1447,9 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			id: "gpt-5.4",
 			displayName: "GPT-5.4",
 			contextWindow: 1000000,
-			inputPricePerMToken: 1.625,
-			outputPricePerMToken: 9.75,
-			cacheReadPricePerMToken: 0.1625,
+			inputPricePerMToken: 1.7935,
+			outputPricePerMToken: 10.761,
+			cacheReadPricePerMToken: 0.17935,
 			capabilities: ["function-calling", "vision", "streaming", "thinking"],
 		},
 	],
