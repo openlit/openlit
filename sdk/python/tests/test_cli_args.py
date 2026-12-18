@@ -66,6 +66,10 @@ def test_hyphenated_boolean_aliases_share_the_existing_destinations(monkeypatch)
     )
     assert args.disable_batch is True
     assert args.capture_message_content is False
+    args, _ = parse(
+        monkeypatch, ["--capture-message-content", "python", "app.py"]
+    )
+    assert args.capture_message_content is True
     with pytest.raises(SystemExit):
         parse(
             monkeypatch,
@@ -76,6 +80,23 @@ def test_hyphenated_boolean_aliases_share_the_existing_destinations(monkeypatch)
                 "app.py",
             ],
         )
+
+
+def test_aliases_preserve_unique_option_abbreviations(monkeypatch):
+    args, command = parse(
+        monkeypatch,
+        ["--service=myapp", "--no", "python", "app.py", "--service=target"],
+    )
+    assert args.service_name == "myapp"
+    assert args.capture_message_content is False
+    assert command == ["python", "app.py", "--service=target"]
+
+
+def test_prefix_matching_distinct_options_still_fails(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as exc:
+        parse(monkeypatch, ["--otlp", "http://localhost", "python", "app.py"])
+    assert exc.value.code == 2
+    assert "ambiguous option: --otlp" in capsys.readouterr().err
 
 
 class TestBooleanFlags:

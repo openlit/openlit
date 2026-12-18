@@ -20,6 +20,17 @@ from openlit.cli.config import get_cli_parameters
 logger = logging.getLogger(__name__)
 
 
+class _AliasArgumentParser(argparse.ArgumentParser):
+    """Treat aliases for one argument as a single prefix match."""
+
+    def _get_option_tuples(self, option_string):
+        # argparse returns one tuple per spelling, with the action first.
+        matches_by_action = {}
+        for match in super()._get_option_tuples(option_string):
+            matches_by_action.setdefault(match[0], match)
+        return list(matches_by_action.values())
+
+
 def parse_arguments() -> tuple:
     """Parse command line arguments and return parsed args and target command."""
     # Build environment variables help text
@@ -30,7 +41,7 @@ def parse_arguments() -> tuple:
         help_text = config.get("cli_help", "")
         env_vars_help.append(f"  {env_var:<50} {help_text}")
 
-    parser = argparse.ArgumentParser(
+    parser = _AliasArgumentParser(
         prog="openlit-instrument",
         description="Auto-instrument Python applications with OpenLIT observability",
         formatter_class=argparse.RawDescriptionHelpFormatter,
