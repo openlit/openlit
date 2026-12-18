@@ -381,7 +381,7 @@ class TestFixedLengthSecretBoundaries:
         digest = "356a192b7913b04c54574d18c28d46e6395428ab"
         out = guard.evaluate(f"commit {digest}").transformed_text or f"commit {digest}"
         assert "395428ab" not in out
-        assert out == f"commit {digest}" or out == "commit [REDACTED:azure-key]"
+        assert out in {f"commit {digest}", "commit [REDACTED:azure-key]"}
 
     def test_real_fixed_length_secret_still_detected(self):
         """The boundaries must not stop genuine values from being caught."""
