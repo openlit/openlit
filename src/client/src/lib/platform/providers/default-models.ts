@@ -168,6 +168,12 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "cheaperinference", displayName: "Cheaper Inference", description: "Hosted Chat Completions with model-specific pricing", requiresVault: true,
+		configSchema: {
+			maxTokens: { min: 1, max: 128000, step: 1, default: 1000, description: "Maximum tokens to generate" },
+		},
+	},
+	{
 		providerId: "openai-compatible", displayName: "OpenAI-compatible", description: "Self-hosted or local server that speaks the OpenAI API, such as Ollama, vLLM or LM Studio", requiresVault: false,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
@@ -1423,6 +1429,28 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
 			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// Default quotes in USD per million tokens from https://api.cheaperinference.com/public/models.
+	// These editable estimates exclude long-context and routing adjustments.
+	cheaperinference: [
+		{
+			id: "gpt-5.4-mini",
+			displayName: "GPT-5.4 Mini",
+			contextWindow: 400000,
+			inputPricePerMToken: 0.4875,
+			outputPricePerMToken: 2.925,
+			cacheReadPricePerMToken: 0.04875,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
+			id: "gpt-5.4",
+			displayName: "GPT-5.4",
+			contextWindow: 1000000,
+			inputPricePerMToken: 1.625,
+			outputPricePerMToken: 9.75,
+			cacheReadPricePerMToken: 0.1625,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
 		},
 	],
 };

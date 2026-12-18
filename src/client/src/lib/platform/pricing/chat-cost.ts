@@ -47,6 +47,7 @@ const INCLUSIVE_CACHE_PROVIDERS = new Set([
 	"orcarouter",
 	"atlascloud",
 	"runcrate",
+	"cheaperinference",
 	"claude_agent_sdk",
 	"claude-agent-sdk",
 	"pydo",

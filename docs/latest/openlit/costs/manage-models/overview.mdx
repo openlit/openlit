@@ -27,7 +27,9 @@ Open **Monitor → Costs → Manage models**. (`/manage-models` redirects here.)
 
 ## Built-in providers
 
-Out of the box you get: OpenAI, Anthropic, Google AI, Mistral AI, Groq, Perplexity, Azure OpenAI, Cohere, Together AI, Fireworks AI, DeepSeek, xAI, Hugging Face, Replicate, MiniMax, OrcaRouter, Atlas Cloud, and Runcrate. **TypeSafe** is also seeded for Jev evaluation models (`jev-latest`, `jev-1.13.0`, `jev-preview`) at $0.042 per million input tokens and $0 output. Jev is an evaluation provider, not a Chat or OpenGround model. Model lists change as the catalog is updated. Treat Manage models itself as the source of truth for what is installed in your database.
+Out of the box you get: OpenAI, Anthropic, Google AI, Mistral AI, Groq, Perplexity, Azure OpenAI, Cohere, Together AI, Fireworks AI, DeepSeek, xAI, Hugging Face, Replicate, MiniMax, OrcaRouter, Atlas Cloud, Runcrate, and Cheaper Inference. **TypeSafe** is also seeded for Jev evaluation models (`jev-latest`, `jev-1.13.0`, `jev-preview`) at $0.042 per million input tokens and $0 output. Jev is an evaluation provider, not a Chat or OpenGround model. Model lists change as the catalog is updated. Treat Manage models itself as the source of truth for what is installed in your database.
+
+Cheaper Inference uses a Vault key and the model IDs returned by its authenticated `/v1/models` endpoint. The seeded prices are estimates. Compare them with the [current catalog](https://api.cheaperinference.com/public/models) and adjust them in Manage models. Long contexts and routing can change the billed rate.
 
 ## API reference
 

@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'cheaperinference',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -199,6 +199,15 @@ describe('default-models', () => {
         expect(exportable.has(model.modelType || 'chat')).toBe(true);
       }
     }
+  });
+
+  it('requires a vault key and uses native Cheaper Inference model IDs', () => {
+    expect(DEFAULT_PROVIDERS.find((p) => p.providerId === 'cheaperinference')).toMatchObject({
+      displayName: 'Cheaper Inference', requiresVault: true,
+    });
+    const models = DEFAULT_MODELS_BY_PROVIDER.cheaperinference;
+    expect(models.map((m) => m.id)).toEqual(['gpt-5.4-mini', 'gpt-5.4']);
+    expect(models[0]).toMatchObject({ inputPricePerMToken: 0.4875, cacheReadPricePerMToken: 0.04875 });
   });
 
   it('seeds Atlas Cloud with vendor-prefixed models', () => {
