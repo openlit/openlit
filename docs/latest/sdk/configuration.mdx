@@ -81,15 +81,13 @@ Additional resource attributes can be controlled using standard OpenTelemetry en
 | Environment Variable | Description | Example |
 |---------------------|-------------|---------|
 | `OTEL_RESOURCE_ATTRIBUTES` | Key-value pairs for resource attributes | `service.version=1.0.0,deployment.environment=production` |
-| `OTEL_SERVICE_VERSION` | Version of the service | `1.2.3` |
-| `OTEL_RESOURCE_ATTRIBUTES_POD_NAME` | Kubernetes pod name (if applicable) | `my-ai-app-pod-xyz` |
-| `OTEL_RESOURCE_ATTRIBUTES_NODE_NAME` | Kubernetes node name (if applicable) | `node-123` |
+
+Set the service version and the Kubernetes pod and node names as keys inside it, for example `service.version`, `k8s.pod.name` and `k8s.node.name`. The SDK does not read separate variables for them.
 
 **Example:**
 ```bash
 # Set resource attributes for better trace organization
 export OTEL_RESOURCE_ATTRIBUTES="service.version=2.1.0,team=ai-platform,cost.center=engineering"
-export OTEL_SERVICE_VERSION=2.1.0
 
 # Run with enhanced metadata
 openlit-instrument python your_ai_app.py
@@ -151,9 +149,6 @@ Additional resource attributes can be controlled using standard OpenTelemetry en
 | Environment Variable | Description | Example |
 |---------------------|-------------|---------|
 | `OTEL_RESOURCE_ATTRIBUTES` | Key-value pairs for resource attributes | `service.version=1.0.0,deployment.environment=production` |
-| `OTEL_SERVICE_VERSION` | Version of the service | `1.2.3` |
-| `OTEL_RESOURCE_ATTRIBUTES_POD_NAME` | Kubernetes pod name (if applicable) | `my-ai-app-pod-xyz` |
-| `OTEL_RESOURCE_ATTRIBUTES_NODE_NAME` | Kubernetes node name (if applicable) | `node-123` |
 
 These attributes enhance trace metadata for better filtering, grouping, and analysis in your observability platform.
 
