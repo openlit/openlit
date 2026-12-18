@@ -78,6 +78,16 @@ describe('createModel', () => {
     );
   });
 
+  it('uses Cheaper Inference Chat Completions with the vault key and fixed origin', () => {
+    const model = createModel('cheaperinference', 'vault-key', 'gpt-5.4-mini', 'https://example.org/v1');
+    expect(model).toMatchObject({ api: 'chat', model: 'gpt-5.4-mini' });
+    expect(createOpenAI).toHaveBeenCalledWith({
+      baseURL: 'https://api.cheaperinference.com/v1', apiKey: 'vault-key',
+    });
+    createModel('cheaperinference', '', 'gpt-5.4-mini');
+    expect(createOpenAI).toHaveBeenLastCalledWith(expect.objectContaining({ apiKey: '' }));
+  });
+
   it('never redirects a vendor provider to a supplied base URL', () => {
     createModel('openai', 'sk-test', 'gpt-4o', 'https://attacker.example.com/v1');
     expect(createOpenAI).toHaveBeenCalledWith({ apiKey: 'sk-test' });
