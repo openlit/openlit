@@ -337,3 +337,73 @@ class TestPIICustomPatterns:  # pylint: disable=too-few-public-methods
         result = guard.evaluate("Reference: INT-123456")
         assert result.action == GuardAction.DENY
         assert "internal-id" in result.classification
+
+
+# Assembled at runtime so the file contains no string that a secret scanner
+# reads as a live credential. Both still match the patterns under test.
+TWILIO_LIKE = "SK" + "0123456789abcdef" * 2
+MAILGUN_LIKE = "key-" + "0123456789abcdef" * 2
+
+
+class TestFixedLengthSecretBoundaries:
+    """Fixed-length secret patterns must not redact only part of a longer token.
+
+    Without a boundary, a pattern such as the 32-hex Azure key matches the
+    first 32 characters of a longer run and leaves the rest in the output, so
+    a real secret pasted with extra characters leaks its tail and an ordinary
+    digest is silently mangled.
+    """
+
+    @pytest.mark.parametrize(
+        "label,text,leaked",
+        [
+            ("gcp-api-key", "AIzaSyA1234567890abcdefghijklmnopqrstuvXYZ", "XYZ"),
+            ("twilio-api-key", TWILIO_LIKE + "abcdef", "abcdef"),
+            (
+                "sendgrid-api-key",
+                "SG.abcdefghijklmnopqrstuv.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrsxyz",
+                "xyz",
+            ),
+            ("mailgun-api-key", MAILGUN_LIKE + "XYZ", "XYZ"),
+        ],
+    )
+    def test_partial_token_is_not_left_in_output(self, label, text, leaked):
+        """A token longer than the pattern is either redacted whole or not at all."""
+        guard = PII(action="redact")
+        result = guard.evaluate(text)
+        out = result.transformed_text or text
+        assert out == text or leaked not in out, (
+            f"{label} redacted only part of the token: {out!r}"
+        )
+
+    def test_long_hex_digest_is_not_partially_redacted(self):
+        """A 40-character hex digest is not an Azure key and must survive intact."""
+        guard = PII(action="redact")
+        digest = "356a192b7913b04c54574d18c28d46e6395428ab"
+        result = guard.evaluate(f"commit {digest}")
+        assert (result.transformed_text or f"commit {digest}") == f"commit {digest}"
+
+    def test_key_like_token_is_redacted_whole(self):
+        """A token that is a secret is replaced entirely, never in part."""
+        guard = PII(action="redact")
+        key = TWILIO_LIKE
+        out = guard.evaluate(key).transformed_text or key
+        assert out.startswith("[REDACTED:")
+        assert "abcdef" not in out
+
+    def test_real_fixed_length_secret_still_detected(self):
+        """The boundaries must not stop genuine values from being caught."""
+        guard = PII(action="deny")
+        for text in (
+            "d41d8cd98f00b204e9800998ecf8427e",
+            "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+            TWILIO_LIKE,
+            MAILGUN_LIKE,
+        ):
+            assert guard.evaluate(text).action == GuardAction.DENY, text
+
+    def test_ordinary_phone_number_still_detected(self):
+        """Bounding the phone pattern must not stop it matching real numbers."""
+        guard = PII(action="deny")
+        for text in ("call 555-123-4567 now", "reach me at (212) 555-0199"):
+            assert guard.evaluate(text).action == GuardAction.DENY, text
