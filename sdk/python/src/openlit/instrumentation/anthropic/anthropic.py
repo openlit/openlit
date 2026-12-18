@@ -108,7 +108,11 @@ def messages(
             response object, and the caller reads the events from `parse()`,
             which bypasses `__next__` here. Wrap that stream with the same span.
             """
-            parsed = self.__wrapped__.parse(*args, **kwargs)
+            try:
+                parsed = self.__wrapped__.parse(*args, **kwargs)
+            except BaseException as e:
+                self._fail_streaming_span(e)
+                raise
             if not hasattr(parsed, "__next__"):
                 return parsed
             if self._parsed_stream is None:

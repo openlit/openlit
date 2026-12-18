@@ -191,3 +191,32 @@ async def test_async_with_streaming_response_early_exit_ends_span(exporter):
             async for _event in await response.parse():
                 break
     assert _only_span(exporter).attributes["gen_ai.response.id"] == "msg_1"
+
+
+def _broken_parse(*_args, **_kwargs):
+    raise RuntimeError("parse failed")
+
+
+def test_sync_with_raw_response_parse_error_ends_span(exporter, monkeypatch):
+    response = _client().messages.with_raw_response.create(**REQUEST)
+    monkeypatch.setattr(response.__wrapped__, "parse", _broken_parse)
+    with pytest.raises(RuntimeError):
+        response.parse()
+    assert _only_span(exporter).status.status_code.name == "ERROR"
+
+
+@pytest.mark.asyncio
+async def test_async_with_streaming_response_parse_error_ends_span(
+    exporter, monkeypatch
+):
+    async def broken_parse(*_args, **_kwargs):
+        raise RuntimeError("parse failed")
+
+    async with _async_client() as client:
+        async with client.messages.with_streaming_response.create(
+            **REQUEST
+        ) as response:
+            monkeypatch.setattr(response.__wrapped__, "parse", broken_parse)
+            with pytest.raises(RuntimeError):
+                await response.parse()
+            assert _only_span(exporter).status.status_code.name == "ERROR"

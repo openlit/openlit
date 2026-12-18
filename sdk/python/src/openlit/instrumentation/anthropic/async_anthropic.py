@@ -200,11 +200,20 @@ def async_messages(
             which bypasses `__anext__` here. Wrap that stream with the same span.
             The legacy raw response of older SDKs parses synchronously.
             """
-            parsed = self.__wrapped__.parse(*args, **kwargs)
+            try:
+                parsed = self.__wrapped__.parse(*args, **kwargs)
+            except BaseException as e:
+                self._fail_streaming_span(e)
+                raise
             if inspect.isawaitable(parsed):
 
                 async def traced_parse():
-                    return self._trace_parsed(await parsed)
+                    try:
+                        result = await parsed
+                    except BaseException as e:
+                        self._fail_streaming_span(e)
+                        raise
+                    return self._trace_parsed(result)
 
                 return traced_parse()
             return self._trace_parsed(parsed)
