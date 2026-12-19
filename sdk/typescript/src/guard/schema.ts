@@ -49,7 +49,7 @@ function validateJsonSchema(
     }
   }
 
-  if (schemaType === 'array' && Array.isArray(data)) {
+  if (Array.isArray(data) && (schemaType === 'array' || 'items' in schema)) {
     const itemsSchema = schema.items;
     if (Array.isArray(itemsSchema)) {
       const additionalItems = schema.additionalItems;
@@ -57,6 +57,9 @@ function validateJsonSchema(
         let itemSchema: unknown;
         if (i < itemsSchema.length) {
           itemSchema = itemsSchema[i];
+          if (itemSchema === false) {
+            return `Value not allowed at ${path}[${i}]`;
+          }
         } else if (additionalItems === false) {
           return `Additional item not allowed at ${path}[${i}]`;
         } else if (
@@ -78,7 +81,9 @@ function validateJsonSchema(
         );
         if (err) return err;
       }
-    } else if (itemsSchema) {
+    } else if (itemsSchema === false) {
+      if (data.length > 0) return `Value not allowed at ${path}[0]`;
+    } else if (itemsSchema && typeof itemsSchema === 'object' && !Array.isArray(itemsSchema)) {
       const itemSchema = itemsSchema as Record<string, unknown>;
       for (let i = 0; i < data.length; i++) {
         const err = validateJsonSchema(data[i], itemSchema, `${path}[${i}]`);

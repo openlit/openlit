@@ -281,3 +281,23 @@ def test_tuple_items_mismatch_is_denied_by_pipeline():
     )
 
     assert result.action == GuardAction.DENY
+
+
+def test_tuple_items_false_schema_rejects_that_position():
+    """A false tuple schema forbids a value at its position."""
+    schema = {"type": "array", "items": [{"type": "integer"}, False]}
+
+    assert Schema(schema=schema).evaluate("[1]").action == GuardAction.ALLOW
+    result = Schema(schema=schema).evaluate("[1, 2]")
+    assert result.action == GuardAction.DENY
+    assert "Value not allowed at [1]" in result.explanation
+
+
+def test_tuple_items_without_array_type_still_validate():
+    """The items keyword applies to arrays even when type is omitted."""
+    schema = {"items": [{"type": "integer"}]}
+
+    assert Schema(schema=schema).evaluate("[1]").action == GuardAction.ALLOW
+    result = Schema(schema=schema).evaluate('["x"]')
+    assert result.action == GuardAction.DENY
+    assert "integer at [0]" in result.explanation

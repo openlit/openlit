@@ -75,13 +75,15 @@ def _validate_json_schema(
                 if err:
                     return err
 
-    if "array" in types and isinstance(data, list):
+    if isinstance(data, list) and ("array" in types or "items" in schema):
         items_schema = schema.get("items")
         if isinstance(items_schema, list):
             additional_items = schema.get("additionalItems", True)
             for i, item in enumerate(data):
                 if i < len(items_schema):
                     item_schema = items_schema[i]
+                    if item_schema is False:
+                        return f"Value not allowed at {path}[{i}]"
                     if not isinstance(item_schema, dict):
                         continue
                 elif additional_items is False:
@@ -93,6 +95,9 @@ def _validate_json_schema(
                 err = _validate_json_schema(item, item_schema, f"{path}[{i}]")
                 if err:
                     return err
+        elif items_schema is False:
+            if data:
+                return f"Value not allowed at {path}[0]"
         elif isinstance(items_schema, dict) and items_schema:
             for i, item in enumerate(data):
                 err = _validate_json_schema(item, items_schema, f"{path}[{i}]")

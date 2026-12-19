@@ -46,4 +46,20 @@ describe('Schema Guard tuple items', () => {
     expect(result.action).toBe(GuardAction.DENY);
     expect(result.explanation).toContain('boolean at [2]');
   });
+
+  it('rejects a tuple position whose schema is false', () => {
+    const schema = { type: 'array', items: [{ type: 'integer' }, false] };
+    expect(new Schema({ schema }).evaluate('[1]').action).toBe(GuardAction.ALLOW);
+    const result = new Schema({ schema }).evaluate('[1, 2]');
+    expect(result.action).toBe(GuardAction.DENY);
+    expect(result.explanation).toContain('Value not allowed at [1]');
+  });
+
+  it('validates tuple items when type is omitted', () => {
+    const schema = { items: [{ type: 'integer' }] };
+    expect(new Schema({ schema }).evaluate('[1]').action).toBe(GuardAction.ALLOW);
+    const result = new Schema({ schema }).evaluate('["x"]');
+    expect(result.action).toBe(GuardAction.DENY);
+    expect(result.explanation).toContain('integer at [0]');
+  });
 });
