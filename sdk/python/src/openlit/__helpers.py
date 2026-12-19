@@ -78,6 +78,27 @@ _langgraph_wrapper_active: ContextVar[bool] = ContextVar(
     "openlit_langgraph_wrapper_active", default=False
 )
 
+# Before inspect.markcoroutinefunction (Python 3.12), libraries such as asgiref
+# marked sync callables that return awaitables with this attribute.
+# asyncio.iscoroutinefunction honours it and inspect.iscoroutinefunction does
+# not, so is_coroutine_function checks it too.
+_LEGACY_COROUTINE_MARKER = getattr(asyncio.coroutines, "_is_coroutine", None)
+
+
+def is_coroutine_function(func) -> bool:
+    """
+    Same answer as the deprecated asyncio.iscoroutinefunction, without its
+    DeprecationWarning on Python 3.14+: inspect.iscoroutinefunction, plus the
+    legacy _is_coroutine marker.
+    """
+    if inspect.iscoroutinefunction(func):
+        return True
+    return (
+        _LEGACY_COROUTINE_MARKER is not None
+        and getattr(func, "_is_coroutine", None) is _LEGACY_COROUTINE_MARKER
+    )
+
+
 # User-supplied custom span attributes propagated via context managers,
 # decorators, or the inject_additional_attributes() helper.
 _custom_span_attributes: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
