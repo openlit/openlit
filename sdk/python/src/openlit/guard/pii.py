@@ -26,7 +26,7 @@ def _p(label: str, pattern: str, flags: int = 0) -> None:
 _p("openai-api-key", r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}")
 _p("anthropic-api-key", r"sk-ant-[A-Za-z0-9_-]{20,}")
 _p("aws-access-key", r"(?<![A-Za-z0-9/+=])AKIA[0-9A-Z]{16}(?![A-Za-z0-9/+=])")
-_p("gcp-api-key", r"(?<![0-9A-Za-z_-])AIza[0-9A-Za-z_-]{35}[0-9A-Za-z_-]*")
+_p("gcp-api-key", r"AIza[0-9A-Za-z_-]{35}[0-9A-Za-z_-]*")
 _p("github-token", r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,}")
 _p("github-fine-grained", r"github_pat_[A-Za-z0-9_]{22,}")
 _p("stripe-key", r"(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{24,}")
@@ -35,12 +35,12 @@ _p(
     "slack-webhook",
     r"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+",
 )
-_p("twilio-api-key", r"(?<![0-9A-Za-z])SK[0-9a-fA-F]{32}[0-9A-Za-z]*")
+_p("twilio-api-key", r"SK[0-9a-fA-F]{32}[0-9A-Za-z]*")
 _p(
     "sendgrid-api-key",
-    r"(?<![A-Za-z0-9_-])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}[A-Za-z0-9_-]*",
+    r"SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}[A-Za-z0-9_-]*",
 )
-_p("mailgun-api-key", r"(?<![0-9A-Za-z])key-[0-9a-zA-Z]{32}[0-9A-Za-z]*")
+_p("mailgun-api-key", r"key-[0-9a-zA-Z]{32}[0-9A-Za-z]*")
 _p(
     "azure-key", r"(?<![0-9A-Za-z])[0-9a-f]{32}[0-9A-Za-z]*"
 )  # very generic; kept short to reduce FPs
