@@ -32,6 +32,24 @@ logger = logging.getLogger(__name__)
 _instruments = ("langchain-core >= 0.1.20",)
 
 
+def _set_reasoning_tokens(scope, generations):
+    """Only pair a message's reasoning breakdown with its own output total."""
+    if not generations or len(generations) != 1 or len(generations[0]) != 1:
+        return
+    message = getattr(generations[0][0], "message", None)
+    usage = getattr(message, "usage_metadata", None)
+    if not isinstance(usage, dict) or usage.get("output_tokens") != scope._output_tokens:
+        return
+
+    details = usage.get("output_token_details")
+    reasoning = details.get("reasoning") if isinstance(details, dict) else None
+    scope._reasoning_tokens = (
+        reasoning
+        if isinstance(reasoning, int) and not isinstance(reasoning, bool) and reasoning >= 0
+        else None
+    )
+
+
 class SpanHolder:  # pylint: disable=too-many-instance-attributes
     """Container for span and related metadata with performance optimization via __slots__."""
 
@@ -1500,6 +1518,7 @@ def _create_callback_handler_class(
                 scope._tools = holder.tool_calls
                 scope._input_tokens = input_tokens
                 scope._output_tokens = output_tokens
+                _set_reasoning_tokens(scope, response.generations)
                 scope._cache_read_input_tokens = getattr(
                     holder, "cache_read_input_tokens", 0
                 )
