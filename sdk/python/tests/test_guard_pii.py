@@ -358,7 +358,6 @@ class TestFixedLengthSecretBoundaries:
     @pytest.mark.parametrize(
         "label,text,tail",
         [
-            ("azure-key", "d41d8cd98f00b204e9800998ecf8427eTAIL", "TAIL"),
             ("gcp-api-key", "AIzaSyA1234567890abcdefghijklmnopqrstuvXYZ", "XYZ"),
             ("twilio-api-key", TWILIO_LIKE + "EXTRA", "EXTRA"),
             (
@@ -377,13 +376,26 @@ class TestFixedLengthSecretBoundaries:
         assert tail not in out, f"{label} left part of the token behind: {out!r}"
         assert out != text, f"{label} was not detected at all: {out!r}"
 
+    def test_hex_digest_in_prose_is_left_intact(self):
+        """A 40-character SHA in ordinary prose is not a secret and stays put."""
+        guard = PII(action="redact")
+        text = "commit 356a192b7913b04c54574d18c28d46e6395428ab"
+        result = guard.evaluate(text)
+        assert (result.transformed_text or text) == text
+        assert result.action == GuardAction.ALLOW
+
+    def test_bare_32_hex_key_is_still_redacted(self):
+        """An azure key on its own is still caught by the exact-token pattern."""
+        guard = PII(action="redact")
+        out = guard.evaluate("d41d8cd98f00b204e9800998ecf8427e").transformed_text
+        assert out == "[REDACTED:azure-key]"
+
     def test_long_hex_digest_leaves_no_fragment(self):
-        """A 40-character digest is never redacted in part."""
+        """A 40-character digest is left whole, never redacted in part."""
         guard = PII(action="redact")
         digest = "356a192b7913b04c54574d18c28d46e6395428ab"
         out = guard.evaluate(f"commit {digest}").transformed_text or f"commit {digest}"
-        assert "395428ab" not in out
-        assert out in {f"commit {digest}", "commit [REDACTED:azure-key]"}
+        assert out == f"commit {digest}"
 
     def test_real_fixed_length_secret_still_detected(self):
         """The boundaries must not stop genuine values from being caught."""
