@@ -219,3 +219,65 @@ def test_default_mode_still_denies_schema_mismatch():
 
     assert result.action == GuardAction.DENY
     assert result.classification == "schema_mismatch"
+
+
+TUPLE_SCHEMA = {
+    "type": "array",
+    "items": [{"type": "integer"}, {"type": "string"}],
+}
+
+
+def test_tuple_items_validates_each_position():
+    """Draft-07 list-form items validates each element positionally."""
+    assert Schema(schema=TUPLE_SCHEMA).evaluate('[1, "a"]').action == GuardAction.ALLOW
+
+    first = Schema(schema=TUPLE_SCHEMA).evaluate('["x", "a"]')
+    assert first.action == GuardAction.DENY
+    assert first.classification == "schema_mismatch"
+    assert "integer at [0]" in first.explanation
+
+    second = Schema(schema=TUPLE_SCHEMA).evaluate("[1, 2]")
+    assert second.action == GuardAction.DENY
+    assert "string at [1]" in second.explanation
+
+
+def test_tuple_items_allows_fewer_items_than_schemas():
+    """A tuple schema does not require every positional schema to be present."""
+    assert Schema(schema=TUPLE_SCHEMA).evaluate("[1]").action == GuardAction.ALLOW
+
+
+def test_tuple_items_allows_additional_items_by_default():
+    """additionalItems defaults to true, so extra elements pass."""
+    assert Schema(schema=TUPLE_SCHEMA).evaluate('[1, "a", true]').action == GuardAction.ALLOW
+
+
+def test_tuple_items_rejects_additional_items_when_disabled():
+    """additionalItems: false rejects elements past the tuple schema."""
+    schema = {**TUPLE_SCHEMA, "additionalItems": False}
+    result = Schema(schema=schema).evaluate('[1, "a", true]')
+
+    assert result.action == GuardAction.DENY
+    assert "Additional item not allowed at [2]" in result.explanation
+
+
+def test_tuple_items_validates_additional_items_against_schema():
+    """additionalItems as a schema validates every element past the tuple."""
+    schema = {
+        "type": "array",
+        "items": [{"type": "integer"}],
+        "additionalItems": {"type": "boolean"},
+    }
+
+    assert Schema(schema=schema).evaluate("[1, true, false]").action == GuardAction.ALLOW
+    result = Schema(schema=schema).evaluate("[1, true, 3]")
+    assert result.action == GuardAction.DENY
+    assert "boolean at [2]" in result.explanation
+
+
+def test_tuple_items_mismatch_is_denied_by_pipeline():
+    """A tuple mismatch must deny instead of raising and failing open."""
+    result = Pipeline(guards=[Schema(schema=TUPLE_SCHEMA)]).evaluate(
+        '["x", "a"]', phase="postflight"
+    )
+
+    assert result.action == GuardAction.DENY

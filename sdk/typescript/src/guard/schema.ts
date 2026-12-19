@@ -50,10 +50,38 @@ function validateJsonSchema(
   }
 
   if (schemaType === 'array' && Array.isArray(data)) {
-    const itemsSchema = schema.items as Record<string, unknown> | undefined;
-    if (itemsSchema) {
+    const itemsSchema = schema.items;
+    if (Array.isArray(itemsSchema)) {
+      const additionalItems = schema.additionalItems;
       for (let i = 0; i < data.length; i++) {
-        const err = validateJsonSchema(data[i], itemsSchema, `${path}[${i}]`);
+        let itemSchema: unknown;
+        if (i < itemsSchema.length) {
+          itemSchema = itemsSchema[i];
+        } else if (additionalItems === false) {
+          return `Additional item not allowed at ${path}[${i}]`;
+        } else if (
+          typeof additionalItems === 'object' &&
+          additionalItems !== null &&
+          !Array.isArray(additionalItems)
+        ) {
+          itemSchema = additionalItems;
+        } else {
+          continue;
+        }
+        if (typeof itemSchema !== 'object' || itemSchema === null || Array.isArray(itemSchema)) {
+          continue;
+        }
+        const err = validateJsonSchema(
+          data[i],
+          itemSchema as Record<string, unknown>,
+          `${path}[${i}]`,
+        );
+        if (err) return err;
+      }
+    } else if (itemsSchema) {
+      const itemSchema = itemsSchema as Record<string, unknown>;
+      for (let i = 0; i < data.length; i++) {
+        const err = validateJsonSchema(data[i], itemSchema, `${path}[${i}]`);
         if (err) return err;
       }
     }
