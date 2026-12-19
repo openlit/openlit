@@ -18,6 +18,7 @@ from openlit.__helpers import (
     extract_reasoning_content,
     response_as_dict,
     calculate_tbt,
+    general_tokens,
     get_audio_model_cost,
     get_chat_model_cost,
     common_span_attributes,
@@ -545,12 +546,8 @@ def common_chat_logic(
     if event_provider:
         try:
             extra = {
-                "cache_read_input_tokens": getattr(
-                    scope, "_cache_read_input_tokens", 0
-                ),
-                "cache_creation_input_tokens": getattr(
-                    scope, "_cache_creation_input_tokens", 0
-                ),
+                "cache_read_input_tokens": scope._cache_read_input_tokens,
+                "cache_creation_input_tokens": scope._cache_creation_input_tokens,
                 "response_id": getattr(scope, "_response_id", None),
                 "finish_reasons": [scope._finish_reason],
                 "output_type": "text"
@@ -695,6 +692,10 @@ def process_chat_response(
     usage = response_dict.get("usage") or {}
     scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._output_tokens = usage.get("completion_tokens", 0)
+    # Keep the existing fallback for explicit nulls on non-streaming completions.
+    if scope._input_tokens is None or scope._output_tokens is None:
+        scope._input_tokens = general_tokens(format_content(kwargs.get("messages", [])))
+        scope._output_tokens = general_tokens(scope._llmresponse)
     scope._cache_read_input_tokens = (usage.get("prompt_tokens_details") or {}).get(
         "cached_tokens", 0
     ) or 0

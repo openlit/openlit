@@ -344,13 +344,14 @@ async def test_async_read_error_ends_error_span_without_close():
 
 
 @pytest.mark.parametrize(
-    ("reports", "expected_input", "expected_output", "cost"),
+    ("reports", "expected_input", "expected_output", "cost", "cached"),
     [
-        ([None], None, None, None),
-        ([{}], None, None, None),
-        ([{"prompt_tokens": 100}], 100, None, None),
-        ([{"completion_tokens": 12}], None, 12, None),
-        ([{"prompt_tokens": 0, "completion_tokens": 0}], 0, 0, 0),
+        ([None], None, None, None, None),
+        ([{}], None, None, None, None),
+        ([{"prompt_tokens": 100}], 100, None, None, None),
+        ([{"completion_tokens": 12}], None, 12, None, None),
+        ([{"prompt_tokens": 0, "completion_tokens": 0}], 0, 0, 0, None),
+        ([{"prompt_tokens_details": {"cached_tokens": 0}}], None, None, None, 0),
         (
             [
                 {"prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens": 20}},
@@ -359,10 +360,11 @@ async def test_async_read_error_ends_error_span_without_close():
             100,
             12,
             0.114,
+            20,
         ),
     ],
 )
-def test_stream_usage_signals(reports, expected_input, expected_output, cost):
+def test_stream_usage_signals(reports, expected_input, expected_output, cost, cached):
     tracer, exporter = _tracer_with_exporter()
     events = Mock()
     metrics = {
@@ -412,6 +414,11 @@ def test_stream_usage_signals(reports, expected_input, expected_output, cost):
             assert SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS not in attrs
         if expected_output is None:
             assert SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS not in attrs
+        assert SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS not in attrs
+        if cached is None:
+            assert SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS not in attrs
+        else:
+            assert attrs[SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS] == cached
     calls = metrics["genai_client_usage_tokens"].record.call_args_list
     assert [call.args[0] for call in calls] == [
         count for count in (expected_input, expected_output) if count is not None
