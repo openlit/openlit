@@ -78,3 +78,68 @@ def test_streaming_setup_cancelled_ends_span_and_detaches_context(
     assert finished[0].attributes.get("error.type") == "CancelledError"
     assert span_after is span_before
     assert not span_after.is_recording()
+
+
+@pytest.mark.parametrize(
+    "wrapper_factory,kwargs",
+    [
+        (
+            async_chat_completions,
+            {
+                "model": "gpt-4o",
+                "messages": [{"role": "user", "content": "ping"}],
+                "stream": True,
+            },
+        ),
+        (
+            async_responses,
+            {
+                "model": "gpt-4o",
+                "input": "ping",
+                "stream": True,
+            },
+        ),
+    ],
+    ids=["async_chat_completions", "async_responses"],
+)
+def test_streaming_setup_cancelled_preserves_cancellation_when_metrics_fail(
+    wrapper_factory, kwargs, monkeypatch
+):
+    def failing_metrics(*_args, **_kwargs):
+        raise RuntimeError("metrics backend failed")
+
+    monkeypatch.setattr(
+        "openlit.instrumentation.openai.async_openai.record_completion_metrics",
+        failing_metrics,
+    )
+
+    tracer, exporter = _tracer_and_exporter()
+    wrapper = wrapper_factory(
+        version="test-version",
+        environment="test-env",
+        application_name="test-app",
+        tracer=tracer,
+        pricing_info={},
+        capture_message_content=False,
+        metrics=object(),
+        disable_metrics=False,
+    )
+
+    async def cancelled_create(*_args, **_kwargs):
+        await asyncio.sleep(0)
+        raise asyncio.CancelledError("user aborted / timeout")
+
+    async def run():
+        span_before = trace_api.get_current_span()
+        with pytest.raises(asyncio.CancelledError):
+            await wrapper(cancelled_create, object(), (), kwargs)
+        span_after = trace_api.get_current_span()
+        return span_before, span_after
+
+    span_before, span_after = asyncio.run(run())
+    finished = exporter.get_finished_spans()
+
+    assert len(finished) == 1
+    assert finished[0].attributes.get("error.type") == "CancelledError"
+    assert span_after is span_before
+    assert not span_after.is_recording()
