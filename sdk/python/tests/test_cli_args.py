@@ -1,7 +1,10 @@
 # pylint: disable=missing-class-docstring, missing-function-docstring
-"""Tests for openlit-instrument CLI boolean flag parsing and env propagation."""
+"""Tests for openlit-instrument CLI parsing, environment, and exit status."""
 
 import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -79,3 +82,48 @@ class TestBooleanFlags:
         )
         set_environment_from_cli_args(args)
         assert os.environ[CAPTURE_ENV_VAR] == "true"
+
+
+def run_cli(tmp_path, *args, module=False):
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    entry = (
+        ["-m", "openlit.cli.main"]
+        if module
+        else ["-c", "import sys; from openlit.cli import run; sys.exit(run())"]
+    )
+    return subprocess.run(
+        [sys.executable, *entry, *args],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize("module", [False, True])
+def test_missing_target_exits_nonzero(tmp_path, module):
+    target = str(tmp_path / "missing-openlit-test-command")
+    result = run_cli(tmp_path, target, module=module)
+    assert result.returncode == 127, result.stderr
+    assert "Failed to execute command" in result.stderr
+    assert target in result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX executable permissions")
+def test_nonexecutable_target_exits_nonzero(tmp_path):
+    target = tmp_path / "not-executable"
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o644)
+    result = run_cli(tmp_path, str(target))
+    assert result.returncode == 126, result.stderr
+    assert "Failed to execute command" in result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process replacement")
+@pytest.mark.parametrize("status", [0, 23])
+def test_cli_preserves_child_exit_status(tmp_path, status):
+    result = run_cli(tmp_path, sys.executable, "-S", "-c", f"raise SystemExit({status})")
+    assert result.returncode == status, result.stderr
