@@ -384,6 +384,21 @@ class TestFixedLengthSecretBoundaries:
         assert (result.transformed_text or text) == text
         assert result.action == GuardAction.ALLOW
 
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            '"k":"\\n',   # escaped newline directly before the key
+            "x=%3D",       # percent-encoded equals before the key
+        ],
+    )
+    def test_key_after_a_letter_or_hex_letter_is_redacted(self, prefix):
+        """Only a preceding hex digit blocks the match, not any letter."""
+        guard = PII(action="redact")
+        key = "d41d8cd98f00b204e9800998ecf8427e"
+        out = guard.evaluate(prefix + key).transformed_text
+        assert key not in out
+        assert "[REDACTED:azure-key]" in out
+
     def test_bare_32_hex_key_is_still_redacted(self):
         """An azure key on its own is still caught by the exact-token pattern."""
         guard = PII(action="redact")
