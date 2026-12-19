@@ -439,6 +439,64 @@ def _load_llm_prices():
     return llm_prices
 
 
+@lru_cache(maxsize=4)
+def _live_price_source(key):
+    """An explicitly configured optional provider catalog, refreshed by its client."""
+    try:
+        from llm_prices.integrations import PriceSource  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return None
+    return PriceSource(key=key, base_url="https://prices.tensorust.com", channel="sdk-downstream-openlit")
+
+
+def _chat_price_entry(model, price):
+    if price is None:
+        return None
+    if price.provider not in _FALLBACK_PRICING_PROVIDERS:
+        # Bedrock returns native API IDs or explicit provider-qualified IDs.
+        # Do not infer a hosted price for an unqualified, self-hosted model.
+        if price.provider != "bedrock" or not (
+            model.startswith("bedrock/") or model in (price.model, *price.aliases)
+        ):
+            return None
+    if price.input is None or price.output is None:
+        return None
+    model_pricing = {
+        "promptPrice": price.input / 1000,
+        "completionPrice": price.output / 1000,
+    }
+    if price.cache_read is not None:
+        model_pricing["cacheReadPrice"] = price.cache_read / 1000
+    cache_write = price.cache_write.get("5m")
+    if cache_write is not None:
+        model_pricing["cacheCreationPrice"] = cache_write / 1000
+    return model_pricing
+
+
+def _live_chat_pricing(model):
+    """Use the live catalog only when an operator expressly opts into this fallback."""
+    key = os.environ.get("OPENLIT_LLM_PRICES_KEY", "").strip()
+    if not key:
+        return None
+    source = _live_price_source(key)
+    if source is None:
+        return None
+    try:
+        return _chat_price_entry(model, source.price(model))
+    except Exception:
+        return None
+
+
+@lru_cache(maxsize=1)
+def _warn_no_chat_price():
+    logging.getLogger(__name__).warning(
+        "A chat model has no pricing row and its estimated cost is zero. "
+        "For billed API models, configure pricing_json or install openlit[pricing]. "
+        "An optional hourly fallback can be enabled with OPENLIT_LLM_PRICES_KEY. "
+        "See https://github.com/openlit/openlit/blob/main/docs/latest/sdk/features/pricing.mdx for options."
+    )
+
+
 @lru_cache(maxsize=512)
 def _fallback_chat_pricing(model):
     """
@@ -458,21 +516,7 @@ def _fallback_chat_pricing(model):
         price = llm_prices.lookup(model)
     except Exception:
         return None
-    if price is None or price.provider not in _FALLBACK_PRICING_PROVIDERS:
-        return None
-    if price.input is None or price.output is None:
-        return None
-
-    model_pricing = {
-        "promptPrice": price.input / 1000,
-        "completionPrice": price.output / 1000,
-    }
-    if price.cache_read is not None:
-        model_pricing["cacheReadPrice"] = price.cache_read / 1000
-    cache_write = price.cache_write.get("5m")
-    if cache_write is not None:
-        model_pricing["cacheCreationPrice"] = cache_write / 1000
-    return model_pricing
+    return _chat_price_entry(model, price)
 
 
 def get_chat_model_cost(
@@ -521,8 +565,9 @@ def get_chat_model_cost(
         if model_pricing is None and "/" in model:
             model_pricing = chat_pricing.get(model.split("/", 1)[1])
         if model_pricing is None:
-            model_pricing = _fallback_chat_pricing(model)
+            model_pricing = _live_chat_pricing(model) or _fallback_chat_pricing(model)
         if model_pricing is None:
+            _warn_no_chat_price()
             return 0
 
         cache_read_tokens = cache_read_tokens or 0

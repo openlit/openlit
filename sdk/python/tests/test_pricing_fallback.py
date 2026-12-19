@@ -9,6 +9,7 @@ Both cases are priced from the optional ``llm-prices`` table (the ``pricing``
 extra), while entries in ``pricing_info`` keep taking precedence.
 """
 
+import importlib
 import json
 import os
 
@@ -78,11 +79,11 @@ class TestPricingFileUnavailable:
         assert cost == _approx(expected)
 
     def test_provider_prefixed_and_bedrock_ids(self):
-        expected = 1000 / 1e6 * 3.0 + 500 / 1e6 * 15.0
-        for model in (
-            "anthropic/claude-sonnet-4-5-20250929",
-            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+        for model, input_rate, output_rate in (
+            ("anthropic/claude-sonnet-4-5-20250929", 3.0, 15.0),
+            ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", 3.3, 16.5),
         ):
+            expected = (1000 * input_rate + 500 * output_rate) / 1e6
             assert get_chat_model_cost(model, {}, 1000, 500) == _approx(expected)
 
 
@@ -123,6 +124,29 @@ class TestPricingInfoTakesPrecedence:
         entry = pricing["chat"]["gpt-4o"]
         cost = get_chat_model_cost("gpt-4o", pricing, 1000, 500)
         assert cost == _approx(entry["promptPrice"] + 0.5 * entry["completionPrice"])
+
+    def test_live_opt_in_prices_only_missing_entries(self, monkeypatch):
+        helpers = importlib.import_module("openlit.__helpers")
+
+        class Source:
+            def price(self, model):
+                assert model == "new-billed-model"
+                return llm_prices.Price(provider="openai", model=model, input=2, output=4)
+
+        monkeypatch.setenv("OPENLIT_LLM_PRICES_KEY", "lpp_live_mock")
+        monkeypatch.setattr(helpers, "_live_price_source", lambda key: Source())
+        assert get_chat_model_cost("new-billed-model", {}, 1000, 100) == _approx(0.0024)
+        custom = {"chat": {SONNET_4_5: {"promptPrice": 1, "completionPrice": 2}}}
+        assert get_chat_model_cost(SONNET_4_5, custom, 1000, 1000) == 3
+
+    def test_live_fallback_is_disabled_without_explicit_key(self, monkeypatch):
+        helpers = importlib.import_module("openlit.__helpers")
+
+        monkeypatch.delenv("OPENLIT_LLM_PRICES_KEY", raising=False)
+        monkeypatch.setattr(
+            helpers, "_live_price_source", lambda _: pytest.fail("unexpected live lookup")
+        )
+        assert get_chat_model_cost(SONNET_4_5, {}, 1000, 500) > 0
 
 
 class TestStillZero:
