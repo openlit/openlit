@@ -1,5 +1,7 @@
 """Tests for the PII guard."""
 
+import json
+
 import pytest
 
 from openlit.guard.pii import PII
@@ -414,3 +416,70 @@ class TestFixedLengthSecretBoundaries:
         guard = PII(action="deny")
         for text in ("call 555-123-4567 now", "reach me at (212) 555-0199"):
             assert guard.evaluate(text).action == GuardAction.DENY, text
+
+
+class TestLeftBoundaryDoesNotFailOpen:
+    """A key is redacted even when a letter or digit sits immediately before it.
+
+    Reported by the maintainer on this PR: the left lookbehind made the
+    prefixed patterns fail open, so a key embedded in JSON text or a URL
+    query string passed through unredacted while ``main`` caught it.
+    """
+
+    @staticmethod
+    def _redacted(text):
+        guard = PII(action="redact")
+        out = guard.evaluate(text).transformed_text
+        return out if out is not None else text
+
+    def test_twilio_key_after_escaped_newline_is_redacted(self):
+        """JSON text escapes the newline, leaving ``n`` before the key."""
+        text = json.dumps("keys:\n" + TWILIO_LIKE)
+        out = self._redacted(text)
+        assert TWILIO_LIKE not in out, f"key left in output: {out!r}"
+        assert "[REDACTED:twilio-api-key]" in out
+
+    def test_twilio_key_after_percent_encoded_equals_is_redacted(self):
+        """A URL query leaves ``D`` (from ``%3D``) before the key."""
+        text = "https://x.io/cb?u=a%3Fk%3D" + TWILIO_LIKE
+        out = self._redacted(text)
+        assert TWILIO_LIKE not in out, f"key left in output: {out!r}"
+        assert "[REDACTED:twilio-api-key]" in out
+
+    def test_deny_action_catches_key_after_alphanumeric(self):
+        """The dangerous direction: deny must not allow the text through."""
+        guard = PII(action="deny")
+        for text in (
+            json.dumps("keys:\n" + TWILIO_LIKE),
+            "https://x.io/cb?u=a%3Fk%3D" + TWILIO_LIKE,
+            "prefix" + TWILIO_LIKE,
+        ):
+            assert guard.evaluate(text).action == GuardAction.DENY, text
+
+    @pytest.mark.parametrize(
+        "label,text",
+        [
+            ("twilio-api-key", "x" + TWILIO_LIKE),
+            ("mailgun-api-key", "9" + MAILGUN_LIKE),
+            ("gcp-api-key", "a" + "AIza" + "B" * 35),
+            (
+                "sendgrid-api-key",
+                "zSG." + "a" * 22 + "." + "b" * 43,
+            ),
+        ],
+    )
+    def test_prefixed_patterns_redact_after_alphanumeric(self, label, text):
+        """Every prefixed pattern behaves the same way at its left edge."""
+        out = self._redacted(text)
+        assert label in out, f"{label} did not match: {out!r}"
+        assert text[1:] not in out
+
+    def test_ordinary_text_is_untouched(self):
+        """Precision: dropping the left lookbehind must not redact plain prose."""
+        guard = PII(action="deny")
+        for text in (
+            "The skeleton key-holder met the SK-II team at noon.",
+            "See https://example.com/docs?page=2 for the AIza notes.",
+            "Our SG. prefix convention is documented in the style guide.",
+        ):
+            assert guard.evaluate(text).action == GuardAction.ALLOW, text
