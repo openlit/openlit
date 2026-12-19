@@ -7,6 +7,7 @@ uses the normalized output_token_details.reasoning field when present.
 """
 
 import time
+from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -127,12 +128,22 @@ def test_callback_scope_without_reasoning_tokens_emits_no_reasoning_attrs():
 
 @pytest.mark.parametrize(
     ("reasoning", "candidates", "output"),
-    [(700, 1, 1000), (0, 1, 1000), (None, 1, 1000), (700, 2, 1000), (700, 1, 1500)],
+    [
+        (700, 1, 1000),
+        (0, 1, 1000),
+        (None, 1, 1000),
+        (1000, 1, 1000),
+        (1001, 1, 1000),
+        (700, 2, 1000),
+        (700, 1, 1500),
+        (700, 1, 0),
+    ],
 )
 def test_callback_records_normalized_reasoning_usage(reasoning, candidates, output):
     """Report LangChain reasoning as a subset, including a measured zero."""
-    messages = pytest.importorskip("langchain_core.messages")
-    outputs = pytest.importorskip("langchain_core.outputs")
+    if find_spec("langchain_core") is None:
+        pytest.skip("langchain-core not installed")
+    from langchain_core import messages, outputs
     tracer, exporter = _tracer_and_exporter()
     handler = _create_callback_handler_class(
         tracer, "test-version", "test-env", "test-app", {}, False, None, True
@@ -156,19 +167,23 @@ def test_callback_records_normalized_reasoning_usage(reasoning, candidates, outp
 
     (span,) = exporter.get_finished_spans()
     attrs = span.attributes
-    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == output
-    assert attrs[SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE] == 10 + output
+    # A conflicting provider zero does not replace the existing message total.
+    expected_total = 1000 if output == 0 else output
+    assert attrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] == expected_total
+    assert attrs[SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE] == 10 + expected_total
     if candidates != 1 or output != 1000:
         assert SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS not in attrs
         assert SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS not in attrs
         return
 
     reported = attrs[SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED]
-    assert reported is (reasoning is not None)
-    if reasoning is None:
+    if reasoning is None or reasoning > output:
+        assert reported is False
+        assert SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS not in attrs
         assert SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS not in attrs
         assert SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS not in attrs
     else:
+        assert reported is True
         assert attrs[SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS] == reasoning
         completed = attrs[SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS]
         assert completed == 1000 - reasoning
