@@ -620,7 +620,10 @@ def process_chunk(scope, chunk):
     if chunked.get("type") == "message_delta":
         usage = chunked.get("usage") or {}
         delta = chunked.get("delta") or {}
-        scope._output_tokens = usage.get("output_tokens", 0) or 0
+        # A partial delta can omit the cumulative count. An explicit zero still wins.
+        output_tokens = usage.get("output_tokens")
+        if output_tokens is not None:
+            scope._output_tokens = output_tokens
         scope._finish_reason = delta.get("stop_reason") or scope._finish_reason
         # Anthropic sends updated cumulative input_tokens on message_delta when
         # server tools are invoked. Like message_start's value, it excludes cache
