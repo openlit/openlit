@@ -42,7 +42,7 @@ _p(
 )
 _p("mailgun-api-key", r"key-[0-9a-zA-Z]{32}[0-9A-Za-z]*")
 _p(
-    "azure-key", r"(?<![0-9A-Za-z])[0-9a-f]{32}(?![0-9A-Za-z])"
+    "azure-key", r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9A-Za-z])"
 )  # very generic; exact token only, so a longer hex run is left alone
 _p("heroku-api-key", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
