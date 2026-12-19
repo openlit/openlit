@@ -414,6 +414,12 @@ Realtime evaluation powers [threshold alerts](/latest/openlit/alerts#how-thresho
 - Set `OTLP_REQUIRE_API_KEY=true` so every span is attributed to a project.
 - Leave personal-data attributes out of `OPENLIT_SIGNAL_ATTRIBUTES` unless rules need them.
 
+## Python SDK pricing variables
+
+<ResponseField name="OPENLIT_LLM_PRICES_KEY">
+  Optional hourly chat-model pricing fallback for Python applications with `openlit[pricing]` installed. Set as an application secret where the SDK runs. Custom and existing pricing-file entries still take precedence. See [pricing](/latest/sdk/features/pricing) for details.
+</ResponseField>
+
 ## Telemetry variables
 
 <Note>

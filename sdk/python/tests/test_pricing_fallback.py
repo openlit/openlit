@@ -9,7 +9,9 @@ Both cases are priced from the optional ``llm-prices`` table (the ``pricing``
 extra), while entries in ``pricing_info`` keep taking precedence.
 """
 
+import asyncio
 import importlib
+import threading
 import json
 import os
 
@@ -147,6 +149,47 @@ class TestPricingInfoTakesPrecedence:
             helpers, "_live_price_source", lambda _: pytest.fail("unexpected live lookup")
         )
         assert get_chat_model_cost(SONNET_4_5, {}, 1000, 500) > 0
+
+
+    def test_live_source_setup_failure_keeps_bundled_rate(self, monkeypatch):
+        helpers = importlib.import_module("openlit.__helpers")
+        monkeypatch.setenv("OPENLIT_LLM_PRICES_KEY", "setup-failure-test")
+
+        def unavailable(_):
+            raise RuntimeError("catalog unavailable")
+
+        monkeypatch.setattr(helpers, "_live_price_source", unavailable)
+        assert get_chat_model_cost(SONNET_4_5, {}, 1000, 500) == _approx(0.0105)
+
+    def test_async_live_lookup_returns_without_blocking_and_reuses_result(self, monkeypatch):
+        helpers = importlib.import_module("openlit.__helpers")
+        monkeypatch.setenv("OPENLIT_LLM_PRICES_KEY", "async-lookup-test")
+        started, release = threading.Event(), threading.Event()
+
+        class Source:
+            def price(self, model):
+                started.set()
+                assert release.wait(timeout=3)
+                return llm_prices.Price(provider="openai", model=model, input=2, output=4)
+
+        monkeypatch.setattr(helpers, "_live_price_source", lambda _: Source())
+
+        async def exercise():
+            assert get_chat_model_cost("new-async-model", {}, 1000, 100) == 0
+            assert await asyncio.to_thread(started.wait, 1)
+            release.set()
+            for _ in range(100):
+                result = get_chat_model_cost("new-async-model", {}, 1000, 100)
+                if result:
+                    assert result == _approx(0.0024)
+                    return
+                await asyncio.sleep(0.01)
+            pytest.fail("live background lookup did not complete")
+
+        try:
+            asyncio.run(exercise())
+        finally:
+            release.set()
 
 
 class TestStillZero:
