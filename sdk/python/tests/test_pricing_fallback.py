@@ -14,6 +14,7 @@ import importlib
 import threading
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -149,6 +150,48 @@ class TestPricingInfoTakesPrecedence:
             helpers, "_live_price_source", lambda _: pytest.fail("unexpected live lookup")
         )
         assert get_chat_model_cost(SONNET_4_5, {}, 1000, 500) > 0
+
+    def test_concurrent_live_lookups_share_one_catalog_refresh(self, monkeypatch):
+        helpers = importlib.import_module("openlit.__helpers")
+        from llm_prices.pro import Pro
+
+        started, release = threading.Event(), threading.Event()
+        ready = threading.Barrier(2)
+        refreshes = []
+        models = ("new-concurrent-model-a", "new-concurrent-model-b")
+
+        def fetch_catalog(_):
+            refreshes.append(1)
+            started.set()
+            assert release.wait(timeout=3)
+            return {
+                ("openai", model): llm_prices.Price(
+                    provider="openai", model=model, input=2, output=4
+                )
+                for model in models
+            }, "test-snapshot"
+
+        def lookup(model):
+            ready.wait(timeout=3)
+            return helpers._read_live_chat_price("concurrent-catalog-test", model)
+
+        monkeypatch.setattr(Pro, "live_catalog", fetch_catalog)
+        helpers._live_price_source.cache_clear()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [executor.submit(lookup, model) for model in models]
+                try:
+                    assert started.wait(timeout=3)
+                finally:
+                    release.set()
+                for future in futures:
+                    assert future.result(timeout=3) == {
+                        "promptPrice": 0.002,
+                        "completionPrice": 0.004,
+                    }
+            assert len(refreshes) == 1
+        finally:
+            helpers._live_price_source.cache_clear()
 
 
     def test_live_source_setup_failure_keeps_bundled_rate(self, monkeypatch):
