@@ -1,5 +1,5 @@
 import { runEval, runEvalBatch, fetchEvalTypes, formatSummary, formatBatchSummary } from '../offline';
-import { isPassed, getFailedEvals, isAllPassed, getPassRate, OfflineEvalResult, BatchEvalResult } from '../types';
+import { isPassed, getFailedEvals, getInconclusiveEvals, isAllPassed, getPassRate, OfflineEvalResult, BatchEvalResult } from '../types';
 import OpenlitConfig from '../../config';
 
 const MOCK_SUCCESS_BODY = {
@@ -508,5 +508,53 @@ describe('formatBatchSummary', () => {
     };
     const output = formatBatchSummary(batch);
     expect(output).toContain('ALL PASSED');
+  });
+});
+
+describe('undecided results are not passes', () => {
+  const withVerdicts = (...verdicts: string[]): OfflineEvalResult => ({
+    success: true,
+    evaluations: verdicts.map(v => ({
+      type: 'hallucination', score: 0, verdict: v, classification: 'none', explanation: '',
+    })),
+  });
+
+  test('a successful response without evaluations is not passed', () => {
+    const result = withVerdicts();
+    expect(isPassed(result)).toBe(false);
+    expect(formatSummary(result)).toContain('INCONCLUSIVE');
+    expect(formatSummary(result)).toContain('No evaluations were returned.');
+  });
+
+  test('a missing or unexpected verdict is not passed and is listed as inconclusive', () => {
+    for (const verdict of ['', 'error', 'passed']) {
+      const result = withVerdicts('no', verdict);
+      expect(isPassed(result)).toBe(false);
+      expect(getInconclusiveEvals(result)).toHaveLength(1);
+      expect(formatSummary(result)).toContain('INCONCLUSIVE');
+    }
+  });
+
+  test('yes still fails and no still passes, whatever the case', () => {
+    expect(isPassed(withVerdicts('no', 'NO'))).toBe(true);
+    expect(isPassed(withVerdicts('no', 'Yes'))).toBe(false);
+    expect(formatSummary(withVerdicts('no', 'error', 'yes'))).toContain('FAILED');
+  });
+
+  test('the batch summary counts undecided items as inconclusive, not failed', () => {
+    const batch: BatchEvalResult = {
+      results: [
+        withVerdicts('no'),
+        withVerdicts('yes'),
+        withVerdicts('error'),
+        withVerdicts(),
+        { success: false, evaluations: [], error: 'timeout' },
+      ],
+    };
+    const output = formatBatchSummary(batch);
+    expect(output).toContain('2 FAILED');
+    expect(output).toContain('2 INCONCLUSIVE');
+    expect(getPassRate(batch)).toBeCloseTo(0.2);
+    expect(isAllPassed(batch)).toBe(false);
   });
 });
