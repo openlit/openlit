@@ -292,7 +292,7 @@ def process_chunk(self, chunk):
     append_scope_reasoning(self, thinking)
 
     if message.get("tool_calls"):
-        self._tools = message["tool_calls"]
+        self._tools.extend(message["tool_calls"])
 
     if chunked.get("eval_count"):
         self._response_role = message.get("role", "")
