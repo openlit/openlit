@@ -268,6 +268,11 @@ export async function runEvalBatch(options: EvalBatchOptions): Promise<BatchEval
     throw new Error('dataset must be a non-empty array of prompt/response objects');
   }
 
+  const { maxConcurrent = 5 } = options;
+  if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1) {
+    throw new RangeError('maxConcurrent must be a positive integer');
+  }
+
   for (let i = 0; i < dataset.length; i++) {
     const item = dataset[i];
     if (!item || typeof item !== 'object') {
@@ -282,7 +287,6 @@ export async function runEvalBatch(options: EvalBatchOptions): Promise<BatchEval
   }
 
   const runId = options.runId || `batch_${randomHex(12)}`;
-  const maxConcurrent = options.maxConcurrent || 5;
   const printResults = options.printResults !== false;
 
   const results: OfflineEvalResult[] = new Array(dataset.length);
