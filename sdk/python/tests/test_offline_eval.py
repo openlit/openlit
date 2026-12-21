@@ -606,3 +606,60 @@ def test_get_eval_types_raises_timeout_error(request_exception):
             )
 
     assert raised.value.__cause__ is error
+
+
+# --- passed needs a verdict ---
+
+
+def _result(*verdicts):
+    from openlit.evals.offline_types import OfflineEvalResult, OfflineEvaluation
+
+    return OfflineEvalResult(
+        success=True,
+        evaluations=[
+            OfflineEvaluation(type="hallucination", verdict=v) for v in verdicts
+        ],
+    )
+
+
+def test_passed_is_false_without_evaluations():
+    """A successful response with no evaluations verified nothing, so it is not a pass."""
+    result = _result()
+
+    assert result.passed is False
+    assert "PASSED" not in result.summary()
+    assert "INCONCLUSIVE" in result.summary()
+
+
+@pytest.mark.parametrize("verdict", ["", "error", "passed"])
+def test_passed_is_false_for_a_verdict_that_is_not_yes_or_no(verdict):
+    """A missing or unexpected verdict is inconclusive, not a pass."""
+    result = _result(verdict)
+
+    assert result.passed is False
+    assert result.failed_evals == []
+    assert len(result.inconclusive_evals) == 1
+    assert "INCONCLUSIVE" in result.summary()
+
+
+def test_passed_is_false_when_one_of_several_verdicts_is_unknown():
+    """One undecided eval type keeps the whole result from passing."""
+    assert _result("no", "error").passed is False
+
+
+def test_yes_still_fails_and_no_still_passes():
+    """The decided cases keep their meaning, whatever the case of the verdict."""
+    assert _result("no", "NO").passed is True
+    assert _result("no", "Yes").passed is False
+    assert "FAILED" in _result("no", "error", "yes").summary()
+
+
+def test_run_eval_without_verdict_is_not_passed():
+    """A server reply whose evaluation has no verdict key does not pass."""
+    from openlit.evals.offline import _parse_eval_response
+
+    result = _parse_eval_response(
+        {"success": True, "evaluations": [{"type": "hallucination"}]}
+    )
+
+    assert result.passed is False

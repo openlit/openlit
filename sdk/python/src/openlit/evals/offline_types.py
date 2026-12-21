@@ -51,15 +51,24 @@ class OfflineEvalResult(BaseModel):
 
     @property
     def passed(self) -> bool:
-        """True if the evaluation succeeded and no eval type returned 'yes'."""
-        if not self.success:
+        """True only if the evaluation succeeded and every eval type returned 'no'.
+
+        An empty ``evaluations`` list, or a verdict other than 'yes'/'no' (a missing
+        verdict, 'error', ...), is not a pass: nothing was verified, so ``passed`` is False.
+        """
+        if not self.success or not self.evaluations:
             return False
-        return all(e.verdict.lower() != "yes" for e in self.evaluations)
+        return all(e.verdict.lower() == "no" for e in self.evaluations)
 
     @property
     def failed_evals(self) -> List[OfflineEvaluation]:
         """Evaluations that returned a 'yes' verdict (i.e. detected an issue)."""
         return [e for e in self.evaluations if e.verdict.lower() == "yes"]
+
+    @property
+    def inconclusive_evals(self) -> List[OfflineEvaluation]:
+        """Evaluations whose verdict is neither 'yes' nor 'no' (nothing was decided)."""
+        return [e for e in self.evaluations if e.verdict.lower() not in ("yes", "no")]
 
     def summary(self) -> str:
         """Formatted terminal summary of the evaluation result."""
@@ -70,12 +79,26 @@ class OfflineEvalResult(BaseModel):
             )
             return "\n".join(lines)
 
-        status = _c("32", "PASSED") if self.passed else _c("31", "FAILED")
+        if self.failed_evals:
+            status = _c("31", "FAILED")
+        elif self.passed:
+            status = _c("32", "PASSED")
+        else:
+            status = _c("33", "INCONCLUSIVE")
         lines.append(f"\n{_c('1', 'OpenLIT Offline Evaluation')} — {status}")
         lines.append(_c("2", "─" * 50))
 
+        if not self.evaluations:
+            lines.append(_c("33", "  No evaluations were returned."))
+
         for e in self.evaluations:
-            flag = _c("32", "✓") if e.verdict.lower() != "yes" else _c("31", "✗")
+            verdict = e.verdict.lower()
+            if verdict == "no":
+                flag = _c("32", "✓")
+            elif verdict == "yes":
+                flag = _c("31", "✗")
+            else:
+                flag = _c("33", "?")
             lines.append(
                 f"  {flag} {_c('1', e.type)}: score={e.score:.2f}  "
                 f"verdict={e.verdict}  class={e.classification}"
