@@ -13,6 +13,7 @@ from wrapt import BaseObjectProxy
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.anthropic import AnthropicInstrumentor
 from openlit.instrumentation.bedrock import BedrockInstrumentor
+from openlit.instrumentation.ollama import OllamaInstrumentor
 from openlit.instrumentation.openai import OpenAIInstrumentor
 
 
@@ -68,3 +69,19 @@ def test_uninstrument_removes_wrappers(instrumentor_cls, target, layers):
         assert _wrapper_depth(getattr(owner, name)) == layers
         instrumentor.uninstrument()
         assert _wrapper_depth(getattr(owner, name)) == 0
+
+
+def test_ollama_uninstrument_removes_both_request_wrappers(monkeypatch):
+    ollama = pytest.importorskip("ollama")
+    instrumentor = OllamaInstrumentor()
+    owners = (ollama.Client, ollama.AsyncClient)
+    for owner in owners:
+        monkeypatch.setattr(owner, "_request", getattr(owner, "_request"))
+
+    for _ in range(2):
+        instrumentor.instrument()
+        try:
+            assert all(_wrapper_depth(getattr(owner, "_request")) == 1 for owner in owners)
+        finally:
+            instrumentor.uninstrument()
+        assert all(_wrapper_depth(getattr(owner, "_request")) == 0 for owner in owners)

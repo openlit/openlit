@@ -7,6 +7,7 @@ import importlib.metadata
 from opentelemetry import _logs
 from opentelemetry import trace
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
+from opentelemetry.instrumentation.utils import unwrap
 from wrapt import wrap_function_wrapper
 
 from openlit._config import OpenlitConfig
@@ -151,5 +152,5 @@ class OllamaInstrumentor(BaseInstrumentor):
         )
 
     def _uninstrument(self, **kwargs):
-        # Proper uninstrumentation logic to revert patched methods
-        pass
+        unwrap("ollama._client.Client", "_request")
+        unwrap("ollama._client.AsyncClient", "_request")
