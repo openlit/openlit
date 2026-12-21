@@ -268,7 +268,7 @@ export async function runEvalBatch(options: EvalBatchOptions): Promise<BatchEval
     throw new Error('dataset must be a non-empty array of prompt/response objects');
   }
 
-  const { maxConcurrent = 5 } = options;
+  const maxConcurrent = options.maxConcurrent ?? 5;
   if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1) {
     throw new RangeError('maxConcurrent must be a positive integer');
   }
