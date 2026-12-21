@@ -558,3 +558,12 @@ describe('undecided results are not passes', () => {
     expect(isAllPassed(batch)).toBe(false);
   });
 });
+
+describe('undecided-result helpers are exported from the package root', () => {
+  test('getInconclusiveEvals and isInconclusive come from the root entry point', async () => {
+    const root = await import('../../index');
+    const evalsModule = await import('../index');
+    expect(root.getInconclusiveEvals).toBe(evalsModule.getInconclusiveEvals);
+    expect(root.isInconclusive).toBe(evalsModule.isInconclusive);
+  });
+});
