@@ -26,7 +26,7 @@ from opentelemetry import context as context_api
 from opentelemetry.trace import Status, StatusCode
 from opentelemetry._logs import LogRecord
 from openlit.semcov import SemanticConvention
-from openlit._config import OpenlitConfig
+from openlit._config import OpenlitConfig, normalize_max_content_length
 
 # Shared LangChain/LangGraph message-type → OTel GenAI semantic convention role mapping.
 # Both the LangChain and LangGraph instrumentations use these types; centralising here
@@ -194,20 +194,15 @@ def truncate_content(text):
     When ``OpenlitConfig.max_content_length`` is set to a positive integer,
     the string is truncated to that many characters with ``...`` appended.
     A value of ``0`` or ``-1`` explicitly disables truncation (same as None).
+    Invalid values are ignored with a warning, so content is not truncated.
     """
 
     s = str(text) if text is not None else ""
 
     raw_limit = getattr(OpenlitConfig, "max_content_length", None)
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            return s
-        if limit <= 0:
-            return s
-        if len(s) > limit:
-            return s[:limit] + "..."
+    limit = normalize_max_content_length(raw_limit)
+    if limit is not None and 0 < limit < len(s):
+        return s[:limit] + "..."
     return s
 
 

@@ -5,6 +5,33 @@ Extracted into its own module to avoid circular imports between
 ``openlit.__init__`` and ``openlit.__helpers``.
 """
 
+import logging
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+
+def normalize_max_content_length(value: Any) -> Optional[int]:
+    """Validate and normalize a ``max_content_length`` setting.
+
+    Accepts ``None``, integers (excluding booleans), and integer strings.
+    Invalid values are ignored with a warning and treated as unset.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str):
+            try:
+                return int(value.strip())
+            except ValueError:
+                pass
+    logger.warning(
+        "Ignoring invalid max_content_length=%r: expected an integer", value
+    )
+    return None
+
 
 class OpenlitConfig:
     """
@@ -104,7 +131,7 @@ class OpenlitConfig:
         cls.disable_metrics = disable_metrics
         cls.disable_events = disable_events
         cls.capture_db_parameters = capture_db_parameters
-        cls.max_content_length = max_content_length
+        cls.max_content_length = normalize_max_content_length(max_content_length)
         cls.custom_span_attributes = custom_span_attributes or {}
         cls.custom_metrics_attributes = custom_metrics_attributes or {}
         cls.openlit_api_key = openlit_api_key

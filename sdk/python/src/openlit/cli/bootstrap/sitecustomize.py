@@ -94,7 +94,11 @@ except ImportError:
                         try:
                             config[param_name] = int(env_value)
                         except ValueError:
-                            pass
+                            logger.warning(
+                                "Ignoring %s: expected an integer, got %r",
+                                env_var,
+                                env_value,
+                            )
                     else:
                         config[param_name] = env_value
 

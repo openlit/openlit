@@ -155,6 +155,15 @@ def parse_env_value(param_name: str, env_value: str) -> Any:
 
     if cli_type == bool:
         return env_value.lower() in {"true", "1", "yes"}
+    elif cli_type == int:
+        try:
+            return int(env_value)
+        except (TypeError, ValueError):
+            env_var = config.get("env_var", param_name)
+            logger.warning(
+                "Ignoring %s: expected an integer, got %r", env_var, env_value
+            )
+            return None
     elif parser == "json":
         try:
             import json

@@ -20,8 +20,7 @@ ENV_CASES = [
     ("disable_metrics", "true", "disable_metrics", True),
     ("disable_events", "true", "disable_events", True),
     ("capture_db_parameters", "true", "capture_db_parameters", True),
-    # Kept as a string from the env var; truncate_content() converts it with int().
-    ("max_content_length", "42", "max_content_length", "42"),
+    ("max_content_length", "42", "max_content_length", 42),
     ("custom_span_attributes", '{"team": "ml"}', "custom_span_attributes", {"team": "ml"}),
     ("custom_metrics_attributes", '{"team": "ml"}', "custom_metrics_attributes", {"team": "ml"}),
 ]
@@ -69,6 +68,29 @@ class TestEnvVarsReachInit:
         openlit.init()
         assert getattr(openlit.OpenlitConfig, param) == {}
 
+    def test_invalid_max_content_length_env_is_ignored_with_warning(
+        self, monkeypatch, caplog
+    ):
+        """An unparseable length warns and leaves truncation disabled."""
+        monkeypatch.setenv("OPENLIT_DISABLE_METRICS", "true")
+        monkeypatch.setenv("OPENLIT_MAX_CONTENT_LENGTH", "10x")
+        with caplog.at_level(logging.WARNING, logger="openlit.cli.config"):
+            openlit.init()
+        assert openlit.OpenlitConfig.max_content_length is None
+        assert "OPENLIT_MAX_CONTENT_LENGTH" in caplog.text
+        assert "expected an integer" in caplog.text
+
+    def test_invalid_api_max_content_length_is_ignored_with_warning(
+        self, monkeypatch, caplog
+    ):
+        """Boolean and fractional API values warn instead of truncating silently."""
+        monkeypatch.setenv("OPENLIT_DISABLE_METRICS", "true")
+        with caplog.at_level(logging.WARNING, logger="openlit._config"):
+            openlit.init(max_content_length=True)
+        assert openlit.OpenlitConfig.max_content_length is None
+        assert "max_content_length" in caplog.text
+        assert "expected an integer" in caplog.text
+
 
 class TestJsonObjectParser:
     """parse_env_value() for parameters declared with parser="json_object"."""
@@ -110,3 +132,30 @@ class TestJsonObjectParser:
         """otlp_headers keeps the permissive "json" parser; exporters handle non-dicts."""
         assert parse_env_value("otlp_headers", '["a"]') == ["a"]
         assert parse_env_value("otlp_headers", "Authorization=Bearer x") is None
+
+
+class TestIntParser:
+    """parse_env_value() for parameters declared with cli_type=int."""
+
+    INT_PARAMS = [
+        name for name, cfg in PARAMETER_CONFIG.items() if cfg.get("cli_type") is int
+    ]
+
+    def test_max_content_length_is_the_only_int_param(self):
+        """Only max_content_length declares cli_type=int."""
+        assert self.INT_PARAMS == ["max_content_length"]
+
+    @pytest.mark.parametrize(
+        "raw, expected", [("42", 42), (" 7 ", 7), ("0", 0), ("-1", -1)]
+    )
+    def test_integer_is_parsed(self, raw, expected):
+        """Valid integer env values parse to int."""
+        assert parse_env_value("max_content_length", raw) == expected
+
+    @pytest.mark.parametrize("raw", ["10x", "10.5", "1e3", "", "true"])
+    def test_invalid_integer_is_rejected_with_warning(self, caplog, raw):
+        """Invalid integer env values return None and warn."""
+        with caplog.at_level(logging.WARNING, logger="openlit.cli.config"):
+            assert parse_env_value("max_content_length", raw) is None
+        assert "OPENLIT_MAX_CONTENT_LENGTH" in caplog.text
+        assert "expected an integer" in caplog.text
