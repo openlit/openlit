@@ -1,13 +1,24 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Check, Copy, Sparkles, X } from "lucide-react";
+import copy from "copy-to-clipboard";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ResizeablePanel } from "@/components/ui/resizeable-panel";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import getMessage from "@/constants/messages";
 import { formatBrowserDateTime } from "@/utils/date";
+import { isScannerSecretFinding } from "@/lib/platform/connectors/scanner/enrich-params";
 import type { ScannerFinding, ScannerJob } from "@/lib/platform/connectors/scanner/types";
+import ScannerEnrichDialog from "./scanner-enrich-dialog";
+import ScannerEnrichPanel from "./scanner-enrich-panel";
+import { severityTone } from "./severity-tone";
+import { useScannerEnrich } from "./use-scanner-enrich";
+
+export { severityTone };
+
+const COPIED_FEEDBACK_MS = 2000;
 
 const DETAIL_SHEET_CONTENT_CLASS =
 	"right-2 top-2 bottom-2 flex h-auto w-auto max-w-none flex-col gap-0 border-0 bg-transparent p-0 shadow-none focus-visible:outline-none sm:max-w-none";
@@ -42,19 +53,6 @@ function ResizableFindingSheet({ children }: { children: ReactNode }) {
 	);
 }
 
-function severityTone(severity: string): string {
-	if (severity === "critical") {
-		return "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300";
-	}
-	if (severity === "high") {
-		return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300";
-	}
-	if (severity === "medium") {
-		return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
-	}
-	return "bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300";
-}
-
 function MetaRow({ label, value }: { label: string; value?: string | number | null }) {
 	if (value == null || value === "") return null;
 	return (
@@ -70,15 +68,55 @@ export default function ScannerFindingSheet({
 	finding,
 	alertNumber,
 	job,
+	connectorId,
 	onClose,
 }: {
 	open: boolean;
 	finding: ScannerFinding | null;
 	alertNumber?: number;
 	job?: ScannerJob | null;
+	connectorId?: string;
 	onClose: () => void;
 }) {
 	const messages = getMessage();
+	const enrich = useScannerEnrich({
+		connectorId: finding ? connectorId : undefined,
+		jobId: job?.id,
+		alertNumber,
+	});
+	const [enrichOpen, setEnrichOpen] = useState(false);
+	// The sheet stays mounted across findings, so an open dialog must not carry over.
+	useEffect(() => setEnrichOpen(false), [alertNumber, connectorId, job?.id, open]);
+	const [copied, setCopied] = useState(false);
+	const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+
+	useEffect(() => () => clearTimeout(copiedTimer.current), []);
+
+	const copyFix = () => {
+		if (!finding?.fix) return;
+		if (!copy(finding.fix)) {
+			toast.error(messages.SCANNER_ENRICH_COPY_FAILED);
+			return;
+		}
+		setCopied(true);
+		toast.success(messages.SCANNER_ENRICH_FIX_COPIED);
+		clearTimeout(copiedTimer.current);
+		copiedTimer.current = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+	};
+
+	const canEnrich = Boolean(connectorId && job?.id && alertNumber);
+	const hasLocation = Boolean(finding?.path && finding?.line);
+	const isSecret = Boolean(finding && isScannerSecretFinding(finding));
+	const enrichBlockedReason = !hasLocation
+		? messages.SCANNER_ENRICH_NO_LOCATION
+		: isSecret
+			? messages.SCANNER_ENRICH_SECRET_UNSUPPORTED
+			: !enrich.loaded
+				? enrich.loadFailed
+					? messages.SCANNER_ENRICH_LOAD_FAILED
+					: messages.SCANNER_ENRICH_LOADING
+				: undefined;
+	const enriching = enrich.run?.status === "running";
 	const location = finding
 		? [finding.path, finding.line ? `${finding.line}${finding.endLine && finding.endLine !== finding.line ? `-${finding.endLine}` : ""}` : ""]
 				.filter(Boolean)
@@ -145,6 +183,17 @@ export default function ScannerFindingSheet({
 										</p>
 									) : null}
 
+									{enrich.run ? (
+										<ScannerEnrichPanel
+											run={enrich.run}
+											finding={finding}
+											busy={enrich.busy}
+											onCancel={() => void enrich.cancel()}
+											onDiscard={() => void enrich.discard()}
+											onRetry={() => void enrich.retry()}
+										/>
+									) : null}
+
 									<section className="mt-5">
 										<h3 className="text-xs font-semibold text-stone-950 dark:text-stone-50">
 											{messages.SCANNER_FINDING_DETAIL}
@@ -168,14 +217,44 @@ export default function ScannerFindingSheet({
 										) : null}
 									</section>
 
-									{finding.fix ? (
+									{finding.fix || canEnrich ? (
 										<section className="mt-5">
-											<h3 className="text-xs font-semibold text-stone-950 dark:text-stone-50">
-												{messages.SCANNER_FINDING_FIX}
-											</h3>
-											<pre className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md border border-stone-200 bg-stone-50 p-3 font-sans text-xs leading-5 text-stone-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-200">
-												{finding.fix}
-											</pre>
+											<div className="flex flex-wrap items-center justify-between gap-2">
+												<h3 className="text-xs font-semibold text-stone-950 dark:text-stone-50">
+													{messages.SCANNER_FINDING_FIX}
+												</h3>
+												<div className="flex items-center gap-2">
+													{finding.fix ? (
+														<Button
+															variant="outline"
+															size="sm"
+															className="h-7 gap-1.5 text-xs"
+															onClick={copyFix}
+														>
+															{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+															{copied ? messages.COPIED : messages.COPY}
+														</Button>
+													) : null}
+													{canEnrich ? (
+														<span title={enrichBlockedReason}>
+															<Button
+																size="sm"
+																className="h-7 gap-1.5 text-xs"
+																disabled={Boolean(enrichBlockedReason) || enriching || enrich.busy}
+																onClick={() => setEnrichOpen(true)}
+															>
+																<Sparkles className="h-3.5 w-3.5" />
+																{enriching ? messages.SCANNER_ENRICH_IN_PROGRESS : messages.SCANNER_ENRICH}
+															</Button>
+														</span>
+													) : null}
+												</div>
+											</div>
+											{finding.fix ? (
+												<pre className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-md border border-stone-200 bg-stone-50 p-3 font-sans text-xs leading-5 text-stone-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-200">
+													{finding.fix}
+												</pre>
+											) : null}
 										</section>
 									) : null}
 								</div>
@@ -201,6 +280,20 @@ export default function ScannerFindingSheet({
 						</div>
 					</div>
 				</ResizableFindingSheet>
+				{enrichOpen && connectorId && alertNumber ? (
+					<ScannerEnrichDialog
+						open={enrichOpen}
+						connectorId={connectorId}
+						finding={finding}
+						alertNumber={alertNumber}
+						job={job}
+						onClose={() => setEnrichOpen(false)}
+						onEnrich={(params) => {
+							setEnrichOpen(false);
+							void enrich.start(params);
+						}}
+					/>
+				) : null}
 			</SheetContent>
 		</Sheet>
 	);

@@ -338,7 +338,12 @@
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/findings",
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge",
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-run",
-                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-check"
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-check",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-providers",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-run",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-cancel",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-discard"
                     ]
                   }
                 ]

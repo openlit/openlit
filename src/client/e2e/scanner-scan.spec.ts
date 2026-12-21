@@ -10,7 +10,7 @@ test("runs a scan and opens a finding", async ({ page }) => {
 	const earlier = new Set(scanner.jobs.map((job) => job.id));
 
 	await page.goto("/scanner");
-	await page.getByRole("button", { name: "Run scan", exact: true }).click();
+	await page.getByRole("button", { name: "Run Analyzer", exact: true }).click();
 	// Other specs may have scanned the same connector, so check this scan's own job.
 	await expect
 		.poll(async () => {
