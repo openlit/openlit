@@ -285,15 +285,35 @@ describe('runEvalBatch', () => {
       const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
       global.fetch = fetchMock;
 
-      await expect(runEvalBatch({
+      const batch = runEvalBatch({
         dataset: [{ prompt: 'p', response: 'r' }],
         maxConcurrent,
         openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
         printResults: false,
-      })).rejects.toThrow('maxConcurrent must be a positive integer');
+      });
+      await expect(batch).rejects.toThrow(RangeError);
+      await expect(batch).rejects.toThrow('maxConcurrent must be a positive integer');
       expect(fetchMock).not.toHaveBeenCalled();
     }
   );
+
+  test.each([null, undefined])('defaults to five workers for maxConcurrent %p', async (maxConcurrent) => {
+    const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+    global.fetch = fetchMock;
+
+    const batch = runEvalBatch({
+      dataset: Array.from({ length: 6 }, () => ({ prompt: 'p', response: 'r' })),
+      maxConcurrent,
+      openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+      printResults: false,
+    });
+
+    // Only the first five requests start before any mocked fetch resolves.
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    const result = await batch;
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(result.results).toHaveLength(6);
+  });
 
   test('evaluates two items and returns batch result', async () => {
     global.fetch = mockFetchResponse(MOCK_SUCCESS_BODY);
