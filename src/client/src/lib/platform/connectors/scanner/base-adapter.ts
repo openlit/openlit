@@ -50,6 +50,8 @@ export abstract class BaseScannerAdapter implements ScannerAdapter {
 
 	async checkForge(_content: string, _rulesRef?: string): Promise<ScannerForgeCheck> {
 		this.unsupported("forge");
+	}
+
 	async enrich(_request: ScannerEnrichRequest): Promise<Partial<ScannerEnrichRun>> {
 		this.unsupported("enrich");
 	}
