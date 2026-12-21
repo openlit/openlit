@@ -11,11 +11,12 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 
-def normalize_max_content_length(value: Any) -> Optional[int]:
+def normalize_max_content_length(value: Any, *, warn: bool = True) -> Optional[int]:
     """Validate and normalize a ``max_content_length`` setting.
 
     Accepts ``None``, integers (excluding booleans), and integer strings.
-    Invalid values are ignored with a warning and treated as unset.
+    Invalid values are ignored and treated as unset, logging a warning unless
+    ``warn`` is false.
     """
     if value is None:
         return None
@@ -27,9 +28,10 @@ def normalize_max_content_length(value: Any) -> Optional[int]:
                 return int(value.strip())
             except ValueError:
                 pass
-    logger.warning(
-        "Ignoring invalid max_content_length=%r: expected an integer", value
-    )
+    if warn:
+        logger.warning(
+            "Ignoring invalid max_content_length=%r: expected an integer", value
+        )
     return None
 
 

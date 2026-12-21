@@ -46,7 +46,10 @@ except ImportError:
             }
 
             for env_var, param_name in env_mappings.items():
-                if env_value := os.environ.get(env_var):
+                env_value = os.environ.get(env_var)
+                if env_value or (
+                    env_value == "" and env_var == "OPENLIT_MAX_CONTENT_LENGTH"
+                ):
                     # Handle boolean values
                     if env_var in [
                         "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",

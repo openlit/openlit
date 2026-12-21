@@ -213,9 +213,16 @@ def build_config_from_environment() -> Dict[str, Any]:
         if not env_var:
             continue
 
-        if env_value := os.environ.get(env_var):
-            parsed_value = parse_env_value(param_name, env_value)
-            if parsed_value is not None:
-                config[param_name] = parsed_value
+        env_value = os.environ.get(env_var)
+        if env_value is None:
+            continue
+        # An empty integer value is invalid and should warn; for other
+        # parameters keep treating empty env vars as unset.
+        if env_value == "" and param_config.get("cli_type") is not int:
+            continue
+
+        parsed_value = parse_env_value(param_name, env_value)
+        if parsed_value is not None:
+            config[param_name] = parsed_value
 
     return config

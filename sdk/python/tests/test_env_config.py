@@ -80,6 +80,18 @@ class TestEnvVarsReachInit:
         assert "OPENLIT_MAX_CONTENT_LENGTH" in caplog.text
         assert "expected an integer" in caplog.text
 
+    def test_empty_max_content_length_env_is_ignored_with_warning(
+        self, monkeypatch, caplog
+    ):
+        """An explicitly empty length warns instead of being silently skipped."""
+        monkeypatch.setenv("OPENLIT_DISABLE_METRICS", "true")
+        monkeypatch.setenv("OPENLIT_MAX_CONTENT_LENGTH", "")
+        with caplog.at_level(logging.WARNING, logger="openlit.cli.config"):
+            openlit.init()
+        assert openlit.OpenlitConfig.max_content_length is None
+        assert "OPENLIT_MAX_CONTENT_LENGTH" in caplog.text
+        assert "expected an integer" in caplog.text
+
     def test_invalid_api_max_content_length_is_ignored_with_warning(
         self, monkeypatch, caplog
     ):

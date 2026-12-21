@@ -50,6 +50,16 @@ def test_invalid_limit_warns_and_does_not_truncate(invalid, caplog):
     assert "expected an integer" in caplog.text
 
 
+def test_invalid_limit_warns_only_once_for_repeated_truncation(caplog):
+    """Repeated truncation with the same invalid direct assignment warns once."""
+    OpenlitConfig.max_content_length = "repeated-invalid-limit"
+    with caplog.at_level(logging.WARNING, logger="openlit._config"):
+        assert truncate_content("x" * 100) == "x" * 100
+        assert truncate_content("y" * 100) == "y" * 100
+    warnings = [r for r in caplog.records if r.name == "openlit._config"]
+    assert len(warnings) == 1
+
+
 @pytest.mark.parametrize("invalid", [True, 2.9, "10x"])
 def test_update_config_rejects_invalid_limit(invalid, caplog):
     """update_config ignores invalid limits with a warning."""
