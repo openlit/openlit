@@ -7,8 +7,7 @@ import importlib.metadata
 from opentelemetry import _logs
 from opentelemetry import trace
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
-from opentelemetry.instrumentation.utils import unwrap
-from wrapt import wrap_function_wrapper
+from wrapt import FunctionWrapper, wrap_object
 
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.ollama.ollama import chat, embeddings, generate
@@ -56,6 +55,8 @@ class OllamaInstrumentor(BaseInstrumentor):
     """
     An instrumentor for Ollama client library.
     """
+
+    _request_wrappers = None
 
     def instrumentation_dependencies(self) -> Collection[str]:
         return _instruments
@@ -139,18 +140,31 @@ class OllamaInstrumentor(BaseInstrumentor):
             event_provider,
         )
 
-        # Patch underlying request methods to ensure instrumentation regardless of import order
-        wrap_function_wrapper(
-            "ollama._client",
-            "Client._request",
-            _dispatch(sync_chat_wrap, sync_generate_wrap, sync_emb_wrap),
-        )
-        wrap_function_wrapper(
-            "ollama._client",
-            "AsyncClient._request",
-            _dispatch_async(async_chat_wrap, async_generate_wrap, async_emb_wrap),
-        )
+        client_module = importlib.import_module("ollama._client")
+        request_wrappers = {}
+        self._request_wrappers = request_wrappers
+
+        def enabled():
+            return self._request_wrappers is request_wrappers
+
+        for client_type, dispatch in (
+            (
+                client_module.Client,
+                _dispatch(sync_chat_wrap, sync_generate_wrap, sync_emb_wrap),
+            ),
+            (
+                client_module.AsyncClient,
+                _dispatch_async(async_chat_wrap, async_generate_wrap, async_emb_wrap),
+            ),
+        ):
+            request_wrappers[client_type] = wrap_object(
+                client_type, "_request", FunctionWrapper, (dispatch,), {"enabled": enabled}
+            )
 
     def _uninstrument(self, **kwargs):
-        unwrap("ollama._client.Client", "_request")
-        unwrap("ollama._client.AsyncClient", "_request")
+        request_wrappers = self._request_wrappers
+        self._request_wrappers = None
+        # A later wrapper may retain ours. Disable our callbacks without removing theirs.
+        for client_type, wrapper in request_wrappers.items():
+            if vars(client_type).get("_request") is wrapper:
+                setattr(client_type, "_request", wrapper.__wrapped__)
