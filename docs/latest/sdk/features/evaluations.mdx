@@ -164,7 +164,7 @@ Each `OfflineEvaluation` contains:
 |-------|------|-------------|
 | `type` | `str` | The evaluation type (e.g. "hallucination"). |
 | `score` | `float` | The evaluation score (0.0 to 1.0). |
-| `verdict` | `str` | "yes" if detected, "no" otherwise. |
+| `verdict` | `str` | "yes" if the issue was detected, "no" if it was checked and not found. Any other value (empty or unexpected) means no decision was made; such evaluations are listed in `inconclusive_evals`. |
 | `classification` | `str` | Category of the detection or "none". |
 | `explanation` | `str` | Brief explanation of the evaluation result. |
 

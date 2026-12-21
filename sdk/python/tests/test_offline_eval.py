@@ -662,4 +662,31 @@ def test_run_eval_without_verdict_is_not_passed():
         {"success": True, "evaluations": [{"type": "hallucination"}]}
     )
 
+    # The reply is parsed as a successful run that kept its evaluation, so the missing
+    # verdict (and not a parser failure) is what makes it not pass.
+    assert result.success is True
+    assert len(result.evaluations) == 1
+    assert result.evaluations[0].verdict == ""
     assert result.passed is False
+    assert result.inconclusive_evals == result.evaluations
+
+
+def test_batch_summary_counts_undecided_items_as_inconclusive():
+    """An item with no decision is not counted as a detected failure."""
+    from openlit.evals.offline_types import BatchEvalResult, OfflineEvalResult
+
+    batch = BatchEvalResult(
+        results=[
+            _result("no"),
+            _result("yes"),
+            _result("error"),
+            OfflineEvalResult(success=True, evaluations=[]),
+            OfflineEvalResult(success=False, error="timeout"),
+        ]
+    )
+    summary = batch.aggregate_summary()
+
+    assert "2 FAILED" in summary
+    assert "2 INCONCLUSIVE" in summary
+    assert batch.pass_rate == 0.2
+    assert batch.all_passed is False
