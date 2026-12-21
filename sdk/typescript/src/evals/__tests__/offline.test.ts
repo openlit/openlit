@@ -279,6 +279,22 @@ describe('resolveAttributes', () => {
 });
 
 describe('runEvalBatch', () => {
+  test.each([-1, 0, 0.5, 1.5, NaN, Infinity])(
+    'rejects invalid maxConcurrent %p before sending requests',
+    async (maxConcurrent) => {
+      const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+      global.fetch = fetchMock;
+
+      await expect(runEvalBatch({
+        dataset: [{ prompt: 'p', response: 'r' }],
+        maxConcurrent,
+        openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+        printResults: false,
+      })).rejects.toThrow('maxConcurrent must be a positive integer');
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
   test('evaluates two items and returns batch result', async () => {
     global.fetch = mockFetchResponse(MOCK_SUCCESS_BODY);
 
