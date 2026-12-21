@@ -66,7 +66,7 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ LlamaIndex](https://docs.openlit.io/latest/sdk/integrations/llama-index)                |
 | [✅ Vercel AI SDK](https://docs.openlit.io/latest/sdk/integrations/vercel-ai)               |
 
-When message content capture is enabled, the OpenAI Chat Completions integration records tool replies in `gen_ai.input.messages` as `tool_call_response` parts. Match each reply's `id` to the assistant's `tool_call` ID, including when parallel calls return out of order.
+With `captureMessageContent` enabled, integrations that use the shared message formatter, including OpenAI Chat Completions and Groq, record tool replies in `gen_ai.input.messages`. For `role: "tool"` messages with a string `tool_call_id` and string or array `content`, the `tool_call_response` part preserves the ID. Its `response` field keeps strings intact, including empty strings, and represents arrays as a list of message parts. Match each reply's `id` to the assistant's `tool_call` ID even when replies arrive out of order.
 
 ## Supported Destinations
 
