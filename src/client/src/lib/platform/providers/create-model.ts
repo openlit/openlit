@@ -152,9 +152,12 @@ function requestModelEndpoint(url: URL, init: RequestInit = {}): Promise<Respons
 			}
 		);
 		// Fail a body that is mid-read with the same error, so the SDK reports
-		// the timeout rather than a bare "aborted".
+		// the timeout rather than a bare "aborted". The name makes the SDK pass
+		// it through as-is; any other mid-body error is wrapped in a generic
+		// "Failed to process successful response".
 		req.on("timeout", () => {
 			const error = new Error(getMessage().MODEL_ENDPOINT_TIMED_OUT);
+			error.name = "TimeoutError";
 			response?.destroy(error);
 			req.destroy(error);
 		});
