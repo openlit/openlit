@@ -16,7 +16,15 @@ import {
   runWithAgentVersion,
   getCurrentAgentVersion,
 } from './helpers';
-import { runEval, runEvalBatch, fetchEvalTypes } from './evals';
+import {
+  runEval,
+  runEvalBatch,
+  fetchEvalTypes,
+  isPassed,
+  getFailedEvals,
+  isAllPassed,
+  getPassRate,
+} from './evals';
 import { logScore } from './score';
 import { TracedSpan, startTrace, trace as traceManual } from './manual-trace';
 import Metrics from './otel/metrics';
@@ -257,6 +265,16 @@ export { Openlit, usingAttributes, injectAdditionalAttributes, logScore };
 export { TracedSpan, startTrace, traceManual as trace };
 export type { OpenlitOptions } from './types';
 export type { LogScoreOptions } from './score';
+
+// Eval helpers for named imports: import openlit, { isPassed, getFailedEvals } from 'openlit'
+export { isPassed, getFailedEvals, isAllPassed, getPassRate };
+export type {
+  OfflineEvaluation,
+  OfflineEvalResult,
+  BatchEvalResult,
+  EvalOptions,
+  EvalBatchOptions,
+} from './evals';
 
 // Guard re-exports for named imports: import { PII, Pipeline } from 'openlit'
 export {
