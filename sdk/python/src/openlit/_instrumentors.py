@@ -78,6 +78,7 @@ MODULE_NAME_MAP = {
     # Official OpenTelemetry HTTP Client instrumentations
     "aiohttp-client": "aiohttp",
     "httpx": "httpx",
+    "httpx2": "httpx2",
     "requests": "requests",
     "urllib": "urllib",
     "urllib3": "urllib3",
@@ -215,6 +216,7 @@ INSTRUMENTOR_MAP = {
     # Official OpenTelemetry HTTP Client instrumentations
     "aiohttp-client": "opentelemetry.instrumentation.aiohttp_client.AioHttpClientInstrumentor",
     "httpx": "opentelemetry.instrumentation.httpx.HTTPXClientInstrumentor",
+    "httpx2": "opentelemetry.instrumentation.httpx.HTTPX2ClientInstrumentor",
     "requests": "opentelemetry.instrumentation.requests.RequestsInstrumentor",
     "urllib": "opentelemetry.instrumentation.urllib.URLLibInstrumentor",
     "urllib3": "opentelemetry.instrumentation.urllib3.URLLib3Instrumentor",

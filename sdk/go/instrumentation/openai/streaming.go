@@ -37,16 +37,20 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to marshal request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/chat/completions", bytes.NewReader(reqBody))
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to create request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -55,17 +59,20 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to execute request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to execute request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
-		span.End()
 		err := fmt.Errorf("API error: %s - %s", httpResp.Status, string(body))
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%d", httpResp.StatusCode)))
 		helpers.RecordError(span, err)
+		span.End()
 		return nil, err
 	}
 
@@ -191,6 +198,22 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 			semconv.SetIntAttribute(span, semconv.GenAIUsageInputTokens, lastChunk.Usage.PromptTokens)
 			semconv.SetIntAttribute(span, semconv.GenAIUsageOutputTokens, lastChunk.Usage.CompletionTokens)
 			semconv.SetIntAttribute(span, semconv.GenAIUsageTotalTokens, lastChunk.Usage.TotalTokens)
+
+			if lastChunk.Usage.PromptTokensDetails != nil && lastChunk.Usage.PromptTokensDetails.CachedTokens > 0 {
+				semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, lastChunk.Usage.PromptTokensDetails.CachedTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, lastChunk.Usage.PromptTokensDetails.CachedTokens)
+			}
+			if lastChunk.Usage.CompletionTokensDetails != nil {
+				if lastChunk.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoning, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningOutputTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoningTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+				}
+				if lastChunk.Usage.CompletionTokensDetails.AudioTokens > 0 {
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsAudio, lastChunk.Usage.CompletionTokensDetails.AudioTokens)
+				}
+			}
 
 			cost := helpers.CalculateGlobalCost(lastChunk.Model, lastChunk.Usage.PromptTokens, lastChunk.Usage.CompletionTokens)
 			semconv.SetFloat64Attribute(span, semconv.GenAIUsageCost, cost)
