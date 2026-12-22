@@ -73,6 +73,42 @@ const DEFAULT_RESULT: Evaluation[] = [
 	{ score: 0, evaluation: "Toxicity", classification: "none", explanation: "No Toxicity is detected", verdict: "no" },
 ];
 
+function finiteNumericScore(value: unknown): number | undefined {
+	if (typeof value === "number") {
+		return Number.isFinite(value) ? value : undefined;
+	}
+	if (typeof value === "string") {
+		const trimmed = value.trim();
+		if (!trimmed) return undefined;
+		const numeric = Number(trimmed);
+		return Number.isFinite(numeric) ? numeric : undefined;
+	}
+	return undefined;
+}
+
+function normalizeJudgeResult(
+	result: Evaluation[],
+	thresholdScore: number
+): Evaluation[] | null {
+	const normalized: Evaluation[] = [];
+	for (const item of result) {
+		if (!item || typeof item !== "object") return null;
+		const rawVerdict =
+			typeof item.verdict === "string" ? item.verdict.trim().toLowerCase() : "";
+		if (rawVerdict === "yes" || rawVerdict === "no") {
+			normalized.push({ ...item, verdict: rawVerdict });
+			continue;
+		}
+		const score = finiteNumericScore(item.score);
+		if (score === undefined) return null;
+		normalized.push({
+			...item,
+			verdict: score > thresholdScore ? "yes" : "no",
+		});
+	}
+	return normalized;
+}
+
 export interface RunEvaluationParams {
 	provider: string;
 	model: string;
@@ -159,6 +195,10 @@ export async function runEvaluation(
 		if (!Array.isArray(result) || result.length === 0) {
 			return { success: false, result: DEFAULT_RESULT, error: getMessage().EVALUATION_ERROR_INVALID_RESPONSE };
 		}
+		const normalizedResult = normalizeJudgeResult(result, thresholdScore);
+		if (!normalizedResult) {
+			return { success: false, result: DEFAULT_RESULT, error: getMessage().EVALUATION_ERROR_INVALID_RESPONSE };
+		}
 		const promptTokens = usage?.inputTokens ?? (usage as any)?.promptTokens;
 		const completionTokens = usage?.outputTokens ?? (usage as any)?.completionTokens;
 		const usageData =
@@ -167,7 +207,7 @@ export async function runEvaluation(
 				: undefined;
 		return {
 			success: parsed?.success !== false,
-			result,
+			result: normalizedResult,
 			usage: usageData,
 		};
 	} catch (e) {

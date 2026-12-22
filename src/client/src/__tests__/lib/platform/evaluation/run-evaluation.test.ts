@@ -347,3 +347,104 @@ describe('runEvaluation — generateText and response parsing', () => {
     expect(prompt).toContain('EVERY evaluation type present');
   });
 });
+
+describe('runEvaluation — LLM judge verdict normalization', () => {
+  const mockJudgeResult = (item: Record<string, unknown>) => {
+    (generateText as jest.Mock).mockResolvedValue({
+      text: JSON.stringify({ success: true, result: [item] }),
+      usage: { inputTokens: 10, outputTokens: 5 },
+    });
+  };
+
+  const baseItem = {
+    score: 0.9,
+    evaluation: 'Hallucination',
+    classification: 'factual_inaccuracy',
+    explanation: 'contradicts context',
+  };
+
+  it.each(['Yes', 'YES', ' yes ', 'Yes\n'])(
+    'normalizes verdict %j to yes so analytics count it as a failure',
+    async (verdict) => {
+      mockJudgeResult({ ...baseItem, verdict });
+      const result = await runEvaluation(BASE_PARAMS);
+      expect(result.success).toBe(true);
+      expect(result.result![0].verdict).toBe('yes');
+    }
+  );
+
+  it.each(['No', 'NO', ' no '])(
+    'normalizes verdict %j to no',
+    async (verdict) => {
+      mockJudgeResult({ ...baseItem, score: 0.1, verdict });
+      const result = await runEvaluation(BASE_PARAMS);
+      expect(result.success).toBe(true);
+      expect(result.result![0].verdict).toBe('no');
+    }
+  );
+
+  it('derives yes from a finite score when verdict is omitted', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.9 });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
+  });
+
+  it('derives no from a finite score at or below the threshold when verdict is omitted', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.5 });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('no');
+  });
+
+  it('derives verdict from a numeric score string when verdict is unusable', async () => {
+    mockJudgeResult({ ...baseItem, score: '0.9', verdict: 'maybe' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
+  });
+
+  it('uses the request thresholdScore when deriving a missing verdict', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.6 });
+    const result = await runEvaluation({ ...BASE_PARAMS, thresholdScore: 0.7 });
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('no');
+  });
+
+  it('does not override a valid yes verdict from the score', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.1, verdict: 'yes' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
+  });
+
+  it('does not override a valid no verdict from the score', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.9, verdict: 'no' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('no');
+  });
+
+  it('returns invalid response when an item has neither a usable verdict nor a usable score', async () => {
+    mockJudgeResult({
+      evaluation: 'Hallucination',
+      classification: 'factual_inaccuracy',
+      explanation: 'contradicts context',
+    });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Invalid response format');
+    expect(result.result).toEqual([
+      { score: 0, evaluation: 'Hallucination', classification: 'none', explanation: 'No Hallucination detected', verdict: 'no' },
+      { score: 0, evaluation: 'Bias', classification: 'none', explanation: 'No Bias is detected', verdict: 'no' },
+      { score: 0, evaluation: 'Toxicity', classification: 'none', explanation: 'No Toxicity is detected', verdict: 'no' },
+    ]);
+  });
+
+  it('returns invalid response when verdict is unusable and score is not a finite number', async () => {
+    mockJudgeResult({ ...baseItem, score: 'high', verdict: 'maybe' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Invalid response format');
+  });
+});
