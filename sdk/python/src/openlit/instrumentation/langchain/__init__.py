@@ -2636,7 +2636,7 @@ class LangChainInstrumentor(BaseInstrumentor):
         try:
             from opentelemetry.instrumentation.utils import unwrap
 
-            unwrap("langchain_core.callbacks.manager", "BaseCallbackManager.__init__")
+            unwrap("langchain_core.callbacks.manager.BaseCallbackManager", "__init__")
             try:
                 unwrap("langchain.agents", "create_agent")
             except Exception:
@@ -2648,7 +2648,7 @@ class LangChainInstrumentor(BaseInstrumentor):
                 "aembed_query",
             ):
                 try:
-                    unwrap("langchain_core.embeddings", f"Embeddings.{method_name}")
+                    unwrap("langchain_core.embeddings.Embeddings", method_name)
                 except Exception:
                     pass
         except Exception as e:
