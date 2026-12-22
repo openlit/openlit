@@ -305,8 +305,8 @@ Openlit.logScore({ name: 'category', value: 'accurate' });
 ### Offline batch evaluation - `Openlit.evalBatch()`
 
 Set `maxConcurrent` to a positive integer to limit the number of simultaneous
-evaluation requests. It defaults to 5. Invalid values raise a `RangeError`
-before any requests are sent.
+evaluation requests. Omitting it or passing `null` or `undefined` defaults to 5.
+Invalid numeric values raise a `RangeError` before any requests are sent.
 
 ## 🌱 Contributing
 
