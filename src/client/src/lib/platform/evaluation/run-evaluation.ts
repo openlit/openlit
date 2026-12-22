@@ -90,20 +90,26 @@ function normalizeJudgeResult(
 	result: Evaluation[],
 	thresholdScore: number
 ): Evaluation[] | null {
+	const threshold = Number.isFinite(thresholdScore) ? thresholdScore : 0.5;
 	const normalized: Evaluation[] = [];
 	for (const item of result) {
 		if (!item || typeof item !== "object") return null;
 		const rawVerdict =
 			typeof item.verdict === "string" ? item.verdict.trim().toLowerCase() : "";
+		const score = finiteNumericScore(item.score);
 		if (rawVerdict === "yes" || rawVerdict === "no") {
-			normalized.push({ ...item, verdict: rawVerdict });
+			normalized.push(
+				score === undefined
+					? { ...item, verdict: rawVerdict }
+					: { ...item, score, verdict: rawVerdict }
+			);
 			continue;
 		}
-		const score = finiteNumericScore(item.score);
 		if (score === undefined) return null;
 		normalized.push({
 			...item,
-			verdict: score > thresholdScore ? "yes" : "no",
+			score,
+			verdict: score > threshold ? "yes" : "no",
 		});
 	}
 	return normalized;
@@ -140,9 +146,12 @@ export async function runEvaluation(
 		prompt = "",
 		contexts = "",
 		response = "",
-		thresholdScore = 0.5,
+		thresholdScore: requestedThresholdScore = 0.5,
 		evaluationTypes,
 	} = params;
+	const thresholdScore = Number.isFinite(requestedThresholdScore)
+		? requestedThresholdScore
+		: 0.5;
 
 	const keyRequired = provider !== OPENAI_COMPATIBLE_PROVIDER_ID;
 	if ((keyRequired && !apiKey) || !provider || !model) {

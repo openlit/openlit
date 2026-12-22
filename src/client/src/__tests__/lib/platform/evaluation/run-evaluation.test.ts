@@ -402,6 +402,33 @@ describe('runEvaluation — LLM judge verdict normalization', () => {
     const result = await runEvaluation(BASE_PARAMS);
     expect(result.success).toBe(true);
     expect(result.result![0].verdict).toBe('yes');
+    expect(result.result![0].score).toBe(0.9);
+    expect(typeof result.result![0].score).toBe('number');
+  });
+
+  it('returns a numeric score when a numeric-string score is used and verdict is omitted', async () => {
+    mockJudgeResult({ ...baseItem, score: '0.9' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
+    expect(result.result![0].score).toBe(0.9);
+    expect(typeof result.result![0].score).toBe('number');
+  });
+
+  it('coerces a numeric-string score when the verdict is already yes or no', async () => {
+    mockJudgeResult({ ...baseItem, score: '0.9', verdict: 'yes' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
+    expect(result.result![0].score).toBe(0.9);
+    expect(typeof result.result![0].score).toBe('number');
+  });
+
+  it('keeps a valid verdict when the score cannot be coerced to a finite number', async () => {
+    mockJudgeResult({ ...baseItem, score: 'high', verdict: 'yes' });
+    const result = await runEvaluation(BASE_PARAMS);
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
   });
 
   it('uses the request thresholdScore when deriving a missing verdict', async () => {
@@ -409,6 +436,27 @@ describe('runEvaluation — LLM judge verdict normalization', () => {
     const result = await runEvaluation({ ...BASE_PARAMS, thresholdScore: 0.7 });
     expect(result.success).toBe(true);
     expect(result.result![0].verdict).toBe('no');
+  });
+
+  it('falls back to the default 0.5 threshold when thresholdScore is Infinity', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.9 });
+    const result = await runEvaluation({ ...BASE_PARAMS, thresholdScore: Infinity });
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
+  });
+
+  it('falls back to the default 0.5 threshold when thresholdScore is -Infinity', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.1 });
+    const result = await runEvaluation({ ...BASE_PARAMS, thresholdScore: -Infinity });
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('no');
+  });
+
+  it('falls back to the default 0.5 threshold when thresholdScore is NaN', async () => {
+    mockJudgeResult({ ...baseItem, score: 0.9 });
+    const result = await runEvaluation({ ...BASE_PARAMS, thresholdScore: NaN });
+    expect(result.success).toBe(true);
+    expect(result.result![0].verdict).toBe('yes');
   });
 
   it('does not override a valid yes verdict from the score', async () => {
