@@ -3,7 +3,7 @@ import AzureADProvider from "next-auth/providers/azure-ad";
 import GithubProvider from "next-auth/providers/github";
 import GoogleProvider from "next-auth/providers/google";
 import OktaProvider from "next-auth/providers/okta";
-import { type InstanceEnvKey } from "@/lib/instance-env/catalog";
+import { INSTANCE_ENV_FILE_KEYS, type InstanceEnvKey } from "@/lib/instance-env/catalog";
 import { loadInstanceEnvOverrides } from "@/lib/instance-env/store";
 import {
 	normalizeAzureTenant,
@@ -12,6 +12,11 @@ import {
 	normalizeSecret,
 } from "@/lib/instance-env/values";
 import { resolvesToPublicHost } from "@/lib/instance-env/public-host";
+import {
+	entraCertificateTokenRequest,
+	resolveEntraCertificate,
+	type PemSource,
+} from "@/lib/auth/entra-certificate";
 
 export const OAUTH_LINK_PROVIDERS = new Set(["google", "github", "azure-ad", "okta"]);
 
@@ -100,6 +105,45 @@ function azureProfile(profile: Record<string, unknown>, emailTrusted: boolean) {
 	};
 }
 
+/**
+ * The first configured source for one half of the certificate pair: a saved
+ * instance override, then the inline environment variable, then the mounted
+ * `*_PATH` file. Only that source is validated; an invalid value never falls
+ * back to a lower-priority source.
+ */
+function certificateSource(
+	overrides: Partial<Record<InstanceEnvKey, string>>,
+	key: InstanceEnvKey
+): PemSource {
+	const override = overrides[key];
+	if (typeof override === "string" && override.trim()) return { kind: "value", value: override };
+	const fromEnv = (process.env[key] || "").trim();
+	if (fromEnv) return { kind: "value", value: fromEnv };
+	const fileKey = INSTANCE_ENV_FILE_KEYS[key];
+	const path = fileKey ? (process.env[fileKey] || "").trim() : "";
+	return path ? { kind: "file", path } : { kind: "absent" };
+}
+
+/**
+ * Microsoft credentials: a certificate and private key (inline or from a
+ * `*_PATH` file) take precedence over the client secret. Any configured but
+ * unusable half (malformed, unreadable, not RSA, or not matching) turns
+ * Microsoft sign-in off rather than falling back to a secret the operator
+ * meant to replace. Only while one half is valid and the other is not set yet
+ * does the client secret keep working.
+ */
+async function resolveAzureCredentials(overrides: Partial<Record<InstanceEnvKey, string>>) {
+	const certificate = await resolveEntraCertificate(
+		certificateSource(overrides, "AZURE_AD_CLIENT_CERTIFICATE"),
+		certificateSource(overrides, "AZURE_AD_CLIENT_PRIVATE_KEY")
+	);
+	if (certificate.status === "ready") return { kind: "certificate" as const, credentials: certificate.credentials };
+	if (certificate.status === "invalid") return null;
+
+	const secret = configuredValue(overrides, "AZURE_AD_CLIENT_SECRET", normalizeSecret);
+	return secret ? { kind: "secret" as const, secret } : null;
+}
+
 export async function buildOAuthProviders(
 	overrides?: Partial<Record<InstanceEnvKey, string>>
 ): Promise<AuthOptions["providers"]> {
@@ -127,20 +171,33 @@ export async function buildOAuthProviders(
 	}
 
 	const azureId = configuredValue(resolved, "AZURE_AD_CLIENT_ID", normalizeClientId);
-	const azureSecret = configuredValue(resolved, "AZURE_AD_CLIENT_SECRET", normalizeSecret);
 	const savedTenant = resolved.AZURE_AD_TENANT_ID?.trim();
 	const tenantRaw = savedTenant || (process.env.AZURE_AD_TENANT_ID || "").trim();
 	const tenant = tenantRaw ? normalizeAzureTenant(tenantRaw) : "common";
-	if (azureId && azureSecret && tenant) {
+	// Only read certificate files once Microsoft has a usable client and tenant.
+	const azureCredentials = azureId && tenant ? await resolveAzureCredentials(resolved) : null;
+	if (azureId && tenant && azureCredentials) {
+		const profile = (claims: unknown) =>
+			azureProfile(claims as Record<string, unknown>, !MULTI_TENANT_AZURE.has(tenant));
 		providers.push(
-			AzureADProvider({
-				clientId: azureId,
-				clientSecret: azureSecret,
-				tenantId: tenant,
-				profile(profile) {
-					return azureProfile(profile as Record<string, unknown>, !MULTI_TENANT_AZURE.has(tenant));
-				},
-			})
+			azureCredentials.kind === "certificate"
+				? AzureADProvider({
+						clientId: azureId,
+						// Unused: the client authenticates with a signed assertion.
+						clientSecret: "",
+						tenantId: tenant,
+						client: { token_endpoint_auth_method: "none" },
+						token: {
+							request: entraCertificateTokenRequest(azureId, azureCredentials.credentials),
+						},
+						profile,
+					})
+				: AzureADProvider({
+						clientId: azureId,
+						clientSecret: azureCredentials.secret,
+						tenantId: tenant,
+						profile,
+					})
 		);
 	}
 

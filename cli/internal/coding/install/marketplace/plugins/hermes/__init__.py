@@ -97,6 +97,30 @@ def _final_retry(kwargs: dict[str, Any]) -> bool:
     return retry_count + 1 >= max_retries
 
 
+def _coding_capture_allows_content() -> bool:
+    """Honor ``OPENLIT_CODING_CONTENT_CAPTURE`` when set; only ``full`` permits message/tool bodies."""
+    mode = (os.getenv("OPENLIT_CODING_CONTENT_CAPTURE") or "full").strip().lower()
+    return mode == "full"
+
+
+def _tool_arguments(arguments: Any) -> dict[str, Any]:
+    """Normalize tool-call arguments to a JSON object while enforcing ``max_content_length``."""
+    if arguments in (None, ""):
+        return {}
+    if isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+        except ValueError:
+            return {"raw": truncate_content(arguments)}
+    else:
+        parsed = arguments
+    serialized = _to_json(parsed)
+    truncated = truncate_content(serialized)
+    if truncated != serialized:
+        return {"raw": truncated}
+    return parsed if isinstance(parsed, dict) else {"value": parsed}
+
+
 def _tool_call_parts(tool_calls: Any) -> list[dict[str, Any]]:
     """OTel GenAI ``tool_call`` parts from OpenAI-style tool calls."""
     parts = []
@@ -105,16 +129,11 @@ def _tool_call_parts(tool_calls: Any) -> list[dict[str, Any]]:
             continue
         function = call.get("function") if isinstance(call.get("function"), dict) else {}
         arguments = function.get("arguments", call.get("arguments"))
-        if isinstance(arguments, str):
-            try:
-                arguments = json.loads(arguments)
-            except ValueError:
-                arguments = {"raw": truncate_content(arguments)}
         parts.append({
             "type": "tool_call",
             "id": call.get("id") or "",
             "name": function.get("name") or call.get("name") or "",
-            "arguments": arguments or {},
+            "arguments": _tool_arguments(arguments),
         })
     return parts
 
@@ -122,10 +141,21 @@ def _tool_call_parts(tool_calls: Any) -> list[dict[str, Any]]:
 def _block_text(content: Any) -> str:
     """Text of a string or a list of content blocks, such as a tool result's content."""
     if not isinstance(content, list):
-        return str(content or "")
-    return "\n".join(
-        block.get("text") or "" if isinstance(block, dict) else str(block) for block in content
-    )
+        return "" if content is None else str(content)
+    chunks = []
+    for block in content:
+        if isinstance(block, dict):
+            if "text" in block:
+                chunks.append(str(block.get("text") or ""))
+            elif "stdout" in block or "stderr" in block:
+                chunks.append(
+                    "\n".join(str(part) for part in (block.get("stdout"), block.get("stderr")) if part)
+                )
+            else:
+                chunks.append("")
+        else:
+            chunks.append(str(block))
+    return "\n".join(chunks)
 
 
 def _content_parts(content: Any) -> list[dict[str, Any]]:
@@ -147,7 +177,7 @@ def _content_parts(content: Any) -> list[dict[str, Any]]:
                 "type": "tool_call",
                 "id": block.get("id") or "",
                 "name": block.get("name") or "",
-                "arguments": block.get("input") or {},
+                "arguments": _tool_arguments(block.get("input")),
             })
         elif kind == "tool_result":
             parts.append({
@@ -173,6 +203,67 @@ def _message(role: str, content: Any, tool_calls: Any = None) -> dict[str, Any]:
     return {"role": role, "parts": parts} if parts else format_input_message(role, "")
 
 
+def _responses_input_item(item: dict[str, Any]) -> dict[str, Any] | None:
+    """OTel GenAI message for a role-less Responses API input item, or None for chat messages."""
+    kind = item.get("type")
+    if kind == "function_call":
+        call = {
+            "id": item.get("call_id") or item.get("id") or "",
+            "name": item.get("name") or "",
+            "arguments": item.get("arguments"),
+        }
+        return {"role": "assistant", "parts": _tool_call_parts([call])}
+    if kind == "custom_tool_call":
+        raw_input = item.get("input")
+        arguments = {} if raw_input is None else {"input": truncate_content(str(raw_input))}
+        return {
+            "role": "assistant",
+            "parts": [{
+                "type": "tool_call",
+                "id": item.get("call_id") or item.get("id") or "",
+                "name": item.get("name") or "",
+                "arguments": arguments,
+            }],
+        }
+    if kind in ("local_shell_call", "shell_call"):
+        default_name = "local_shell" if kind == "local_shell_call" else "shell"
+        action = item.get("action")
+        if action is None and "command" in item:
+            action = {"command": item.get("command")}
+        return {
+            "role": "assistant",
+            "parts": [{
+                "type": "tool_call",
+                "id": item.get("call_id") or item.get("id") or "",
+                "name": item.get("name") or default_name,
+                "arguments": _tool_arguments(action),
+            }],
+        }
+    if kind in (
+        "function_call_output",
+        "custom_tool_call_output",
+        "local_shell_call_output",
+        "shell_call_output",
+    ):
+        return {
+            "role": "tool",
+            "parts": [{
+                "type": "tool_call_response",
+                "id": item.get("call_id") or item.get("id") or "",
+                "response": truncate_content(_block_text(item.get("output"))),
+            }],
+        }
+    if kind == "reasoning":
+        return {
+            "role": "assistant",
+            "parts": [{
+                "type": "reasoning",
+                "content": truncate_content(_block_text(item.get("summary"))),
+            }],
+        }
+    return None
+
+
 def _input_messages(request: Any) -> list[dict[str, Any]]:
     """OTel GenAI messages from Hermes's sanitized provider request."""
     body = (request or {}).get("body") or {}
@@ -183,6 +274,10 @@ def _input_messages(request: Any) -> list[dict[str, Any]]:
     formatted = []
     for message in messages:
         if not isinstance(message, dict):
+            continue
+        responses_item = None if "role" in message else _responses_input_item(message)
+        if responses_item is not None:
+            formatted.append(responses_item)
             continue
         item = _message(
             message.get("role") or "user", message.get("content"), message.get("tool_calls")
@@ -225,7 +320,7 @@ class Observer:
     def __init__(self, provider: Any, capture_content: bool = False) -> None:
         self.provider = provider
         self.tracer = provider.get_tracer(__name__)
-        self.capture_content = capture_content
+        self.capture_content = bool(capture_content and _coding_capture_allows_content())
         self.pricing: dict[str, Any] = {}
         self.turns: dict[str, Turn] = {}
         self.subagent_parents: dict[str, Context] = {}
@@ -233,6 +328,9 @@ class Observer:
         self.abandon_after_retries_s = ABANDON_AFTER_RETRIES_S
         # Makes the idle check and close atomic against a model call starting in the turn.
         self.turn_lock = threading.Lock()
+
+    def _should_capture_content(self) -> bool:
+        return self.capture_content and _coding_capture_allows_content()
 
     def schedule(self, delay_s: float, callback: Callable[..., None], **kwargs: Any) -> None:
         timer = threading.Timer(delay_s, fail_open(callback), kwargs=kwargs)
@@ -257,7 +355,7 @@ class Observer:
             "subagent_stop": self.subagent_stop,
         }
         # Only needed for content, and Hermes builds this payload only when a hook consumes it.
-        if self.capture_content:
+        if self._should_capture_content():
             hooks["post_llm_call"] = self.turn_output
         return hooks
 
@@ -281,13 +379,15 @@ class Observer:
                 "hermes.platform": kwargs.get("platform"),
             }),
         )
-        if self.capture_content:
-            message = format_input_message("user", kwargs.get("user_message") or "")
+        if self._should_capture_content():
+            message = _message("user", kwargs.get("user_message") or "")
             span.set_attribute(SC.GEN_AI_INPUT_MESSAGES, _to_json([message]))
         context = trace.set_span_in_context(span, Context())
         self.turns[kwargs.get("turn_id") or ""] = Turn(span, context, session_id or "")
 
     def turn_output(self, **kwargs: Any) -> None:
+        if not self._should_capture_content():
+            return
         turn = self.turns.get(kwargs.get("turn_id") or "")
         if turn:
             message = format_output_message(kwargs.get("assistant_response") or "")
@@ -346,7 +446,7 @@ class Observer:
             if not turn:
                 return
             turn.in_flight.add(request_id)
-        if self.capture_content:
+        if self._should_capture_content():
             turn.requests[request_id] = kwargs.get("request")
 
     def llm_call(self, **kwargs: Any) -> None:
@@ -391,7 +491,7 @@ class Observer:
             start_time=_to_ns(kwargs.get("started_at")),
             attributes=attributes,
         )
-        if self.capture_content:
+        if self._should_capture_content():
             self._set_llm_content(span, turn_id, kwargs)
         error = kwargs.get("error")
         error_type = None
@@ -469,9 +569,14 @@ class Observer:
                 "hermes.tool.status": status,
             }),
         )
-        if self.capture_content:
-            span.set_attribute(SC.GEN_AI_TOOL_CALL_ARGUMENTS, _to_json(kwargs.get("args")))
-            span.set_attribute(SC.GEN_AI_TOOL_CALL_RESULT, str(kwargs.get("result")))
+        if self._should_capture_content():
+            span.set_attribute(
+                SC.GEN_AI_TOOL_CALL_ARGUMENTS, truncate_content(_to_json(kwargs.get("args")))
+            )
+            span.set_attribute(
+                SC.GEN_AI_TOOL_CALL_RESULT,
+                truncate_content(str(kwargs.get("result"))),
+            )
         if status == "error":
             _set_error(span, kwargs.get("error_type"))
         span.end(end_time=end_ns)
@@ -514,7 +619,10 @@ def register(ctx: Any) -> None:
         logger.warning("OpenLIT plugin disabled: tracing setup failed.")
         return
 
-    capture = os.getenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "").lower() == "true"
+    capture = (
+        os.getenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "").lower() == "true"
+        and _coding_capture_allows_content()
+    )
     observer = Observer(trace.get_tracer_provider(), capture_content=capture)
     # Cost stays 0 until pricing arrives; fetching it inline would stall Hermes startup.
     threading.Thread(target=observer.load_pricing, name="openlit-pricing", daemon=True).start()

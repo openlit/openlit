@@ -180,8 +180,14 @@ export const getDBConfigByIdForUser = async ({
 	return dbConfigUser?.databaseConfig ?? null;
 };
 
-export const getFirstDBConfig = async (): Promise<DatabaseConfig | null> => {
-	return await prisma.databaseConfig.findFirst({
+/**
+ * Every database config in the instance, oldest first. Internal and
+ * unscoped: only for session-less startup work such as running ClickHouse
+ * migrations for every organisation and project.
+ */
+export const getAllDBConfigsInternal = async (): Promise<Pick<DatabaseConfig, "id">[]> => {
+	return await prisma.databaseConfig.findMany({
+		select: { id: true },
 		orderBy: { createdAt: "asc" },
 	});
 };

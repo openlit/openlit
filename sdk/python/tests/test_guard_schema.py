@@ -191,3 +191,31 @@ def test_nullable_integer_type_rejects_exact_fractional_values(value):
     """Nullable integers still reject fractions and booleans."""
     result = Schema(schema={"type": ["integer", "null"]}).evaluate(value)
     assert result.action == GuardAction.DENY
+
+
+def test_json_mode_allows_parseable_json_even_on_schema_mismatch():
+    """json_mode=True skips schema checks once output parses as JSON."""
+    result = Schema(
+        action="deny", json_mode=True, schema={"type": "integer"}
+    ).evaluate('"hello"')
+
+    assert result.action == GuardAction.ALLOW
+    assert result.classification == ""
+
+
+def test_json_mode_still_denies_invalid_json():
+    """json_mode=True still rejects output that is not parseable JSON."""
+    result = Schema(
+        action="deny", json_mode=True, schema={"type": "integer"}
+    ).evaluate("not json")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "invalid_json"
+
+
+def test_default_mode_still_denies_schema_mismatch():
+    """Default json_mode=False keeps schema validation enabled."""
+    result = Schema(action="deny", schema={"type": "integer"}).evaluate('"hello"')
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"

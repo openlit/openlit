@@ -68,6 +68,14 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.orcarouter.ai/v1' })
     );
+    createModel('atlascloud', 'key', 'openai/gpt-4.1-mini');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.atlascloud.ai/v1' })
+    );
+    createModel('runcrate', 'rc_live_test', 'openai/gpt-oss-120b');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {
