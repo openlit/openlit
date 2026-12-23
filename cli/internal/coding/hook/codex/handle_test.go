@@ -439,6 +439,43 @@ func TestCodexTokenSnapshotFromForkRollout(t *testing.T) {
 	})
 }
 
+// TestCodexTokenSnapshotUsesPerTurnRecordWithoutFinalCount verifies that a
+// matching token_usage_record can supply the turn's usage when the stop hook
+// scans before Codex has written the final token_count event.
+func TestCodexTokenSnapshotUsesPerTurnRecordWithoutFinalCount(t *testing.T) {
+	dir := t.TempDir()
+	rollout := filepath.Join(dir, "rollout-2026-05-record-only.jsonl")
+	lines := []map[string]any{
+		{"type": "session_meta", "payload": map[string]any{"id": "cdx-record-only"}},
+		{"type": "turn_context", "payload": map[string]any{"turn_id": "turn-record"}},
+		{"type": "response_item", "payload": map[string]any{"type": "message", "role": "assistant"}},
+		{"type": "token_usage_record", "payload": map[string]any{
+			"turn_id":          "turn-record",
+			"turn_token_usage": map[string]any{"input_tokens": 30, "output_tokens": 4, "total_tokens": 34},
+		}},
+	}
+	var buf []byte
+	for _, l := range lines {
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		buf = append(buf, b...)
+		buf = append(buf, '\n')
+	}
+	if err := os.WriteFile(rollout, buf, 0o600); err != nil {
+		t.Fatalf("write rollout: %v", err)
+	}
+
+	snap, ok := readTokenUsageForTurn(rollout, "turn-record")
+	if !ok {
+		t.Fatalf("expected token snapshot from the per-turn record, got none")
+	}
+	if snap.TurnUsage.InputTokens != 30 || snap.TurnUsage.OutputTokens != 4 {
+		t.Errorf("turn usage: got %+v want 30/4", snap.TurnUsage)
+	}
+}
+
 // TestCodexTokenSnapshotSurvivesOversizedRecord verifies that a single
 // valid-but-large JSONL record earlier in the rollout does not stop the
 // scan before the turn's `token_count` events.
