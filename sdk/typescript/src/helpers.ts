@@ -1,5 +1,6 @@
 import { encodingForModel, TiktokenModel } from 'js-tiktoken';
 import { createHash } from 'crypto';
+import { readFile } from 'fs/promises';
 import { Attributes, Context, Span, SpanStatusCode, context as otelContext, trace } from '@opentelemetry/api';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import { AsyncLocalStorage } from 'async_hooks';
@@ -448,7 +449,8 @@ export default class OpenLitHelper {
     if (pricingJson) {
       let isUrl = false;
       try {
-        isUrl = !!new URL(pricingJson);
+        // new URL() reads the drive letter of a Windows path as a scheme.
+        isUrl = !/^[a-z]:[\\/]/i.test(pricingJson) && !!new URL(pricingJson);
       } catch {
         isUrl = false;
       }
@@ -457,14 +459,13 @@ export default class OpenLitHelper {
         pricingUrl = pricingJson;
       } else {
         try {
-          if (typeof pricingJson === 'string') {
-            const json = JSON.parse(pricingJson);
-            return json;
-          } else {
-            const json = JSON.parse(JSON.stringify(pricingJson));
-            return json;
+          if (typeof pricingJson !== 'string') {
+            return JSON.parse(JSON.stringify(pricingJson));
           }
-        } catch {
+          const isInlineJson = pricingJson.trimStart().startsWith('{');
+          return JSON.parse(isInlineJson ? pricingJson : await readFile(pricingJson, 'utf8'));
+        } catch (error) {
+          console.error(`Unexpected error occurred while reading pricing info: ${error}`);
           return {};
         }
       }
