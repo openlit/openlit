@@ -45,7 +45,13 @@ describe('OpenLitHelper.fetchPricingInfo', () => {
     expect(fetchMock).toHaveBeenCalledWith(url);
   });
 
-  it.each(['C:\\missing\\pricing.json', 'c:/missing/pricing.json'])(
+  it('logs invalid JSON from a URL', async () => {
+    fetchMock.mockResolvedValue(new Response('not json'));
+    expect(await OpenLitHelper.fetchPricingInfo('https://example.com/pricing.json')).toEqual({});
+    expect(errorLog).toHaveBeenCalled();
+  });
+
+  it.each(['C:\\missing\\pricing.json', 'c:/missing/pricing.json', 'C:missing.json'])(
     'treats the Windows path %s as a file and logs that it cannot be read',
     async (path) => {
       expect(await OpenLitHelper.fetchPricingInfo(path)).toEqual({});

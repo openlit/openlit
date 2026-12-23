@@ -450,7 +450,7 @@ export default class OpenLitHelper {
       let isUrl = false;
       try {
         // new URL() reads the drive letter of a Windows path as a scheme.
-        isUrl = !/^[a-z]:[\\/]/i.test(pricingJson) && !!new URL(pricingJson);
+        isUrl = !/^[a-z]:/i.test(pricingJson) && !!new URL(pricingJson);
       } catch {
         isUrl = false;
       }
@@ -474,7 +474,7 @@ export default class OpenLitHelper {
     try {
       const response = await fetch(pricingUrl);
       if (response.ok) {
-        return response.json();
+        return await response.json();
       } else {
         throw new Error(`HTTP error occurred while fetching pricing info: ${response.status}`);
       }
