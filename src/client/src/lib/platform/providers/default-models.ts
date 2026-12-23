@@ -1465,7 +1465,7 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			outputPricePerMToken: 0.47,
 			cacheReadPricePerMToken: 0.016,
 			cacheCreationPricePerMToken: 0.2,
-			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+			capabilities: ["function-calling", "streaming", "thinking"],
 		},
 		{
 			id: "zai-org/GLM-5.2-FP8",

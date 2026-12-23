@@ -183,6 +183,9 @@ describe('default-models', () => {
     for (const model of gmiModels) {
       expect(model.capabilities).toContain('streaming');
     }
+    expect(gmiModels.filter((m) => m.capabilities?.includes('vision')).map((m) => m.id)).toEqual([
+      'MiniMaxAI/MiniMax-M3',
+    ]);
   });
 
   it('seeds TypeSafe Jev evaluation models', () => {
