@@ -218,6 +218,82 @@ class TestMalformedLongContextMetadata:
                 },
                 id="string-cache-creation-price",
             ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": -0.004,
+                    "completionPrice": 0.018,
+                },
+                id="negative-prompt-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 0.004,
+                    "completionPrice": -0.018,
+                },
+                id="negative-completion-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 0.004,
+                    "completionPrice": 0.018,
+                    "cacheReadPrice": -0.0004,
+                },
+                id="negative-cache-read-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 0.004,
+                    "completionPrice": 0.018,
+                    "cacheCreationPrice": -0.004,
+                },
+                id="negative-cache-creation-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 10**400,
+                    "promptPrice": 0.004,
+                    "completionPrice": 0.018,
+                },
+                id="oversized-int-threshold",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 10**400,
+                    "completionPrice": 0.018,
+                },
+                id="oversized-int-prompt-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 0.004,
+                    "completionPrice": 10**400,
+                },
+                id="oversized-int-completion-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 0.004,
+                    "completionPrice": 0.018,
+                    "cacheReadPrice": 10**400,
+                },
+                id="oversized-int-cache-read-price",
+            ),
+            pytest.param(
+                {
+                    "threshold": 200000,
+                    "promptPrice": 0.004,
+                    "completionPrice": 0.018,
+                    "cacheCreationPrice": 10**400,
+                },
+                id="oversized-int-cache-creation-price",
+            ),
         ],
     )
     def test_malformed_metadata_falls_back_to_base_rates(self, long_context):

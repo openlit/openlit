@@ -475,13 +475,25 @@ def _fallback_chat_pricing(model):
     return model_pricing
 
 
+def _is_finite_pricing_number(value):
+    """Return True for finite, non-boolean int/float values that fit in a float."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _apply_long_context_pricing(model_pricing, total_prompt_tokens):
     """
     Overlay a model's optional ``longContext`` rates when a request exceeds its threshold.
 
-    Malformed long-context metadata (missing/boolean/non-numeric threshold or
-    non-numeric rate fields) is ignored so bad pricing data falls back to the
-    base rates instead of raising inside live tracing.
+    Malformed long-context metadata (missing/boolean/non-numeric/oversized
+    threshold, or negative/non-numeric/oversized rate fields) is ignored so bad
+    pricing data falls back to the base rates instead of raising inside live
+    tracing.
     """
 
     long_context = model_pricing.get("longContext")
@@ -490,9 +502,7 @@ def _apply_long_context_pricing(model_pricing, total_prompt_tokens):
 
     threshold = long_context.get("threshold")
     if (
-        isinstance(threshold, bool)
-        or not isinstance(threshold, (int, float))
-        or not math.isfinite(threshold)
+        not _is_finite_pricing_number(threshold)
         or threshold <= 0
         or total_prompt_tokens <= threshold
     ):
@@ -501,11 +511,7 @@ def _apply_long_context_pricing(model_pricing, total_prompt_tokens):
     for key, value in long_context.items():
         if key == "threshold" or not key.endswith("Price"):
             continue
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
+        if not _is_finite_pricing_number(value) or value < 0:
             return model_pricing
 
     return {**model_pricing, **long_context}
