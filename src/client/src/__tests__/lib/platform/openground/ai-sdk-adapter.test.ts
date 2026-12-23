@@ -72,3 +72,24 @@ it('routes Runcrate through the OpenAI-compatible endpoint', async () => {
     apiKey: 'key',
   });
 });
+
+it('routes GMI Cloud through the OpenAI-compatible endpoint', async () => {
+  const model = {};
+  (createOpenAI as jest.Mock).mockReturnValue(() => model);
+  (generateText as jest.Mock).mockResolvedValue({
+    text: 'response',
+    usage: { inputTokens: 1, outputTokens: 1 },
+    finishReason: 'stop',
+  });
+
+  await AISdkAdapter.generateCompletion({
+    provider: 'gmicloud',
+    model: 'deepseek-ai/DeepSeek-V4-Flash',
+    apiKey: 'key',
+  });
+
+  expect(createOpenAI).toHaveBeenCalledWith({
+    baseURL: 'https://api.gmi-serving.com/v1',
+    apiKey: 'key',
+  });
+});

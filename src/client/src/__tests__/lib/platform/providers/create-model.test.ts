@@ -76,6 +76,10 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    createModel('gmicloud', 'gmi_test', 'deepseek-ai/DeepSeek-V4-Flash');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.gmi-serving.com/v1' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {

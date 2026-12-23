@@ -168,6 +168,14 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
+		providerId: "gmicloud", displayName: "GMI Cloud", description: "OpenAI-compatible inference for open-weight and frontier models", requiresVault: true,
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 16384, step: 1, default: 1000, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
 		providerId: "openai-compatible", displayName: "OpenAI-compatible", description: "Self-hosted or local server that speaks the OpenAI API, such as Ollama, vLLM or LM Studio", requiresVault: false,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
@@ -1423,6 +1431,60 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
 			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// GMI Cloud model IDs are Hugging Face style (`org/model`). Context windows
+	// and the per-million rates GMI bills today from its public model catalog,
+	// GET https://ie-api.gmicloud.ai/v1/artifact/get_public_artifacts.
+	gmicloud: [
+		{
+			id: "deepseek-ai/DeepSeek-V4-Flash",
+			displayName: "DeepSeek V4 Flash",
+			contextWindow: 1048575,
+			// 35% off the $0.14/$0.28 list.
+			inputPricePerMToken: 0.091,
+			outputPricePerMToken: 0.182,
+			cacheReadPricePerMToken: 0.0182,
+			capabilities: ["function-calling", "streaming", "thinking"],
+		},
+		{
+			id: "deepseek-ai/DeepSeek-V4-Pro",
+			displayName: "DeepSeek V4 Pro",
+			contextWindow: 1048576,
+			// 45% off the $1.74/$3.48 list.
+			inputPricePerMToken: 0.957,
+			outputPricePerMToken: 1.914,
+			cacheReadPricePerMToken: 0.07975,
+			capabilities: ["function-calling", "streaming", "thinking"],
+		},
+		{
+			id: "Qwen/Qwen3.8-Flash",
+			displayName: "Qwen3.8 Flash",
+			contextWindow: 1048575,
+			inputPricePerMToken: 0.16,
+			outputPricePerMToken: 0.47,
+			cacheReadPricePerMToken: 0.016,
+			cacheCreationPricePerMToken: 0.2,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
+			id: "zai-org/GLM-5.2-FP8",
+			displayName: "GLM-5.2",
+			contextWindow: 1048576,
+			inputPricePerMToken: 1.4,
+			outputPricePerMToken: 4.4,
+			cacheReadPricePerMToken: 0.26,
+			capabilities: ["function-calling", "streaming", "thinking"],
+		},
+		{
+			id: "MiniMaxAI/MiniMax-M3",
+			displayName: "MiniMax M3",
+			contextWindow: 1048576,
+			// ≤512k tier, 20% off the $0.30/$1.20 list.
+			inputPricePerMToken: 0.24,
+			outputPricePerMToken: 0.96,
+			cacheReadPricePerMToken: 0.048,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
 		},
 	],
 };
