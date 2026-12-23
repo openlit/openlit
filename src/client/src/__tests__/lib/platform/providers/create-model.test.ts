@@ -82,6 +82,11 @@ describe('createModel', () => {
     );
   });
 
+  it('uses the chat API for GMI Cloud', () => {
+    const model = createModel('gmicloud', 'gmi_test', 'deepseek-ai/DeepSeek-V4-Flash');
+    expect(model).toMatchObject({ api: 'chat', model: 'deepseek-ai/DeepSeek-V4-Flash' });
+  });
+
   it('never redirects a vendor provider to a supplied base URL', () => {
     createModel('openai', 'sk-test', 'gpt-4o', 'https://attacker.example.com/v1');
     expect(createOpenAI).toHaveBeenCalledWith({ apiKey: 'sk-test' });

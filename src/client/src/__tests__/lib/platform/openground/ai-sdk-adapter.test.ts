@@ -75,7 +75,8 @@ it('routes Runcrate through the OpenAI-compatible endpoint', async () => {
 
 it('routes GMI Cloud through the OpenAI-compatible endpoint', async () => {
   const model = {};
-  (createOpenAI as jest.Mock).mockReturnValue(() => model);
+  const chat = jest.fn(() => model);
+  (createOpenAI as jest.Mock).mockReturnValue({ chat });
   (generateText as jest.Mock).mockResolvedValue({
     text: 'response',
     usage: { inputTokens: 1, outputTokens: 1 },
@@ -92,4 +93,5 @@ it('routes GMI Cloud through the OpenAI-compatible endpoint', async () => {
     baseURL: 'https://api.gmi-serving.com/v1',
     apiKey: 'key',
   });
+  expect(chat).toHaveBeenCalledWith('deepseek-ai/DeepSeek-V4-Flash');
 });

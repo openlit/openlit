@@ -52,7 +52,8 @@ const providerFactories: Record<string, ProviderFactory> = {
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
 	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
 	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
-	gmicloud: (apiKey) => createOpenAI({ baseURL: "https://api.gmi-serving.com/v1", apiKey }),
+	// GMI Cloud documents /chat/completions; the default model targets /responses.
+	gmicloud: (apiKey) => createOpenAI({ baseURL: "https://api.gmi-serving.com/v1", apiKey }).chat,
 };
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);

@@ -1,3 +1,5 @@
+import getMessage from "@/constants/messages";
+
 type SvgProps = { className?: string };
 
 export function OpenAISvg({ className }: SvgProps) {
@@ -470,7 +472,7 @@ export function GMICloudSvg({ className }: SvgProps) {
 	return (
 		<svg
 			role="img"
-			aria-label="GMI Cloud"
+			aria-label={getMessage().AGENTS_PROVIDER_GMICLOUD}
 			viewBox="0 0 24 24"
 			xmlns="http://www.w3.org/2000/svg"
 			className={className}

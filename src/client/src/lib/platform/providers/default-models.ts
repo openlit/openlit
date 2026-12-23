@@ -1480,7 +1480,9 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			id: "MiniMaxAI/MiniMax-M3",
 			displayName: "MiniMax M3",
 			contextWindow: 1048576,
-			// ≤512k tier, 20% off the $0.30/$1.20 list.
+			// ≤512k tier, 20% off the $0.30/$1.20 list. Above 512k GMI bills
+			// $0.48/$1.92, so long requests are underestimated, as for the
+			// other tiered models seeded here.
 			inputPricePerMToken: 0.24,
 			outputPricePerMToken: 0.96,
 			cacheReadPricePerMToken: 0.048,
