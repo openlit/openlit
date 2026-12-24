@@ -355,7 +355,7 @@ export default class OpenLitHelper {
       if (!chatPricing) return 0;
       let modelPricing = chatPricing[model];
       if (modelPricing == null && model.includes('/')) {
-        modelPricing = chatPricing[model.split('/', 2)[1]];
+        modelPricing = chatPricing[model.slice(model.indexOf('/') + 1)];
       }
       if (modelPricing == null) return 0;
 
@@ -398,7 +398,7 @@ export default class OpenLitHelper {
       if (!embedPricing) return 0;
       let unitCost = embedPricing[model];
       if (unitCost == null && model.includes('/')) {
-        unitCost = embedPricing[model.split('/', 2)[1]];
+        unitCost = embedPricing[model.slice(model.indexOf('/') + 1)];
       }
       if (unitCost == null) return 0;
       const cost = (promptTokens / OpenLitHelper.PROMPT_TOKEN_FACTOR) * unitCost;
