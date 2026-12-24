@@ -10,6 +10,9 @@ import os
 import json
 import logging
 import ntpath
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from contextvars import ContextVar
 from functools import lru_cache
@@ -439,6 +442,132 @@ def _load_llm_prices():
     return llm_prices
 
 
+_live_source_lock = threading.Lock()
+_live_async_lock = threading.Lock()
+_live_async_prices = OrderedDict()
+_live_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="openlit-pricing")
+_warned_pricing = set()
+_warned_pricing_lock = threading.Lock()
+
+
+def _warn_pricing_once(code, message):
+    with _warned_pricing_lock:
+        if code in _warned_pricing:
+            return
+        _warned_pricing.add(code)
+    logging.getLogger(__name__).warning(message)
+
+
+@lru_cache(maxsize=4)
+def _live_price_source(key):
+    """An explicitly configured optional provider catalog, refreshed by its client."""
+    try:
+        from llm_prices.integrations import PriceSource  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        return None
+    return PriceSource(key=key, base_url="https://prices.tensorust.com", channel="sdk-downstream-openlit")
+
+
+def _chat_price_entry(model, price):
+    if price is None:
+        return None
+    if price.provider not in _FALLBACK_PRICING_PROVIDERS:
+        # Bedrock returns native API IDs or explicit provider-qualified IDs.
+        # Do not infer a hosted price for an unqualified, self-hosted model.
+        if price.provider != "bedrock" or not (
+            model.startswith("bedrock/") or model in (price.model, *price.aliases)
+        ):
+            return None
+    if price.input is None or price.output is None:
+        return None
+    model_pricing = {
+        "promptPrice": price.input / 1000,
+        "completionPrice": price.output / 1000,
+    }
+    if price.cache_read is not None:
+        model_pricing["cacheReadPrice"] = price.cache_read / 1000
+    cache_write = price.cache_write.get("5m")
+    if cache_write is not None:
+        model_pricing["cacheCreationPrice"] = cache_write / 1000
+    return model_pricing
+
+
+def _read_live_chat_price(key, model):
+    """Read the optional catalog, with bundled pricing available on setup failure."""
+    try:
+        # lru_cache itself can run concurrent cold initializations.
+        with _live_source_lock:
+            source = _live_price_source(key)
+        if source is None:
+            raise ImportError("pricing extra is unavailable")
+        price = source.price(model)
+        if getattr(source, "snapshot", None) is None:
+            _warn_pricing_once(
+                "live-refresh",
+                "OpenLIT has no current live pricing snapshot; using bundled rates where available.",
+            )
+        return _chat_price_entry(model, price)
+    except Exception:
+        _warn_pricing_once(
+            "live-pricing",
+            "OpenLIT could not initialize or read its optional live pricing catalog; "
+            "using bundled pricing where available. Check the pricing extra and configured key.",
+        )
+        return None
+
+
+def _async_live_chat_price(key, model):
+    """Refresh off the event loop, using the last result while the worker runs."""
+    cache_key = (key, model)
+    now = time.monotonic()
+    with _live_async_lock:
+        entry = _live_async_prices.get(cache_key)
+        price = None
+        if entry is not None:
+            future, refresh_at, price = entry
+            _live_async_prices.move_to_end(cache_key)
+            if not future.done():
+                return price
+            price = future.result()
+            if now < refresh_at:
+                return price
+        elif len(_live_async_prices) >= 512:
+            # Never expand the queue indefinitely when many unknown IDs are used.
+            oldest = next(iter(_live_async_prices))
+            if not _live_async_prices[oldest][0].done():
+                return None
+            _live_async_prices.popitem(last=False)
+        future = _live_executor.submit(_read_live_chat_price, key, model)
+        # The client itself refreshes its shared catalog hourly, and retries failed refreshes.
+        _live_async_prices[cache_key] = (future, now + 60, price)
+        return price
+
+
+def _live_chat_pricing(model):
+    """Use the live catalog only when an operator expressly opts into this fallback."""
+    key = os.environ.get("OPENLIT_LLM_PRICES_KEY", "").strip()
+    if not key:
+        return None
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _read_live_chat_price(key, model)
+    try:
+        return _async_live_chat_price(key, model)
+    except RuntimeError:
+        return None
+
+
+def _warn_no_chat_price():
+    _warn_pricing_once(
+        "unpriced-chat",
+        "A chat model has no pricing row and its estimated cost is zero. "
+        "For billed API models, configure pricing_json or install openlit[pricing]. "
+        "An optional hourly fallback can be enabled with OPENLIT_LLM_PRICES_KEY. "
+        "See https://github.com/openlit/openlit/blob/main/docs/latest/sdk/features/pricing.mdx for options.",
+    )
+
+
 @lru_cache(maxsize=512)
 def _fallback_chat_pricing(model):
     """
@@ -458,21 +587,7 @@ def _fallback_chat_pricing(model):
         price = llm_prices.lookup(model)
     except Exception:
         return None
-    if price is None or price.provider not in _FALLBACK_PRICING_PROVIDERS:
-        return None
-    if price.input is None or price.output is None:
-        return None
-
-    model_pricing = {
-        "promptPrice": price.input / 1000,
-        "completionPrice": price.output / 1000,
-    }
-    if price.cache_read is not None:
-        model_pricing["cacheReadPrice"] = price.cache_read / 1000
-    cache_write = price.cache_write.get("5m")
-    if cache_write is not None:
-        model_pricing["cacheCreationPrice"] = cache_write / 1000
-    return model_pricing
+    return _chat_price_entry(model, price)
 
 
 def get_chat_model_cost(
@@ -508,11 +623,11 @@ def get_chat_model_cost(
     identical to the legacy behaviour for every model that has no cache pricing
     configured, regardless of the token-accounting convention.
 
-    Offline fallback:
-        A model missing from ``pricing_info`` (or every model, when the pricing
-        file could not be fetched and ``pricing_info`` is empty) is priced from
-        the optional ``llm-prices`` table, see ``_fallback_chat_pricing``.
-        Entries in ``pricing_info`` always take precedence.
+    Optional pricing fallback:
+        Missing rows use the installed ``llm-prices`` table. The explicit
+        ``OPENLIT_LLM_PRICES_KEY`` setting enables hourly live rates first.
+        Async callers use bundled or last-known prices while the catalog refreshes
+        in a background worker. Entries in ``pricing_info`` always take precedence.
     """
 
     try:
@@ -521,8 +636,9 @@ def get_chat_model_cost(
         if model_pricing is None and "/" in model:
             model_pricing = chat_pricing.get(model.split("/", 1)[1])
         if model_pricing is None:
-            model_pricing = _fallback_chat_pricing(model)
+            model_pricing = _live_chat_pricing(model) or _fallback_chat_pricing(model)
         if model_pricing is None:
+            _warn_no_chat_price()
             return 0
 
         cache_read_tokens = cache_read_tokens or 0
