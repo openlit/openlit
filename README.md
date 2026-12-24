@@ -136,77 +136,6 @@ Open your dashboard and start exploring your AI application's traces, metrics, c
 
 ---
 
-# 🤖 Coding agent observability: Claude Code, Cursor, Codex, Windsurf & OpenCode
-
-AI coding agents are powerful — but understanding what they actually did can be difficult.
-
-OpenLIT gives you an OpenTelemetry-native view of coding-agent sessions.
-
-Install the CLI:
-
-### macOS / Linux
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/openlit/openlit/main/cli/scripts/install.sh | sh
-```
-
-### Windows
-
-```powershell
-iwr -useb https://raw.githubusercontent.com/openlit/openlit/main/cli/scripts/install.ps1 | iex
-```
-
-Configure OpenLIT:
-
-```bash
-openlit configure --endpoint http://127.0.0.1:4318
-```
-
-Install coding-agent instrumentation:
-
-```bash
-openlit coding install --vendor=all
-```
-
-Or install individual integrations:
-
-```bash
-openlit coding install --vendor=cursor
-openlit coding install --vendor=claude-code
-openlit coding install --vendor=codex
-openlit coding install --vendor=opencode
-```
-
-Check your installation:
-
-```bash
-openlit doctor
-```
-
-Now OpenLIT can capture:
-
-```mermaid
-flowchart LR
-    S([Coding Agent Session]) --> P[User prompt]
-    S --> L[LLM calls]
-    S --> T[Tool calls]
-    T --> T1[File reads]
-    T --> T2[File edits]
-    T --> T3[Shell commands]
-    T --> T4[Search]
-    S --> SA[Sub-agent activity]
-    S --> TU[Token usage]
-    S --> CO[Cost]
-    S --> CI[Code impact]
-
-    style S fill:#111827,stroke:#F97316,stroke-width:2px,color:#fff
-    style T fill:#111827,stroke:#F97316,stroke-width:2px,color:#fff
-```
-
-Explore the resulting sessions in the **Coding Agents** dashboard.
-
----
-
 # 🔍 Agent observability & LLM tracing (OpenTelemetry)
 
 ## Traces
@@ -469,6 +398,10 @@ npm install openlit
 
 ### Go
 
+```bash
+go get github.com/openlit/openlit/sdk/go
+```
+
 [Go SDK →](https://github.com/openlit/openlit/tree/main/sdk/go)
 
 ---
@@ -550,9 +483,6 @@ No. OpenLIT doesn't run your agent loop. It instruments and improves whatever ha
 
 **How is OpenLIT different from Langfuse, LangSmith, or Arize Phoenix?**
 OpenLIT is Apache-2.0 and OpenTelemetry-native end to end, adds GPU monitoring, guardrails, Vault, and coding-agent observability in the same self-hosted platform, and exports to any OTLP backend. See https://openlit.io/compare for feature-by-feature comparisons.
-
-**Does OpenLIT work with Claude Code, Codex, and Cursor?**
-Yes. The `openlit` CLI ingests each coding agent's hook events and maps them to OpenTelemetry `gen_ai.*` conventions, with no SDK and no code changes.
 
 **Can I run agent evals in CI?**
 Yes. Run LLM-as-a-judge and programmatic evals online on production traces, or offline through the SDK as CI/CD gates.

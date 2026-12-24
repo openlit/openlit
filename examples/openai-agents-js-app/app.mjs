@@ -87,7 +87,7 @@ function buildChatCompletion(body) {
     message = {
       role: 'assistant',
       content:
-        'Use a controller-injected OpenLIT SDK preload, keep framework spans separate from direct LLM calls, and validate with a mock LLM before production rollout.',
+        'Preload the OpenLIT SDK, keep framework spans separate from direct LLM calls, and validate with a mock LLM before production rollout.',
     };
     finishReason = 'stop';
   }
@@ -174,9 +174,8 @@ setDefaultOpenAIClient(
     baseURL: `http://${MOCK_HOST}:${MOCK_PORT}/v1`,
   }),
 );
-// Keep local mock runs quiet; controller-managed OpenLIT injection replaces
-// the Agents SDK trace processor and needs tracing enabled for framework spans.
-setTracingDisabled(process.env.OPENLIT_CONTROLLER_MODE !== 'agent_observability');
+// Keep local mock runs quiet.
+setTracingDisabled(true);
 
 const agent = new Agent({
   name: 'js-agent-framework-demo',

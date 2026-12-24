@@ -11,8 +11,6 @@ on:
           - Python SDK
           - TypeScript SDK
           - Go SDK
-          - CLI
-          - Controller
           - OTel GPU Collector
           - OpenLIT
       version:
@@ -157,22 +155,6 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.source_sha }}
 
-  validate-cli:
-    name: Validate / CLI
-    if: needs.prepare.outputs.tool == 'cli'
-    needs: [prepare, validate-source]
-    uses: ./.github/workflows/ci-cli.yml
-    with:
-      ref: ${{ needs.prepare.outputs.source_sha }}
-
-  validate-controller:
-    name: Validate / Controller
-    if: needs.prepare.outputs.tool == 'controller'
-    needs: [prepare, validate-source]
-    uses: ./.github/workflows/ci-controller.yml
-    with:
-      ref: ${{ needs.prepare.outputs.source_sha }}
-
   validate-gpu-collector:
     name: Validate / GPU Collector
     if: needs.prepare.outputs.tool == 'gpu-collector'
@@ -200,8 +182,6 @@ jobs:
       - validate-python
       - validate-typescript
       - validate-go
-      - validate-cli
-      - validate-controller
       - validate-gpu-collector
       - validate-openlit
     runs-on: ubuntu-24.04
@@ -353,33 +333,6 @@ jobs:
       tag: ${{ needs.prepare.outputs.tag }}
       release_sha: ${{ needs.bump.outputs.release_sha }}
 
-  publish-cli:
-    name: Publish / CLI
-    if: always() && !cancelled() && needs.bump.result == 'success' && needs.prepare.outputs.publisher == 'cli' && needs.prepare.outputs.dry_run != 'true'
-    needs: [prepare, bump]
-    uses: ./.github/workflows/release-cli.yml
-    permissions:
-      contents: read
-      packages: write
-    with:
-      tag: ${{ needs.prepare.outputs.tag }}
-      release_sha: ${{ needs.bump.outputs.release_sha }}
-    secrets: inherit
-
-  publish-controller:
-    name: Publish / Controller
-    if: always() && !cancelled() && needs.bump.result == 'success' && needs.prepare.outputs.publisher == 'controller' && needs.prepare.outputs.dry_run != 'true'
-    needs: [prepare, bump]
-    uses: ./.github/workflows/release-controller.yml
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-    with:
-      tag: ${{ needs.prepare.outputs.tag }}
-      release_sha: ${{ needs.bump.outputs.release_sha }}
-    secrets: inherit
-
   publish-gpu-collector:
     name: Publish / GPU Collector
     if: always() && !cancelled() && needs.bump.result == 'success' && needs.prepare.outputs.publisher == 'gpu-collector' && needs.prepare.outputs.dry_run != 'true'
@@ -418,8 +371,6 @@ jobs:
       - publish-python
       - publish-typescript
       - publish-go
-      - publish-cli
-      - publish-controller
       - publish-gpu-collector
       - publish-openlit
     runs-on: ubuntu-24.04
@@ -463,17 +414,3 @@ jobs:
           if [ -d release-assets ] && find release-assets -type f -print -quit | grep -q .; then
             gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" release-assets/*
           fi
-
-  homebrew:
-    name: Publish / Homebrew
-    if: always() && !cancelled() && needs.github-release.result == 'success' && needs.prepare.outputs.publisher == 'cli' && needs.prepare.outputs.dry_run != 'true'
-    needs: [prepare, github-release]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Update Homebrew tap
-        uses: dawidd6/action-homebrew-bump-formula@346ef10bbd55df1c9c70fbaa6b016d26876eefb1 # v11
-        with:
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          tap: openlit/homebrew-openlit
-          formula: openlit
-          tag: ${{ needs.prepare.outputs.tag }}

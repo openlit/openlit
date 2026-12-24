@@ -25,168 +25,195 @@ openlit.init(
 
 ```bash
 export OTEL_SERVICE_NAME=my-ai-app
-export OTEL_DEPLOYMENT_ENVIRONMENT=production
+export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 openlit-instrument python your_app.py
 ```
 
 ### Configuration parameters
 
-Customize OpenLIT SDK behavior for your specific instrumentation needs:
+| Parameter | CLI argument | Environment Variable | Description | Default |
+|-----------|--------------|---------------------|-------------|---------|
+| `environment` | `--environment` | `OTEL_RESOURCE_ATTRIBUTES`, as `deployment.environment.name=production` | Deployment environment | `"default"` |
+| `service_name` | `--service-name` | `OTEL_SERVICE_NAME` | Service name | `"default"` |
+| `otlp_endpoint` | `--otlp-endpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send telemetry. Sent over HTTP; for gRPC, install `openlit[grpc]` and set `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. Prints to the console if unset | `None` |
+| `otlp_headers` | `--otlp-headers` | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the endpoint, such as an API key. In the environment variable, write `key=value,key2=value2` | `None` |
+| `disable_batch` | `--disable-batch` | `OPENLIT_DISABLE_BATCH` | Export each span as it ends. Slow; for debugging | `False` |
+| `capture_message_content` | `--capture-message-content` | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` | Record prompts and responses on spans. `span_and_event` and `event_only` use events | `True` |
+| `redact_content` | `--redact-content` | `OPENLIT_REDACT_CONTENT` | [Hide secrets and personal data](#hide-secrets-and-personal-data) in everything recorded | `False` |
+| `max_content_length` | `--max-content-length` | `OPENLIT_MAX_CONTENT_LENGTH` | Shorten each recorded text to this many characters | `None` |
+| `disabled_instrumentors` | `--disabled-instrumentors` | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` | Libraries to leave alone, such as `["httpx"]` | `None` |
+| `custom_attributes` | `--custom-attributes` | `OPENLIT_CUSTOM_ATTRIBUTES` | Added to every span and event. For values that change per request, use [`openlit.attributes()`](/latest/sdk/features/custom-attributes) | `None` |
+| `custom_metrics_attributes` | `--custom-metrics-attributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Added to every GenAI metric | `None` |
+| `pricing_json` | `--pricing-json` | `OPENLIT_PRICING_JSON` | File or URL with [your own model prices](/latest/sdk/features/pricing). Models it does not list get no cost, unless you install the [offline fallback](/latest/sdk/features/pricing#offline-fallback-for-unlisted-chat-models) | `None` |
+| `disable_metrics` | `--disable-metrics` | `OPENLIT_DISABLE_METRICS` | Record no metrics | `False` |
+| `disable_events` | `--disable-events` | `OPENLIT_DISABLE_EVENTS` | Record no events, including exceptions | `False` |
+| `collect_system_metrics` | `--collect-system-metrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | CPU, memory, disk, network and GPU metrics | `False` |
+| `collect_gpu_stats` | `--collect-gpu-stats` | `OPENLIT_COLLECT_GPU_STATS` | GPU metrics only | `False` |
+| `capture_db_parameters` | `--capture-db-parameters` | `OPENLIT_CAPTURE_DB_PARAMETERS` | Record database query parameters. These can hold sensitive data | `False` |
 
-| Parameter | CLI Argument | Environment Variable | Description | Default | Required |
-|-----------|--------------|---------------------|-------------|---------|----------|
-| `environment` | `--environment` | `OTEL_DEPLOYMENT_ENVIRONMENT` | Deployment environment | `"default"` | No |
-| `service_name` | `--service_name` | `OTEL_SERVICE_NAME` | Service name for tracing | `"default"` | No |
-| `otlp_endpoint` | `--otlp_endpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry endpoint for LLM monitoring data export | `None` | No |
-| `otlp_headers` | `--otlp_headers` | `OTEL_EXPORTER_OTLP_HEADERS` | Authentication headers for enterprise monitoring backends | `None` | No |
-| `disable_batch` | `--disable_batch` | `OPENLIT_DISABLE_BATCH` | Disable batch span processing | `False` | No |
-| `capture_message_content` | `--capture_message_content` | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` | Enable LLM prompt and response content tracing for debugging | `True` | No |
-| `disabled_instrumentors` | `--disabled_instrumentors` | `OPENLIT_DISABLED_INSTRUMENTORS` | Disable specific AI service instrumentations (comma-separated) | `None` | No |
-| `disable_metrics` | `--disable_metrics` | `OPENLIT_DISABLE_METRICS` | Disable cost tracking and performance metrics collection | `False` | No |
-| `max_content_length` | `--max_content_length` | `OPENLIT_MAX_CONTENT_LENGTH` | Maximum character length for captured prompt/completion content. `None` (default) means no truncation. Set to a positive integer to truncate content exceeding that length. `0` or `-1` also disable truncation. | `None` | No |
-| `pricing_json` | `--pricing_json` | `OPENLIT_PRICING_JSON` | Custom pricing configuration for accurate LLM cost tracking. Chat models it does not list cost `0`, unless you install the optional [offline fallback](/latest/sdk/features/pricing#offline-fallback-for-unlisted-chat-models) with `pip install "openlit[pricing]"` | `None` | No |
-| `disable_events` | `--disable_events` | `OPENLIT_DISABLE_EVENTS` | Disable OTel Logger event emission | `False` | No |
-| `collect_system_metrics` | `--collect_system_metrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | Comprehensive system monitoring (CPU, memory, disk, network, GPU) for AI workloads | `False` | No |
-| `custom_metrics_attributes` | `--custom_metrics_attributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Custom key-value attributes applied to every metric recording, passed as a JSON string on the CLI or in the environment variable (e.g. `'{"team": "ml"}'`). Useful for grouping metrics by custom tags (e.g., client ID, team, project). Reserved keys like `service.name` cannot be overwritten. | `None` | No |
+On the command line and in environment variables, write `custom_attributes` and `custom_metrics_attributes` as JSON, such as `{"team": "ml"}`.
 
-### Database instrumentation options
-
-These options apply to database instrumentations like PostgreSQL (psycopg3):
-
-| Parameter | CLI Argument | Environment Variable | Description | Default | Required |
-|-----------|--------------|---------------------|-------------|---------|----------|
-| `capture_db_parameters` | `--capture_db_parameters` | `OPENLIT_CAPTURE_DB_PARAMETERS` | Capture database query parameters in OTel per-key format (`db.query.parameter.<key>`) | `False` | No |
-
-### Evaluation export options
-
-Configure how evaluation results are exported:
-
-<Warning>
-**Security Notice**: Enabling `capture_db_parameters` records query parameters (the values passed to `$1`, `$2`, etc.) in your traces using the OTel per-key format (`db.query.parameter.<key>`). This may expose sensitive data like passwords, API keys, or personal information. Only enable in development environments or when you're certain parameters don't contain sensitive data.
-</Warning>
-
-### Deprecated parameters
-
-| Parameter | CLI Argument | Environment Variable | Description | Default | Required |
-|-----------|--------------|---------------------|-------------|---------|----------|
-| `application_name` | `--application_name` | `OTEL_SERVICE_NAME` | Application name for tracing (**deprecated**, use `service_name`) | `"default"` | No |
-| `collect_gpu_stats` | `--collect_gpu_stats` | `OPENLIT_COLLECT_GPU_STATS` | Enable GPU statistics collection (**deprecated**, use `collect_system_metrics`) | `False` | No |
-
-<Info>Environment variables take precedence over CLI arguments, which take precedence over SDK parameters.</Info>
+<Info>Values passed to `openlit.init()` take precedence over environment variables, which take precedence over CLI arguments.</Info>
 
 ### Resource attributes
 
-Additional resource attributes can be controlled using standard OpenTelemetry environment variables for enhanced metadata and observability context:
+Set more with the standard OpenTelemetry environment variable:
 
-| Environment Variable | Description | Example |
-|---------------------|-------------|---------|
-| `OTEL_RESOURCE_ATTRIBUTES` | Key-value pairs for resource attributes | `service.version=1.0.0,deployment.environment=production` |
-| `OTEL_SERVICE_VERSION` | Version of the service | `1.2.3` |
-| `OTEL_RESOURCE_ATTRIBUTES_POD_NAME` | Kubernetes pod name (if applicable) | `my-ai-app-pod-xyz` |
-| `OTEL_RESOURCE_ATTRIBUTES_NODE_NAME` | Kubernetes node name (if applicable) | `node-123` |
-
-**Example:**
 ```bash
-# Set resource attributes for better trace organization
-export OTEL_RESOURCE_ATTRIBUTES="service.version=2.1.0,team=ai-platform,cost.center=engineering"
-export OTEL_SERVICE_VERSION=2.1.0
-
-# Run with enhanced metadata
-openlit-instrument python your_ai_app.py
+export OTEL_RESOURCE_ATTRIBUTES="service.version=2.1.0,deployment.environment.name=production,team=ai-platform"
 ```
 
-These attributes enhance trace metadata for better filtering, grouping, and analysis in your observability platform.
-
-## Prompt Hub - `openlit.get_prompt()`
-
-Advanced prompt management and version control for production LLM applications. Configure OpenLIT Prompt Hub for centralized prompt governance and tracking:
-
-| Parameter         | Description                                                                                                                        |
-|-------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`             | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable.                                                          |
-| `api_key`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `name`            | Unique prompt identifier for retrieval. Use with `prompt_id` for specific prompt versioning                                        |
-| `prompt_id`       | Numeric ID for direct prompt access. Enables precise prompt version control. Optional                                              |
-| `version`         | Specific prompt version retrieval for consistent AI behavior across deployments. Optional                                          |
-| `should_compile`  | Enable dynamic prompt compilation with variables for personalized LLM interactions. Optional                                       |
-| `variables`       | Dynamic variables for prompt template compilation and customization. Optional                                                      |
-| `meta_properties` | Tracking metadata for prompt usage analytics and audit trails in production. Optional                                              |
-
-## Vault - `openlit.get_secrets()`
-
-Enterprise-grade secret management for AI applications. Configure OpenLIT Vault for secure API key and credential handling in production LLM deployments:
-
-| Parameter         | Description                                                                                                                        |
-|-------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`             | Sets the Openlit URL. Defaults to the `OPENLIT_URL` environment variable.                                                          |
-| `api_key`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `key`            | Specific secret key retrieval for individual credential access. Optional                                                           |
-| `should_set_env` | Automatically set retrieved secrets as environment variables for seamless application integration. Optional                        |
-| `tags`           | Tag-based secret filtering for organized credential management across different AI services. Optional                               |
+<Note>
+Version 2 of the Python SDK has no Prompt Hub or Vault client. See [Migrate to Python SDK 2](/latest/sdk/migrate-python-2).
+</Note>
 
 </Tab>
-<Tab title="Typescript">
+<Tab title="TypeScript">
 
-## Configuration parameters
+### Manual instrumentation (SDK)
 
-Customize OpenLIT SDK behavior for your specific instrumentation needs:
+```typescript
+import openlit from "openlit"
 
-| Argument                 | Description                                                                          | Default Value                                                      | Required |
-| ------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | -------- |
-| `environment`            | The deployment environment of the application.                                       | `"default"`                                                        | No      |
-| `applicationName`       | Identifies the name of your application.                                             | `"default"`                                                        | No      |
-| `tracer`                 | An instance of OpenTelemetry Tracer for tracing operations.                          | `undefined`                                                             | No       |
-| `otlpEndpoint`          | OpenTelemetry endpoint for LLM monitoring data transmission to enterprise backends.  | `undefined`                                                             | No       |
-| `otlpHeaders`           | Authentication headers for secure integration with monitoring platforms like Datadog, Grafana. | `undefined`                                                             | No       |
-| `disableBatch`          | A flag to disable batch span processing, favoring immediate dispatch.                | `true`                                                            | No       |
-| `traceContent`          | Enable LLM prompt and response content capture for comprehensive debugging.          | `true`                                                             | No       |
-| `disabledInstrumentations` | Disable specific AI service instrumentations for customized monitoring scope.       | `undefined`                                                             | No       |
-| `instrumentations`        | Object of instrumentation modules for manual patching                                          | `undefined`                                                            | No       |
-| `pricing_json`           | Custom pricing configuration URL for accurate LLM cost tracking and optimization.    | `https://github.com/openlit/openlit/blob/main/assets/pricing.json` | No       |
+openlit.init({
+  serviceName: "my-ai-app",
+  environment: "production",
+  otlpEndpoint: "https://otel-endpoint.com",
+})
+```
+
+Call `openlit.init()` before your app loads the libraries to record.
+
+### Zero-code instrumentation
+
+```bash
+export OTEL_SERVICE_NAME=my-ai-app
+export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
+node --import openlit/register app.mjs
+```
+
+This is also the simplest way to record an app written as ES modules, where imports run before `openlit.init()`.
+
+### Configuration parameters
+
+| Parameter | Environment Variable | Description | Default |
+|-----------|---------------------|-------------|---------|
+| `environment` | `OTEL_RESOURCE_ATTRIBUTES`, as `deployment.environment.name=production` | Deployment environment | `"default"` |
+| `serviceName` | `OTEL_SERVICE_NAME` | Service name | `"default"` |
+| `otlpEndpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send telemetry. Prints to the console if unset | `undefined` |
+| `otlpHeaders` | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the endpoint, such as an API key. In the environment variable, write `key=value,key2=value2` | `undefined` |
+| `disableBatch` | `OPENLIT_DISABLE_BATCH` | Export each span as it ends. Slow; for debugging | `false` |
+| `captureMessageContent` | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` | Record prompts and responses on spans | `true` |
+| `redactContent` | `OPENLIT_REDACT_CONTENT` | [Hide secrets and personal data](#hide-secrets-and-personal-data) in everything recorded | `false` |
+| `maxContentLength` | `OPENLIT_MAX_CONTENT_LENGTH` | Shorten each recorded text to this many characters | `undefined` |
+| `disabledInstrumentors` | `OTEL_NODE_DISABLED_INSTRUMENTATIONS` | Libraries to leave alone, such as `["http"]` | `undefined` |
+| `instrumentations` | | Libraries that your bundler keeps OpenLIT from finding, such as `{ openai: OpenAI }` | `undefined` |
+| `customAttributes` | `OPENLIT_CUSTOM_ATTRIBUTES` | Added to every span. For values that change per request, use [`openlit.attributes()`](/latest/sdk/features/custom-attributes) | `undefined` |
+| `customMetricsAttributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Added to every GenAI metric | `undefined` |
+| `pricingJson` | `OPENLIT_PRICING_JSON` | File, URL or object with [your own model prices](/latest/sdk/features/pricing). Models it does not list get no cost | `undefined` |
+| `disableMetrics` | `OPENLIT_DISABLE_METRICS` | Record no metrics | `false` |
+| `collectSystemMetrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | CPU, memory, disk, network and GPU metrics | `false` |
+| `collectGpuStats` | `OPENLIT_COLLECT_GPU_STATS` | GPU metrics only | `false` |
+| `captureDbParameters` | `OPENLIT_CAPTURE_DB_PARAMETERS` | Record database query parameters. These can hold sensitive data | `false` |
+
+In an environment variable, write `customAttributes` and `customMetricsAttributes` as JSON, such as `{"team": "ml"}`.
+
+<Info>Values passed to `openlit.init()` take precedence over environment variables.</Info>
 
 ### Resource attributes
 
-Additional resource attributes can be controlled using standard OpenTelemetry environment variables for enhanced metadata and observability context:
+Set more with the standard OpenTelemetry environment variable:
 
-| Environment Variable | Description | Example |
-|---------------------|-------------|---------|
-| `OTEL_RESOURCE_ATTRIBUTES` | Key-value pairs for resource attributes | `service.version=1.0.0,deployment.environment=production` |
-| `OTEL_SERVICE_VERSION` | Version of the service | `1.2.3` |
-| `OTEL_RESOURCE_ATTRIBUTES_POD_NAME` | Kubernetes pod name (if applicable) | `my-ai-app-pod-xyz` |
-| `OTEL_RESOURCE_ATTRIBUTES_NODE_NAME` | Kubernetes node name (if applicable) | `node-123` |
+```bash
+export OTEL_RESOURCE_ATTRIBUTES="service.version=2.1.0,deployment.environment.name=production,team=ai-platform"
+```
 
-These attributes enhance trace metadata for better filtering, grouping, and analysis in your observability platform.
+<Note>
+Version 2 of the TypeScript SDK has no Prompt Hub or Vault client. See [Migrate to TypeScript SDK 2](/latest/sdk/migrate-typescript-2).
+</Note>
 
-## Prompt Hub - `Openlit.getPrompt()`
+</Tab>
+<Tab title="Go">
 
-Advanced prompt management for Node.js AI applications. Configure centralized prompt governance and version control for production LLM deployments:
+```go
+import openlit "github.com/openlit/openlit/sdk/go"
 
-| Parameter        | Description                                                                                                                        |
-|------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`            | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable or `http://127.0.0.1:3000` if not set.                    |
-| `apiKey`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `name`           | Unique prompt identifier for consistent retrieval across deployments.                                                              |
-| `promptId`       | Numeric prompt ID for direct access and version control. Optional                                                                  |
-| `version`        | Specific prompt version for consistent AI behavior in production. Optional                                                          | 
-| `shouldCompile`  | Enable dynamic prompt compilation with variables for personalized interactions. Optional                                           |
-| `variables`      | Dynamic template variables for prompt customization and personalization. Optional                                                  | 
-| `metaProperties` | Usage tracking metadata for prompt analytics and audit trails. Optional                                                            | 
+err := openlit.Init(openlit.Config{
+    ServiceName:  "my-ai-app",
+    Environment:  "production",
+    OTLPEndpoint: "https://otel-endpoint.com",
+})
+```
 
+### Configuration parameters
 
-## Vault - `Openlit.getSecrets()`
+| Field | Environment Variable | Description | Default |
+|-------|---------------------|-------------|---------|
+| `Environment` | `OTEL_RESOURCE_ATTRIBUTES`, as `deployment.environment.name=production` | Deployment environment | `"default"` |
+| `ServiceName` | `OTEL_SERVICE_NAME` | Service name | `"default"` |
+| `OTLPEndpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send telemetry. Prints to the console if unset | |
+| `OTLPHeaders` | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for the endpoint, such as an API key. In the environment variable, write `key=value,key2=value2` | |
+| `ResourceAttributes` | `OTEL_RESOURCE_ATTRIBUTES` | More about this service, such as its version | |
+| `DisableBatch` | `OPENLIT_DISABLE_BATCH` | Export each span as it ends. Slow; for debugging | `false` |
+| `DisableMessageContent` | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=false` | Leave prompts and responses out | `false` |
+| `RedactContent`, `RedactPatterns` | `OPENLIT_REDACT_CONTENT` | [Hide secrets and personal data](#hide-secrets-and-personal-data) in everything recorded | `false` |
+| `MaxContentLength` | `OPENLIT_MAX_CONTENT_LENGTH` | Shorten each recorded text to this many characters | |
+| `DisabledInstrumentors` | `OPENLIT_DISABLED_INSTRUMENTORS` | Providers and databases to leave alone, such as `openai` | |
+| `InstrumentDefaultTransport` | `OPENLIT_INSTRUMENT_DEFAULT_TRANSPORT` | Record every client that uses `http.DefaultTransport`. Code that expects an `*http.Transport` there no longer finds one | `false` |
+| `CustomAttributes` | `OPENLIT_CUSTOM_ATTRIBUTES` | Added to every span. For values that change per request, use [`openlit.WithAttributes()`](/latest/sdk/features/custom-attributes) | |
+| `CustomMetricAttributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Added to every GenAI metric | |
+| `PricingJSON` | `OPENLIT_PRICING_JSON` | File or URL with [your own model prices](/latest/sdk/features/pricing). Models it does not list get no cost | |
+| `DisablePricingFetch` | | Use only the prices that come with the SDK | `false` |
+| `DisableMetrics` | `OPENLIT_DISABLE_METRICS` | Record no metrics | `false` |
+| `CollectSystemMetrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | CPU, memory, network, GPU and Go runtime metrics | `false` |
+| `CollectGPUStats` | `OPENLIT_COLLECT_GPU_STATS` | GPU metrics only | `false` |
+| `CaptureDBParameters` | `OPENLIT_CAPTURE_DB_PARAMETERS` | Record what database queries look for. This can hold sensitive data | `false` |
+| `Sampler`, `IDGenerator` | | Replace OpenTelemetry's own | |
 
-Enterprise-grade secret management for Node.js AI applications. Configure secure credential handling for production LLM deployments:
-
-| Parameter        | Description                                                                                                  |
-|------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`            | Sets the Openlit URL. Defaults to the `OPENLIT_URL` environment variable or `http://127.0.0.1:3000` if not set.                    |
-| `apiKey`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `key`            | Specific secret key for individual credential retrieval. Optional                                                  |
-| `tags`           | Tag-based secret filtering for organized credential management across AI services. Optional                         |
-| `shouldSetEnv`   | Automatically set secrets as environment variables for seamless application integration. Optional                   |
+<Info>Values in `openlit.Config` take precedence over environment variables.</Info>
 
 </Tab>
 </Tabs>
+
+## Hide secrets and personal data
+
+Turn on redaction to replace API keys, tokens, email addresses, card numbers and similar data in everything OpenLIT records. What you send to models does not change.
+
+<CodeGroup>
+```python Python
+openlit.init(redact_content=True)
+```
+
+```typescript TypeScript
+openlit.init({ redactContent: true })
+```
+
+```go Go
+openlit.Init(openlit.Config{RedactContent: true})
+```
+</CodeGroup>
+
+To hide more than that, pass labels with regular expressions:
+
+<CodeGroup>
+```python Python
+openlit.init(redact_content={"employee_id": r"\bE-\d{6}\b"})
+```
+
+```typescript TypeScript
+openlit.init({ redactContent: { employee_id: /\bE-\d{6}\b/ } })
+```
+
+```go Go
+openlit.Init(openlit.Config{RedactPatterns: map[string]string{"employee_id": `\bE-\d{6}\b`}})
+```
+</CodeGroup>
+
+`OPENLIT_REDACT_CONTENT` takes `true`, or the same labels as JSON.
+
+<Note>
+Redaction works on patterns, so it cannot find everything, such as names or addresses. To record no content at all, turn off `capture_message_content` (`captureMessageContent` in TypeScript, `DisableMessageContent` in Go).
+</Note>
 
 ---
 

@@ -9,8 +9,6 @@ without a prefix, such as `1.45.0`. The workflow constructs its final tag:
 py-X.Y.Z
 ts-X.Y.Z
 go-X.Y.Z
-cli-X.Y.Z
-controller-X.Y.Z
 otel-gpu-collector-X.Y.Z
 openlit-X.Y.Z
 ```
@@ -66,7 +64,7 @@ Configure the `release` environment deployment branch policy to allow only
 `main` as an additional safeguard.
 
 The model variables default to openrouter/auto and openrouter/auto, both free OpenRouter models. Existing npm, PyPI, GHCR,
-cosign, and Homebrew secrets remain configured as required by their publisher
+and cosign secrets remain configured as required by their publisher
 workflows.
 
 The PR-management workflow uses openrouter/auto for short title

@@ -12,6 +12,15 @@ updates:
     directory: "/sdk/typescript"
     schedule:
       interval: "weekly"
+    # The GenAI packages only work together, so they move in one pull request.
+    groups:
+      opentelemetry:
+        patterns:
+          - "@opentelemetry/*"
+  - package-ecosystem: "npm"
+    directory: "/sdk/typescript/tests"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "npm"
     directory: "/examples/openai-agents-js-app"
     schedule:
@@ -20,7 +29,23 @@ updates:
     directory: "/sdk/python" 
     schedule:
       interval: "weekly"
+    # The GenAI packages only work together, so they move in one pull request.
+    groups:
+      opentelemetry:
+        patterns:
+          - "opentelemetry-*"
   - package-ecosystem: "pip"
     directory: "/sdk/python/tests/" 
     schedule:
       interval: "weekly"
+  - package-ecosystem: "gomod"
+    directories:
+      - "/sdk/go"
+      - "/sdk/go/tests"
+    schedule:
+      interval: "weekly"
+    # The OpenTelemetry modules only work together, so they move in one pull request.
+    groups:
+      opentelemetry:
+        patterns:
+          - "go.opentelemetry.io/*"

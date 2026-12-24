@@ -18,7 +18,7 @@
           ```bash
           # Configure via environment variables
           export OTEL_SERVICE_NAME=my-ai-app
-          export OTEL_DEPLOYMENT_ENVIRONMENT=production
+          export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
           export OTEL_EXPORTER_OTLP_ENDPOINT=YOUR_OTEL_ENDPOINT
           
           # Run with zero code changes

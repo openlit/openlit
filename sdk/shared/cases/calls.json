@@ -1,0 +1,1266 @@
+{
+  "prices": {
+    "chat": {
+      "plain": {
+        "promptPrice": 1.0,
+        "completionPrice": 2.0
+      }
+    },
+    "embeddings": {
+      "embed-m": 1.0
+    },
+    "audio": {
+      "audio-m": 1.0
+    },
+    "images": {
+      "image-m": {
+        "standard": {
+          "1024x1024": 0.5
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "chat with every setting",
+      "kind": "chat",
+      "request": {
+        "model": "plain",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be brief"
+          },
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          }
+        ],
+        "temperature": 0.5,
+        "top_p": 0.9,
+        "top_k": 40,
+        "max_tokens": 256,
+        "frequency_penalty": 0.1,
+        "presence_penalty": 0.2,
+        "seed": 0,
+        "stop": [
+          "END"
+        ],
+        "n": 2,
+        "reasoning_effort": "low",
+        "service_tier": "flex",
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {}
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "weather",
+              "description": "Look up the weather",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response": {
+        "id": "r1",
+        "model": "plain-1",
+        "service_tier": "flex",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Sunny"
+            },
+            "finish_reason": "stop"
+          },
+          {
+            "index": 1,
+            "message": {
+              "role": "assistant",
+              "content": "Rain"
+            },
+            "finish_reason": "length"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 100,
+          "total_tokens": 1100,
+          "prompt_tokens_details": {
+            "cached_tokens": 400
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 30
+          }
+        }
+      },
+      "expected": {
+        "name": "chat plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "system",
+              "parts": [
+                {
+                  "content": "Be brief",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather in Paris?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "chat",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Sunny",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            },
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Rain",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "length"
+            }
+          ],
+          "gen_ai.output.type": "json",
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.choice.count": 2,
+          "gen_ai.request.frequency_penalty": 0.1,
+          "gen_ai.request.max_tokens": 256,
+          "gen_ai.request.model": "plain",
+          "gen_ai.request.presence_penalty": 0.2,
+          "gen_ai.request.reasoning.level": "low",
+          "gen_ai.request.seed": 0,
+          "gen_ai.request.service_tier": "flex",
+          "gen_ai.request.stop_sequences": [
+            "END"
+          ],
+          "gen_ai.request.temperature": 0.5,
+          "gen_ai.request.top_k": 40,
+          "gen_ai.request.top_p": 0.9,
+          "gen_ai.response.finish_reasons": [
+            "stop",
+            "length"
+          ],
+          "gen_ai.response.id": "r1",
+          "gen_ai.response.model": "plain-1",
+          "gen_ai.response.service_tier": "flex",
+          "gen_ai.tool.definitions": [
+            {
+              "name": "weather",
+              "description": "Look up the weather",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": "function"
+            }
+          ],
+          "gen_ai.usage.cache_read.input_tokens": 400,
+          "gen_ai.usage.cost": 1.2,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "gen_ai.usage.reasoning.output_tokens": 30,
+          "openlit.agent.version_hash": "2abdc7340048314a",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "one choice is not worth a mention",
+      "kind": "chat",
+      "request": {
+        "model": "plain",
+        "messages": "Hi",
+        "n": 1,
+        "max_completion_tokens": 9,
+        "stop": "END"
+      },
+      "response": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "content": "Hello"
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "expected": {
+        "name": "chat plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Hi",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "chat",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.max_tokens": 9,
+          "gen_ai.request.model": "plain",
+          "gen_ai.request.stop_sequences": [
+            "END"
+          ],
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "openlit.agent.version_hash": "212a2de96fb70b01",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "tool calls and reasoning",
+      "kind": "chat",
+      "request": {
+        "model": "plain",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be brief"
+          },
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "weather",
+              "description": "Look up the weather",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "response": {
+        "id": "r1",
+        "model": "plain",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": null,
+              "reasoning_content": "Look it up",
+              "tool_calls": [
+                {
+                  "id": "c1",
+                  "type": "function",
+                  "function": {
+                    "name": "weather",
+                    "arguments": "{\"city\":\"Paris\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 100,
+          "total_tokens": 1100
+        }
+      },
+      "expected": {
+        "name": "chat plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "system",
+              "parts": [
+                {
+                  "content": "Be brief",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather in Paris?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "chat",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Look it up",
+                  "type": "reasoning"
+                },
+                {
+                  "arguments": {
+                    "city": "Paris"
+                  },
+                  "name": "weather",
+                  "id": "c1",
+                  "type": "tool_call"
+                }
+              ],
+              "finish_reason": "tool_call"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "plain",
+          "gen_ai.response.finish_reasons": [
+            "tool_call"
+          ],
+          "gen_ai.response.id": "r1",
+          "gen_ai.response.model": "plain",
+          "gen_ai.tool.definitions": [
+            {
+              "name": "weather",
+              "description": "Look up the weather",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": "function"
+            }
+          ],
+          "gen_ai.usage.cost": 1.2,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "fe4ea15a564dd89e",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "cached tokens beside the totals",
+      "kind": "chat",
+      "request": {
+        "model": "plain",
+        "messages": "Hi"
+      },
+      "response": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "content": "Hello"
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 100,
+          "total_tokens": 1100,
+          "cache_read_input_tokens": 300,
+          "cache_created_input_tokens": 200
+        }
+      },
+      "expected": {
+        "name": "chat plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Hi",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "chat",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "plain",
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "gen_ai.usage.cache_read.input_tokens": 300,
+          "gen_ai.usage.cache_write.input_tokens": 200,
+          "gen_ai.usage.cost": 1.2,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "bb19ff17d0b9daa4",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "a stream",
+      "kind": "chat",
+      "request": {
+        "model": "plain",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be brief"
+          },
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          }
+        ],
+        "stream": true
+      },
+      "chunks": [
+        {
+          "id": "r1",
+          "model": "plain",
+          "service_tier": "default",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "role": "assistant",
+                "reasoning_content": "Hmm"
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "content": "Let me "
+              },
+              "finish_reason": null
+            },
+            {
+              "index": 1,
+              "delta": {
+                "content": "No"
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "content": "check"
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "c1",
+                    "function": {
+                      "name": "weather",
+                      "arguments": "{\"city\":"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "\"Paris\"}"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {},
+              "finish_reason": "tool_calls"
+            },
+            {
+              "index": 1,
+              "delta": {},
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [],
+          "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 100,
+            "total_tokens": 1100
+          }
+        }
+      ],
+      "expected": {
+        "name": "chat plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "system",
+              "parts": [
+                {
+                  "content": "Be brief",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather in Paris?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "chat",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hmm",
+                  "type": "reasoning"
+                },
+                {
+                  "content": "Let me check",
+                  "type": "text"
+                },
+                {
+                  "arguments": {
+                    "city": "Paris"
+                  },
+                  "name": "weather",
+                  "id": "c1",
+                  "type": "tool_call"
+                }
+              ],
+              "finish_reason": "tool_call"
+            },
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "No",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "plain",
+          "gen_ai.request.stream": true,
+          "gen_ai.response.finish_reasons": [
+            "tool_call",
+            "stop"
+          ],
+          "gen_ai.response.id": "r1",
+          "gen_ai.response.model": "plain",
+          "gen_ai.response.service_tier": "default",
+          "gen_ai.usage.cost": 1.2,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "99156401701d8209",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "text completion",
+      "kind": "text_completion",
+      "request": {
+        "model": "plain",
+        "prompt": "Weather?"
+      },
+      "response": {
+        "id": "r1",
+        "model": "plain",
+        "choices": [
+          {
+            "index": 0,
+            "text": "Sunny",
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 100,
+          "total_tokens": 1100
+        }
+      },
+      "expected": {
+        "name": "text_completion plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "text_completion",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Sunny",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "plain",
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "gen_ai.response.id": "r1",
+          "gen_ai.response.model": "plain",
+          "gen_ai.usage.cost": 1.2,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "bb19ff17d0b9daa4",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "a text completion stream",
+      "kind": "text_completion",
+      "request": {
+        "model": "plain",
+        "prompt": "Weather?",
+        "stream": true
+      },
+      "chunks": [
+        {
+          "id": "r1",
+          "model": "plain",
+          "choices": [
+            {
+              "index": 0,
+              "text": "Sun"
+            }
+          ]
+        },
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "text": "ny",
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 100,
+            "total_tokens": 1100
+          }
+        }
+      ],
+      "expected": {
+        "name": "text_completion plain",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "text_completion",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Sunny",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "plain",
+          "gen_ai.request.stream": true,
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "gen_ai.response.id": "r1",
+          "gen_ai.response.model": "plain",
+          "gen_ai.usage.cost": 1.2,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "bb19ff17d0b9daa4",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "an unpriced model has no cost",
+      "kind": "chat",
+      "request": {
+        "model": "unheard-of",
+        "messages": "Hi"
+      },
+      "response": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "content": "Hello"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 100,
+          "total_tokens": 1100
+        }
+      },
+      "expected": {
+        "name": "chat unheard-of",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Hi",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "chat",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "unheard-of",
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "80d89e36afbf5d3f",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "embeddings",
+      "kind": "embeddings",
+      "request": {
+        "model": "embed-m",
+        "input": "x",
+        "dimensions": 256,
+        "encoding_format": "base64"
+      },
+      "response": {
+        "model": "embed-m",
+        "data": [],
+        "usage": {
+          "prompt_tokens": 1000,
+          "total_tokens": 1000
+        }
+      },
+      "expected": {
+        "name": "embeddings embed-m",
+        "attributes": {
+          "gen_ai.embeddings.dimension.count": 256,
+          "gen_ai.operation.name": "embeddings",
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.encoding_formats": [
+            "base64"
+          ],
+          "gen_ai.request.model": "embed-m",
+          "gen_ai.response.model": "embed-m",
+          "gen_ai.usage.cost": 1.0,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 1000,
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "a hosted agent",
+      "kind": "remote_agent",
+      "request": {
+        "agent_id": "a1",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be brief"
+          },
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          }
+        ],
+        "temperature": 0.5
+      },
+      "response": {
+        "id": "r1",
+        "model": "plain",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Sunny"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1000,
+          "completion_tokens": 100,
+          "total_tokens": 1100
+        }
+      },
+      "expected": {
+        "name": "invoke_agent",
+        "attributes": {
+          "gen_ai.agent.id": "a1",
+          "gen_ai.input.messages": [
+            {
+              "role": "system",
+              "parts": [
+                {
+                  "content": "Be brief",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather in Paris?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "invoke_agent",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Sunny",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.temperature": 0.5,
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "7bdd81b987999d1a",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "a hosted agent's stream",
+      "kind": "remote_agent",
+      "request": {
+        "agent_id": "a1",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be brief"
+          },
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          }
+        ],
+        "stream": true
+      },
+      "chunks": [
+        {
+          "id": "r1",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "content": "Sunny"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 100,
+            "total_tokens": 1100
+          }
+        }
+      ],
+      "expected": {
+        "name": "invoke_agent",
+        "attributes": {
+          "gen_ai.agent.id": "a1",
+          "gen_ai.input.messages": [
+            {
+              "role": "system",
+              "parts": [
+                {
+                  "content": "Be brief",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Weather in Paris?",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "invoke_agent",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Sunny",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.stream": true,
+          "gen_ai.response.finish_reasons": [
+            "stop"
+          ],
+          "gen_ai.usage.input_tokens": 1000,
+          "gen_ai.usage.output_tokens": 100,
+          "openlit.agent.version_hash": "35d7f35c8efc23be",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "speech",
+      "kind": "speech",
+      "request": {
+        "model": "audio-m",
+        "input": "Hello"
+      },
+      "response": {},
+      "expected": {
+        "name": "generate_content audio-m",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.output.type": "speech",
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "audio-m",
+          "gen_ai.usage.cost": 0.005,
+          "gen_ai.usage.cost.currency": "USD",
+          "openlit.agent.version_hash": "75dbef78485eb42f",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "a transcript by length",
+      "kind": "transcript",
+      "request": {
+        "model": "audio-m",
+        "prompt": "Names: Ada"
+      },
+      "response": {
+        "text": "Hello",
+        "duration": 2.5
+      },
+      "expected": {
+        "name": "generate_content audio-m",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Names: Ada",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.output.type": "text",
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "audio-m",
+          "gen_ai.usage.cost": 2.5,
+          "gen_ai.usage.cost.currency": "USD",
+          "openlit.agent.version_hash": "75dbef78485eb42f",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "a transcript by tokens",
+      "kind": "transcript",
+      "request": {
+        "model": "audio-m"
+      },
+      "response": {
+        "text": "Hello",
+        "usage": {
+          "type": "tokens",
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      },
+      "expected": {
+        "name": "generate_content audio-m",
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.output.type": "text",
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "audio-m",
+          "gen_ai.usage.input_tokens": 10,
+          "gen_ai.usage.output_tokens": 5,
+          "openlit.agent.version_hash": "75dbef78485eb42f",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    },
+    {
+      "name": "an image",
+      "kind": "image",
+      "request": {
+        "model": "image-m",
+        "prompt": "A cat",
+        "n": 2
+      },
+      "response": {
+        "data": [],
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 5
+        }
+      },
+      "expected": {
+        "name": "generate_content image-m",
+        "attributes": {
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "A cat",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.output.type": "image",
+          "gen_ai.provider.name": "acme",
+          "gen_ai.request.model": "image-m",
+          "gen_ai.usage.cost": 1.0,
+          "gen_ai.usage.cost.currency": "USD",
+          "gen_ai.usage.input_tokens": 10,
+          "gen_ai.usage.output_tokens": 5,
+          "openlit.agent.version_hash": "2a077b5f086d612b",
+          "server.address": "api.acme.test",
+          "server.port": 443
+        }
+      }
+    }
+  ]
+}

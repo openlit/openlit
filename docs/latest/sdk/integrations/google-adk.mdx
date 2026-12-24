@@ -11,8 +11,16 @@ OpenLIT uses OpenTelemetry Auto-Instrumentation to help you monitor AI agents bu
 Auto-instrumentation means you don't have to set up monitoring manually for different LLMs, frameworks, or databases. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
 
 The integration is compatible with  
-- Google ADK Python SDK >= 0.1.0 
-- OpenLIT Typescript SDK >= 1.0.0 
+- Google ADK Python SDK >= 2.17.0 
+- Google ADK for TypeScript `@google/adk`
+
+<Note>
+Google ADK records its own OpenTelemetry traces. OpenLIT 2 does not instrument ADK: `openlit.init()` receives ADK's spans and adds the cost of each model call. Whether ADK records prompts and responses is up to [ADK's own settings](https://google.github.io/adk-docs/), not `capture_message_content`.
+</Note>
+
+<Warning>
+Current `google-adk` releases require `opentelemetry-api <= 1.45.2`, and version 2 of the OpenLIT Python SDK needs `1.46` or later. Until Google lifts that limit, install both with a uv [override](https://docs.astral.sh/uv/concepts/resolution/#dependency-overrides): `opentelemetry-api>=1.46` and `opentelemetry-sdk>=1.46`.
+</Warning>
 
 ## Get started 
 

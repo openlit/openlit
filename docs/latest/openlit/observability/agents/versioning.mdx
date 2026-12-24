@@ -17,7 +17,6 @@ Selecting a version doesn't affect every tab the same way - some tabs default to
 | [Analytics](/latest/openlit/observability/agents/analytics) (Dashboard) | Shows **all-versions** aggregate trends | Narrows to that version's traffic |
 | [Monitoring](/latest/openlit/observability/agents/monitoring) | Shows **all-versions** traces | Narrows to that version's traces |
 | [Definition](/latest/openlit/observability/agents/definition) | Shows the **latest** version's system prompt + tools | Shows that version's system prompt + tools |
-| [Configuration](/latest/openlit/observability/agents/configuration) | Not version-scoped | Not version-scoped - always shows live state |
 
 In other words: the Overview graph and Definition tab always default to *some* version (the latest one) even before you touch the chooser, while Analytics and Monitoring default to the *whole history* and only get version-scoped once you deliberately select one. This lets you compare how the agent behaved before and after a prompt or tool change without instrumenting version tracking yourself - pick a version to isolate its Dashboard/Monitoring data, or leave it on "latest" to inspect its current graph and definition without losing the aggregate trend view on the other tabs.
 

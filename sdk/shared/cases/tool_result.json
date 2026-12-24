@@ -1,0 +1,6 @@
+[
+  { "name": "text", "input": "Sunny", "expected": { "value": "Sunny" } },
+  { "name": "an object", "input": { "city": "Paris" }, "expected": { "value": { "city": "Paris" } } },
+  { "name": "already in shape", "input": { "value": 1 }, "expected": { "value": 1 } },
+  { "name": "looks like it but is not", "input": { "value": 1, "unit": "C" }, "expected": { "value": { "value": 1, "unit": "C" } } }
+]

@@ -17,7 +17,7 @@ Everything OpenLit reads or rolls up speaks one of two namespaces:
 
 1. Adapters MUST stamp `coding_agent.session.id` on every span. No exceptions.
 2. Adapters MUST stamp `coding_agent.client` (vendor identifier) on every span. Allowed values: `cursor`, `claude-code`, `codex`, `opencode`, `windsurf`. Add new values to `sdk/go/semconv/coding_agent.go` AND `src/client/src/types/agents.ts` AND re-run `go generate`.
-3. `gen_ai.system` MUST be the LLM provider, not the agent vendor: `anthropic`, `openai`, `google`, `xai`, `mistral`. Use the `inferProvider(model, vendor)` helper.
+3. `gen_ai.provider.name` MUST be the LLM provider, not the agent vendor: `anthropic`, `openai`, `google`, `xai`, `mistral`. Use the `inferProvider(model, vendor)` helper.
 4. Numeric attributes are emitted as numbers, NEVER as strings. Tokens are `int64`. Cost is `float64` in USD. Duration is `int64` in milliseconds.
 5. Timestamps are RFC3339-with-nanos when stamped as strings, or the OTel span's intrinsic start/end when stamped as span time. NEVER unix seconds, never milliseconds-since-epoch.
 6. Enums (capture mode, outcome, edit decision, classification) MUST be exactly one of the defined values. Use the `semconv.CodingAgent*` constants — never inline a literal.
@@ -69,11 +69,10 @@ These keys MUST land on every adapter's spans. Where the value is unknown, leave
 | `coding_agent.session.edit.reject_count` | When edits captured | `int64`. Count of edit-decision spans with decision = reject. |
 | `coding_agent.session.commit_count` | When commits detected | `int64`. Count of `coding_agent.git.commit` spans the adapter emitted for this session. |
 | `coding_agent.session.pr_count` | When PRs detected | `int64`. Count of `coding_agent.git.pull_request` spans. |
-| `gen_ai.usage.input_tokens` | When known | `int64` |
-| `gen_ai.usage.output_tokens` | When known | `int64` |
-| `gen_ai.usage.total_tokens` | When known | `int64` |
-| `gen_ai.usage.cache.read_input_tokens` | When known | `int64` |
-| `gen_ai.usage.cache.creation_input_tokens` | When known | `int64` |
+| `gen_ai.usage.input_tokens` | When known | `int64`, cached tokens included |
+| `gen_ai.usage.output_tokens` | When known | `int64`, reasoning tokens included |
+| `gen_ai.usage.cache_read.input_tokens` | When known | `int64` |
+| `gen_ai.usage.cache_creation.input_tokens` | When known | `int64` |
 | `gen_ai.request.model` | When known | Vendor model string |
 | `coding_agent.user.classification` | ✅ | `work` / `personal` / `unknown` |
 | `coding_agent.user.classification.reason` | ✅ | Human-readable reason |
@@ -98,13 +97,12 @@ These are the narrow exception for a vendor such as OpenCode that has no true se
 | Attribute | Required | Notes |
 | -- | -- | -- |
 | `gen_ai.operation.name` | ✅ | `chat` |
-| `gen_ai.system` | ✅ | Provider — `anthropic`, `openai`, ... |
+| `gen_ai.provider.name` | ✅ | Provider — `anthropic`, `openai`, ... |
 | `gen_ai.request.model` | ✅ | Model string |
 | `gen_ai.response.model` | When known | Often equal to request |
-| `gen_ai.usage.input_tokens` | When known | `int64` |
-| `gen_ai.usage.output_tokens` | When known | `int64` |
-| `gen_ai.usage.reasoning_tokens` | When known | `int64` |
-| `gen_ai.usage.total_tokens` | When known | `int64` |
+| `gen_ai.usage.input_tokens` | When known | `int64`, cached tokens included |
+| `gen_ai.usage.output_tokens` | When known | `int64`, reasoning tokens included |
+| `gen_ai.usage.reasoning.output_tokens` | When known | `int64` |
 | `gen_ai.usage.cost` | When known | `float64`, USD |
 | `gen_ai.response.id` | When known | Vendor request id |
 | `gen_ai.response.finish_reasons` | When known | String array — `[end_turn]`, `[tool_use]`, etc. |
@@ -247,7 +245,7 @@ Claude Code emits its own OTel signals with `service.name = "claude-code"`. We a
 | `terminal.type` | `terminal.type` | already aligned |
 | `model` (cost metric) | `gen_ai.request.model` | |
 | `claude_code.cost.usage` (metric) | `coding_agent.session.cost_usd` (on session span) | metric-to-attribute mapped at query time |
-| `claude_code.token.usage` (metric, by `type`) | `gen_ai.usage.input_tokens` / `output_tokens` / `cache.read_input_tokens` / `cache.creation_input_tokens` | |
+| `claude_code.token.usage` (metric, by `type`) | `gen_ai.usage.input_tokens` / `output_tokens` / `cache_read.input_tokens` / `cache_creation.input_tokens` | |
 | `claude_code.session.count` (metric) | session count rollup | derived |
 | `claude_code.lines_of_code.count` (metric) | `coding_agent.edit.lines.added` / `removed` | summed per session |
 | `claude_code.commit.count` (metric) | derived UI counter | no canonical attr — `gen_ai.user.commit_count`? Out of scope for v1. |
@@ -425,7 +423,7 @@ These are the rules that, when violated, make the UI silently render `0` / blank
 
 - Stamping cost as a string (`"0.15"` instead of `0.15`). The UI's `(row.cost ?? 0).toFixed(2)` returns `"NaN"` and we render `$NaN`.
 - Stamping cost in cents (`15` for $0.15). Multiplies the dashboard total by 100.
-- Stamping `gen_ai.system = "claude-code"`. The provider rollup over-counts Anthropic + misses correct provider attribution. Use `anthropic`.
+- Stamping `gen_ai.provider.name = "claude-code"`. The provider rollup over-counts Anthropic + misses correct provider attribution. Use `anthropic`.
 - Stamping `coding_agent.session.outcome = ""`. The session-list query filters on outcome being one of the enum values; empty becomes "unknown" in the UI but breaks DORA-style queries.
 - Forgetting to stamp `coding_agent.signal_source` AND `telemetry.distro.name = "openlit-cli"`. The materializer's SDK discovery picks the spans up as SDK telemetry and the agent detail page flips between layouts on refresh. Both stamps are mandatory and live in `cli/internal/otlp/exporter.go`. See `coding-agents-hook.md` §10 for the full three-barrier exclusion chain.
 - Adding a vendor-namespaced attribute (`claude_code.foo`) that duplicates a canonical attribute (`coding_agent.foo`). The query layer reads canonical, the row will look empty even though the data is there.

@@ -14,10 +14,6 @@ openlit:
     - 'docker-compose.yml'
     - 'src/dev-docker-compose.yml'
 
-operator:
-- changed-files:
-  - any-glob-to-any-file: 'openlit-controller/**'
-
 Documentation:
 - changed-files:
   - any-glob-to-any-file:

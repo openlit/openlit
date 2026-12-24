@@ -12,11 +12,15 @@ on:
     branches: ["main"]
     paths:
       - 'sdk/go/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-go.yml'
   pull_request:
     branches: ["main"]
     paths:
       - 'sdk/go/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-go.yml'
 
 permissions:
@@ -42,5 +46,11 @@ jobs:
         run: go mod download
       - name: Build
         run: go build ./...
+      - name: Vet
+        run: go vet ./...
       - name: Run tests
-        run: go test ./...
+        run: go test -race ./...
+      # The real clients of providers, which talk to answers kept in the tests.
+      - name: Run tests with real clients
+        working-directory: sdk/go/tests
+        run: go vet ./... && go test -race ./...

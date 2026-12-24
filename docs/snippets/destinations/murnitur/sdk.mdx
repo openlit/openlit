@@ -31,7 +31,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://middleware.murnitur.ai"
           export OTEL_EXPORTER_OTLP_HEADERS="x-murnix-trace-token=YOUR_MURNITUR_API_KEY"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           export OPENLIT_DISABLE_METRICS="true"
           ```
 
@@ -69,7 +69,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://middleware.murnitur.ai"
           export OTEL_EXPORTER_OTLP_HEADERS="x-murnix-trace-token=YOUR_MURNITUR_API_KEY"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           export OPENLIT_DISABLE_METRICS="true"
           
           # Run your application

@@ -27,7 +27,8 @@ When an existing provider is reused, OpenLIT does not add exporters to it, so `o
 
 Example:
 
-```python
+<CodeGroup>
+```python Python
 import openlit
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -39,13 +40,25 @@ trace.set_tracer_provider(provider)
 openlit.init()
 ```
 
+```typescript TypeScript
+import openlit from "openlit"
+import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node"
+
+const provider = new NodeTracerProvider({ /* your existing configuration */ })
+provider.register()
+
+// OpenLIT detects and reuses the provider above
+openlit.init()
+```
+</CodeGroup>
+
 ## Add custom resource attributes
 
 The [`OTEL_RESOURCE_ATTRIBUTES`](https://opentelemetry.io/docs/languages/sdk-configuration/general/#otel_resource_attributes) environment variable allows you to provide additional OpenTelemetry resource attributes when starting your application with OpenLIT. OpenLIT already includes some default resource attributes:
 
-- `telemetry.sdk.name: openlit`
+- `telemetry.distro.name: openlit`
 - `service.name: YOUR_SERVICE_NAME`
-- `deployment.environment: YOUR_ENVIRONMENT_NAME`
+- `deployment.environment.name: YOUR_ENVIRONMENT_NAME`
 
 You can enhance these default resource attributes by adding your own using the `OTEL_RESOURCE_ATTRIBUTES` variable. Your custom attributes will be added on top of the existing OpenLIT attributes, providing additional context to your telemetry data. Simply format your attributes as `key1=value1,key2=value2`.
 
@@ -59,13 +72,19 @@ export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=YOUR_SERVICE_ID,k8s.pod.nam
 
 By default, OpenLIT adds the prompts and completions to Trace span attributes.
 
-However, you may want to disable this logging for privacy reasons, as they may contain highly sensitive data from your users. You may also simply want to reduce the size of your traces.
+However, you may want to disable this logging for privacy reasons, as they may contain highly sensitive data from your users. You may also simply want to reduce the size of your traces. To keep the content but hide secrets and personal data in it, use [redaction](/latest/sdk/configuration#hide-secrets-and-personal-data) instead.
 
 Example:
 
-```python
+<CodeGroup>
+```python Python
 openlit.init(capture_message_content=False)
 ```
+
+```typescript TypeScript
+openlit.init({ captureMessageContent: false })
+```
+</CodeGroup>
 
 ## Limit Content Length
 
@@ -75,10 +94,17 @@ A value of `None` (the default), `0`, or `-1` disables truncation entirely.
 
 Example:
 
-```python
+<CodeGroup>
+```python Python
 # Truncate all captured content to 500 characters
 openlit.init(max_content_length=500)
 ```
+
+```typescript TypeScript
+// Truncate all captured content to 500 characters
+openlit.init({ maxContentLength: 500 })
+```
+</CodeGroup>
 
 You can also set this via the environment variable:
 
@@ -92,9 +118,15 @@ By default, the SDK batches spans using the OpenTelemetry batch span processor. 
 
 Example:
 
-```python
+<CodeGroup>
+```python Python
 openlit.init(disable_batch=True)
 ```
+
+```typescript TypeScript
+openlit.init({ disableBatch: true })
+```
+</CodeGroup>
 
 ## Disable Instrumentations
 
@@ -102,9 +134,15 @@ By default, OpenLIT automatically detects which models and frameworks you are us
 
 Example:
 
-```python
+<CodeGroup>
+```python Python
 openlit.init(disabled_instrumentors=["anthropic", "langchain"])
 ```
+
+```typescript TypeScript
+openlit.init({ disabledInstrumentors: ["anthropic", "langchain"] })
+```
+</CodeGroup>
 
 ## Manual Tracing
 
@@ -163,6 +201,19 @@ with openlit.start_trace(name="<GIVE_TRACE_A_NAME>") as trace:
 ```
 
 Use `trace.set_result('')` to set the final result of the trace and `trace.set_metadata({})` to add custom metadata.
+
+In TypeScript, `openlit.trace` wraps a function and `openlit.startTrace` runs one:
+
+```typescript
+const generateOneLiner = openlit.trace(async function generateOneLiner() {
+  // your code
+})
+
+await openlit.startTrace("<GIVE_TRACE_A_NAME>", async (span) => {
+  // your code
+  span.setResult("")
+})
+```
 
 **Full Example**
 

@@ -73,7 +73,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="SIGNOZ_ENDPOINT"
           export OTEL_EXPORTER_OTLP_HEADERS="signoz-access-token=SIGNOZ_INGESTION_KEY"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           
           # Run your application
           openlit-instrument python app.py

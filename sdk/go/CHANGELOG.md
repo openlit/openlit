@@ -5,6 +5,26 @@ All notable changes to the OpenLIT Go SDK will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Rebuilt to record the same data as version 2 of the Python and TypeScript SDKs, by the OpenTelemetry GenAI conventions. See [Migrate to Go SDK 0.3](https://docs.openlit.io/latest/sdk/migrate-go-0-3)
+- Apps keep the client of their provider and give it `openlit.HTTPClient()`. The `instrumentation/*` packages are gone
+- Needs Go 1.26 or later
+
+### Added
+- Google Gemini, Vertex AI, Amazon Bedrock, Cohere, Ollama, OCI, ElevenLabs, Firecrawl, and providers with an OpenAI-compatible API
+- Chroma, Pinecone, Qdrant, Milvus and Astra DB, with `vectordb` for those that use gRPC
+- `openlitmcp` for MCP clients and servers
+- `StartAgent`, `StartWorkflow`, `StartTool`, `StartRetrieval`, `StartTrace`, `Trace` and `WrapTool`
+- `WithAttributes`, `WithSession` and `WithAgentVersion`, and an automatic `openlit.agent.version_hash`
+- Redaction of secrets and personal data
+- Host, runtime and GPU metrics
+
+### Removed
+- `EvaluateRule()`
+- The `semconv` package
+
 ## [0.2.0] - 2026-03-25
 
 ### Added

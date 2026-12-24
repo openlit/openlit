@@ -1,0 +1,105 @@
+---
+title: "Migrate to TypeScript SDK 2"
+sidebarTitle: "Migrate to TypeScript SDK 2"
+description: "What changed in version 2 of the OpenLIT TypeScript SDK, and how to update your code"
+---
+
+Version 2 of the TypeScript SDK is rebuilt on the OpenTelemetry GenAI instrumentations. OpenLIT uses the upstream instrumentation or a library's own telemetry where it is complete enough, provides its own for the rest, and adds cost and agent versions to all of them.
+
+<Info>
+Version 2 needs Node.js 22.15 or later. To stay on version 1, install `openlit@1`.
+</Info>
+
+## Update your code
+
+| Version 1 | Version 2 |
+|-----------|-----------|
+| `import { Openlit } from "openlit"` | `import openlit from "openlit"` |
+| `openlit.init({ applicationName: "app" })` | `openlit.init({ serviceName: "app" })` |
+| `openlit.init({ customSpanAttributes: {...} })` | `openlit.init({ customAttributes: {...} })` |
+| `openlit.init({ tracer })` | Register your own `TracerProvider` before `openlit.init()`. See [Tracing](/latest/sdk/features/tracing#using-an-existing-otel-tracerprovider) |
+| `usingAttributes({...}, fn)` | `openlit.attributes({...}, fn)` |
+| `injectAdditionalAttributes(fn, {...})` | `openlit.attributes({...}, fn)` |
+| `openlit.withAgentVersion("v3", fn)` | `openlit.agentVersion("v3", fn)` |
+| `openlit.setAgentVersion("v3")` | `openlit.init({ customAttributes: { "gen_ai.agent.version": "v3" } })` |
+| `disableEvents` | Removed. Prompts and responses are recorded on spans only |
+
+These environment variables are gone:
+
+| Version 1 | Version 2 |
+|-----------|-----------|
+| `OTEL_DEPLOYMENT_ENVIRONMENT=production` | `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production` |
+| `OPENLIT_CUSTOM_SPAN_ATTRIBUTES` | `OPENLIT_CUSTOM_ATTRIBUTES` |
+| `OPENLIT_DISABLED_INSTRUMENTORS` | `OTEL_NODE_DISABLED_INSTRUMENTATIONS` |
+| `OTEL_EXPORTER_OTLP_HEADERS` as JSON | `OTEL_EXPORTER_OTLP_HEADERS=key=value,key2=value2` |
+
+You can also set the environment with `environment` in `openlit.init()`. `otlpEndpoint` is the base address, without `/v1/traces`.
+
+ES modules no longer need a dynamic `import()` after `openlit.init()` if you start OpenLIT before your app:
+
+```bash
+node --import openlit/register app.mjs
+```
+
+## Removed features
+
+These are no longer part of the TypeScript SDK. The OpenLIT platform still has them, and you can call its [API](/latest/openlit/developer-resources/api-reference/introduction) directly.
+
+- Evaluations: `openlit.eval()` and `openlit.evalBatch()`
+- Guardrails: `openlit.PromptInjection`, `openlit.Pipeline` and the other guards
+- Prompt Hub and Vault: `openlit.getPrompt()` and `openlit.getSecrets()`
+- Rule engine and scores: `openlit.evaluateRule()` and `openlit.logScore()`
+
+<Warning>
+If you relied on `openlit.PII` to redact captured content, turn on [`redactContent`](/latest/sdk/configuration#hide-secrets-and-personal-data) before you upgrade. It changes what is recorded, not what is sent to the model.
+</Warning>
+
+## Libraries
+
+Web and database instrumentations now come with the SDK, so remove `@opentelemetry/instrumentation-http`, `-express` and similar packages that you installed only for OpenLIT.
+
+| Library | What changed |
+|---------|--------------|
+| `@openai/agents`, `@strands-agents/sdk`, `@mistralai/mistralai`, `@anthropic-ai/sdk` 0.134 or later | OpenLIT turns on or extends the telemetry these already have |
+| `ai` (Vercel AI SDK) 7 or later | Also install [`@ai-sdk/otel`](/latest/sdk/integrations/vercel-ai) |
+| `@google/generative-ai` | Not recorded. Google replaced it with `@google/genai`, which is |
+| `@xenova/transformers` | Not recorded. Use its successor, `@huggingface/transformers` |
+| `@huggingface/transformers` | Records text generation and embeddings only |
+| `@google/adk` | Records its own OpenTelemetry traces, so OpenLIT no longer instruments it |
+| `@mastra/core` | Add [`@mastra/otel-bridge`](https://www.npmjs.com/package/@mastra/otel-bridge) to Mastra, and its spans join OpenLIT's |
+| `beeai-framework` | New. Versions 0.1.9 to 0.1.13 only |
+| `openai` | 4.19 or later |
+| `cohere-ai` | 7.14 or later |
+| `@huggingface/inference` | 3.0 or later |
+| `ollama` | 0.5.8 or later |
+
+A model behind an OpenAI-compatible API, such as vLLM, is recorded through the `openai` package.
+
+## Changes to your telemetry
+
+Update dashboards and alerts that use these names:
+
+| Version 1 | Version 2 |
+|-----------|-----------|
+| `gen_ai.system` | `gen_ai.provider.name` |
+| `gen_ai.usage.total_tokens` | Add `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` |
+| `gen_ai.application_name` | `service.name` on the resource |
+| `gen_ai.environment`, and `deployment.environment` on the resource | `deployment.environment.name` on the resource |
+| `telemetry.sdk.name` set to `openlit` on the resource | `telemetry.distro.name` set to `openlit`; `telemetry.sdk.name` is now `opentelemetry` |
+| `gen_ai.provider.name` set to `mistral_ai` | `mistral` |
+| `gen_ai.request.is_stream` | `gen_ai.request.stream` |
+| `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_write.input_tokens` |
+| Event `gen_ai.client.inference.operation.details` | Removed. The span holds the same content |
+| `gen_ai.operation.name` set to `chat` for Google's models | `generate_content` |
+| Finish reasons in each provider's words, such as `tool_calls` or `end_turn` | `tool_call`, `stop` or `length` |
+| Database operations in camel case, such as `insertMany` | The same names as in Python, such as `insert_many` |
+| Cost of `0` for a model without a price | No `gen_ai.usage.cost` attribute |
+| Metric `gen_ai.client.token.usage` | `gen_ai.client.inference.usage.input_tokens` and `gen_ai.client.inference.usage.output_tokens` |
+| Metric `gen_ai.client.operation.duration` | `gen_ai.client.inference.duration` |
+| Metric `gen_ai.client.operation.time_to_first_chunk` | `gen_ai.client.inference.time_to_first_chunk` |
+| Metric `gen_ai.client.operation.time_per_output_chunk` | `gen_ai.client.inference.time_per_output_chunk` |
+| Metric `gen_ai.total.requests` | The count of `gen_ai.client.inference.duration` |
+
+GPU metrics changed in the same way as in the [Python SDK](/latest/sdk/migrate-python-2#changes-to-your-telemetry).
+
+A model call made through a framework is now recorded once, so request counts and cost can be lower than before for apps that use one.

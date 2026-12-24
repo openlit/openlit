@@ -13,13 +13,17 @@ Auto-instrumentation means you don't have to set up monitoring manually for diff
 The integration is compatible with  
 - ControlFlow Python SDK client `>= 0.11.3` 
 
+<Warning>
+This integration needs `openlit<2`. Version 2 of the Python SDK does not include it, because the latest ControlFlow release no longer runs with current dependencies.
+</Warning>
+
 ## Get started 
 
 <Steps>
   <Step title="Install OpenLIT">
     Open your command line or terminal and run:
     ```shell
-    pip install openlit
+    pip install "openlit<2"
     ```
   </Step>
   <IntegrationMethods />

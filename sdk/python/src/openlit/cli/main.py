@@ -6,27 +6,42 @@ This module provides a CLI tool for auto-instrumenting Python applications
 with OpenLIT observability without requiring code changes.
 
 Usage:
-    openlit-instrument --application_name myapp --otlp_endpoint https://cloud.openlit.io python app.py
+    openlit-instrument --service_name myapp --otlp_endpoint https://cloud.openlit.io python app.py
 """
 
-import os
-import sys
 import argparse
 import logging
+import os
+import sys
 from shutil import which
+from typing import Any
+from urllib.parse import quote
 
-from openlit.cli.config import get_cli_parameters
+from openlit.cli.config import PARAMETER_CONFIG
 
 logger = logging.getLogger(__name__)
+
+_RESOURCE_ATTRIBUTES = "OTEL_RESOURCE_ATTRIBUTES"
+
+
+def _spellings(name: str) -> list[str]:
+    """Give a flag as the function parameter is written, and with hyphens."""
+    return list(dict.fromkeys((f"--{name}", f"--{name.replace('_', '-')}")))
+
+
+def _where(config: dict[str, Any]) -> str:
+    """Say where a setting is in the environment."""
+    return config.get("env_var") or (
+        f"{_RESOURCE_ATTRIBUTES}={config['resource_attribute']}=..."
+    )
 
 
 def parse_arguments() -> tuple:
     """Parse command line arguments and return parsed args and target command."""
     # Build environment variables help text
     env_vars_help = []
-    cli_params = get_cli_parameters()
-    for param_name, config in cli_params.items():
-        env_var = config.get("env_var", "")
+    for param_name, config in PARAMETER_CONFIG.items():
+        env_var = _where(config)
         help_text = config.get("cli_help", "")
         env_vars_help.append(f"  {env_var:<50} {help_text}")
 
@@ -37,16 +52,16 @@ def parse_arguments() -> tuple:
         epilog=f"""
 Examples:
   # Using CLI arguments
-  openlit-instrument --service-name myapp --deployment-environment production python app.py
+  openlit-instrument --service_name myapp --environment production python app.py
   
   # Using environment variables (takes precedence over CLI args)
-  OTEL_SERVICE_NAME=myapp OTEL_DEPLOYMENT_ENVIRONMENT=production openlit-instrument python app.py
+  OTEL_SERVICE_NAME=myapp OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production openlit-instrument python app.py
   
   # Mixed usage
-  openlit-instrument --otlp-endpoint https://cloud.openlit.io python app.py
+  openlit-instrument --otlp_endpoint https://cloud.openlit.io python app.py
   
   # Disable specific instrumentations
-  openlit-instrument --disabled-instrumentors chromadb,pinecone python main.py
+  openlit-instrument --disabled_instrumentors chromadb,pinecone python main.py
 
 Environment Variables (take precedence over CLI arguments):
   Configure OpenLIT using these environment variables:
@@ -55,15 +70,12 @@ Environment Variables (take precedence over CLI arguments):
     )
 
     # Dynamically add CLI arguments from PARAMETER_CONFIG
-    cli_params = get_cli_parameters()
-    for param_name, config in cli_params.items():
-        cli_arg = f"--{param_name}"  # Use underscores like function parameters
-        cli_help = (
-            f"{config.get('cli_help', '')} (equivalent to {config.get('env_var', '')})"
-        )
+    for param_name, config in PARAMETER_CONFIG.items():
+        cli_args = _spellings(param_name)
+        cli_help = f"{config.get('cli_help', '')} (equivalent to {_where(config)})"
         cli_type = config.get("cli_type", str)
 
-        if cli_type == bool:
+        if cli_type is bool:
             # default=None (instead of store_true's implicit False) so that an
             # unset flag is distinguishable from an explicit False.
             if config.get("has_negation"):
@@ -72,10 +84,10 @@ Environment Variables (take precedence over CLI arguments):
                 # last one.
                 group = parser.add_mutually_exclusive_group()
                 group.add_argument(
-                    cli_arg, action="store_true", default=None, help=cli_help
+                    *cli_args, action="store_true", default=None, help=cli_help
                 )
                 group.add_argument(
-                    f"--no_{param_name}",
+                    *_spellings(f"no_{param_name}"),
                     dest=param_name,
                     action="store_false",
                     default=None,
@@ -83,10 +95,10 @@ Environment Variables (take precedence over CLI arguments):
                 )
             else:
                 parser.add_argument(
-                    cli_arg, action="store_true", default=None, help=cli_help
+                    *cli_args, action="store_true", default=None, help=cli_help
                 )
         else:
-            parser.add_argument(cli_arg, help=cli_help)
+            parser.add_argument(*cli_args, help=cli_help)
 
     parser.add_argument("--version", action="version", version="%(prog)s 1.0.0")
 
@@ -109,15 +121,17 @@ Environment Variables (take precedence over CLI arguments):
 def set_environment_from_cli_args(args) -> None:
     """Set environment variables from CLI arguments (only if env vars are not already set)."""
     # Dynamically map CLI arguments to environment variables from PARAMETER_CONFIG
-    cli_params = get_cli_parameters()
 
-    for param_name, config in cli_params.items():
+    for param_name, config in PARAMETER_CONFIG.items():
         env_var = config.get("env_var")
         if not env_var:
+            _add_resource_attribute(
+                config["resource_attribute"], getattr(args, param_name, None)
+            )
             continue
 
         # Only set if environment variable is not already set (env vars take precedence)
-        if env_var not in os.environ:
+        if not {env_var, config.get("other_env_var")} & set(os.environ):
             cli_value = getattr(args, param_name, None)
             if cli_value is not None:
                 # Handle boolean values
@@ -125,6 +139,15 @@ def set_environment_from_cli_args(args) -> None:
                     os.environ[env_var] = "true" if cli_value else "false"
                 else:
                     os.environ[env_var] = str(cli_value)
+
+
+def _add_resource_attribute(name: str, value: str | None) -> None:
+    """Add to OpenTelemetry's list of what describes the service, unless it is there."""
+    given = os.environ.get(_RESOURCE_ATTRIBUTES, "")
+    names = {item.partition("=")[0].strip() for item in given.split(",")}
+    if value and name not in names:
+        added = f"{name}={quote(value, safe='')}"
+        os.environ[_RESOURCE_ATTRIBUTES] = f"{given},{added}" if given else added
 
 
 def setup_python_path() -> None:
@@ -151,47 +174,27 @@ def setup_python_path() -> None:
     os.environ["PYTHONPATH"] = os.pathsep.join(python_path)
 
 
-def run() -> None:
-    """Main entry point for openlit-instrument CLI."""
+def run() -> int:
+    """Start the app in place of this process. Returns an exit status if it cannot."""
     try:
-        # Parse CLI arguments and target command
         args, target_command = parse_arguments()
-
-        # Set environment variables from CLI arguments (env vars take precedence)
         set_environment_from_cli_args(args)
-
-        # Setup Python path for auto-initialization
         setup_python_path()
-
-        # Execute target application using OpenTelemetry's approach
-        executable = which(target_command[0])
-        if not executable:
-            logger.warning(
-                "Command not found: %s. Attempting direct execution as fallback.",
-                target_command[0],
-            )
-            # Fallback: try to execute directly (user's PATH might have it)
-            try:
-                os.execvpe(target_command[0], target_command, os.environ)
-            except (FileNotFoundError, OSError) as e:
-                logger.error("Failed to execute command %s: %s", target_command[0], e)
-                logger.error(
-                    "OpenLIT instrumentation failed, but this should not break your application"
-                )
-                return
-        else:
-            os.execl(executable, executable, *target_command[1:])
-
     except KeyboardInterrupt:
-        # Only acceptable exit - user explicitly interrupted
-        sys.exit(130)
-    except Exception as e:
-        logger.error("OpenLIT CLI failed: %s", e)
-        logger.error(
-            "This should not prevent your application from running. Consider running without openlit-instrument."
-        )
-        # Don't exit - let the process continue
+        return 130
+    except Exception as error:  # pylint: disable=broad-except
+        logger.error("openlit-instrument failed: %s", error)
+        return 1
+    command = target_command[0]
+    try:
+        os.execvp(which(command) or command, target_command)
+    except FileNotFoundError:
+        logger.error("Command not found: %s", command)
+        return 127
+    except OSError as error:
+        logger.error("Could not run %s: %s", command, error)
+    return 126
 
 
 if __name__ == "__main__":
-    run()
+    sys.exit(run())

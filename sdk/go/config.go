@@ -1,145 +1,220 @@
 package openlit
 
 import (
-	"time"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-// Config holds the configuration for OpenLIT SDK initialization
+// Config is what Init takes. All of it is optional. What is left out is read from the
+// environment variable named beside it.
 type Config struct {
-	// OtlpEndpoint is the OTLP endpoint for sending traces and metrics
-	// Default: "http://127.0.0.1:4318"
-	OtlpEndpoint string
-
-	// OtlpHeaders are additional headers to send with OTLP requests
-	OtlpHeaders map[string]string
-
-	// Environment identifies the deployment environment
-	// Default: "default"
+	// ServiceName names this service (OTEL_SERVICE_NAME).
+	ServiceName string
+	// Environment is where it runs, such as "production" (deployment.environment.name in
+	// OTEL_RESOURCE_ATTRIBUTES).
 	Environment string
+	// OTLPEndpoint is where to send telemetry (OTEL_EXPORTER_OTLP_ENDPOINT). It is
+	// printed if there is none.
+	OTLPEndpoint string
+	// OTLPHeaders are for the endpoint, such as an API key (OTEL_EXPORTER_OTLP_HEADERS).
+	OTLPHeaders map[string]string
 
-	// ApplicationName is the name of your application
-	// Default: "default"
-	ApplicationName string
+	// DisableMessageContent leaves prompts and responses out of spans
+	// (OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=false).
+	DisableMessageContent bool
+	// MaxContentLength shortens each recorded text to this many characters
+	// (OPENLIT_MAX_CONTENT_LENGTH).
+	MaxContentLength int
+	// RedactContent hides secrets and personal data, such as API keys, emails and card
+	// numbers, in everything recorded (OPENLIT_REDACT_CONTENT). What is sent to models
+	// does not change.
+	RedactContent bool
+	// RedactPatterns are regular expressions for more to hide, by a label for what they
+	// find. They turn RedactContent on.
+	RedactPatterns map[string]string
 
-	// TracerName is the name for the tracer provider
-	// Default: "openlit"
-	TracerName string
+	// CustomAttributes are added to every span (OPENLIT_CUSTOM_ATTRIBUTES). For values
+	// that change per request, use WithAttributes.
+	CustomAttributes []attribute.KeyValue
+	// CustomMetricAttributes are added to every GenAI metric
+	// (OPENLIT_CUSTOM_METRICS_ATTRIBUTES). Keep the number of different values low.
+	CustomMetricAttributes []attribute.KeyValue
+	// ResourceAttributes describe this service further, and win over what OpenLIT and
+	// OTEL_RESOURCE_ATTRIBUTES say.
+	ResourceAttributes []attribute.KeyValue
 
-	// ServiceVersion is the version of your service
-	ServiceVersion string
+	// DisabledInstrumentors are providers and databases to leave alone, such as "openai"
+	// (OPENLIT_DISABLED_INSTRUMENTORS).
+	DisabledInstrumentors []string
+	// InstrumentDefaultTransport records every client that uses http.DefaultTransport,
+	// without passing it HTTPClient (OPENLIT_INSTRUMENT_DEFAULT_TRANSPORT). It is off by
+	// default, as code that expects an *http.Transport there would no longer find one.
+	InstrumentDefaultTransport bool
 
-	// DisableTracing disables trace collection
-	// Default: false
-	DisableTracing bool
-
-	// DisableMetrics disables metrics collection
-	// Default: false
-	DisableMetrics bool
-
-	// DisableBatch disables batch processing for exports
-	// Default: false
-	DisableBatch bool
-
-	// TraceExporterTimeout is the timeout for trace exports
-	// Default: 10 seconds
-	TraceExporterTimeout time.Duration
-
-	// MetricExporterTimeout is the timeout for metric exports
-	// Default: 10 seconds
-	MetricExporterTimeout time.Duration
-
-	// MetricExportInterval is the interval for metric exports
-	// Default: 30 seconds
-	MetricExportInterval time.Duration
-
-	// PricingInfo contains custom pricing information for models
-	PricingInfo map[string]ModelPricing
-
-	// PricingEndpoint is the endpoint to fetch pricing information
-	// Default: "https://github.com/openlit/openlit/raw/main/assets/pricing.json"
-	PricingEndpoint string
-
-	// DisablePricingFetch disables automatic pricing information fetching
+	// PricingJSON is a file or URL with your own model prices (OPENLIT_PRICING_JSON).
+	PricingJSON string
+	// DisablePricingFetch keeps to the prices that come with this package.
 	DisablePricingFetch bool
 
-	// DisableCaptureMessageContent prevents prompt/completion text from being
-	// recorded as span attributes. Set to true for privacy-sensitive workloads.
-	// Default: false (content IS captured, matching Python SDK default of capture_message_content=True)
-	DisableCaptureMessageContent bool
-
-	// DetailedTracing enables detailed component-level tracing.
-	// Default: false
-	DetailedTracing bool
-
-	// IDGenerator overrides the default OTel ID generator. Use this when
-	// callers need deterministic trace/span IDs (e.g. the openlit CLI's
-	// coding-agent hook deriving a stable TraceId from a session id so
-	// every span emitted across separate hook invocations lands in the
-	// same trace). When nil, OTel's random generator is used.
+	// DisableBatch exports each span as it ends. Slow; for debugging
+	// (OPENLIT_DISABLE_BATCH).
+	DisableBatch bool
+	// DisableMetrics records spans only (OPENLIT_DISABLE_METRICS).
+	DisableMetrics bool
+	// CollectGPUStats records GPU metrics (OPENLIT_COLLECT_GPU_STATS).
+	CollectGPUStats bool
+	// CollectSystemMetrics records CPU, memory, network, GPU and Go runtime metrics
+	// (OPENLIT_COLLECT_SYSTEM_METRICS).
+	CollectSystemMetrics bool
+	// CaptureDBParameters records what database queries look for, which can be sensitive
+	// (OPENLIT_CAPTURE_DB_PARAMETERS).
+	CaptureDBParameters bool
+	// Sampler and IDGenerator replace OpenTelemetry's own. They have no effect if the
+	// app set up its own tracer provider.
+	Sampler     sdktrace.Sampler
 	IDGenerator sdktrace.IDGenerator
-
-	// Sampler overrides the default head sampler. When nil, the SDK
-	// uses AlwaysSample — every span emitted reaches the collector.
-	// Callers wanting a head-sampling strategy (e.g. drop noisy
-	// `coding_agent.tool.requested` events) can pass a
-	// ParentBasedSampler or a custom span-name aware sampler here.
-	// See cli/internal/otlp/sampler.go for an example.
-	Sampler sdktrace.Sampler
-
-	// ExtraResourceAttributes are merged into the OTel Resource set on
-	// every span/metric this SDK emits. Callers use this to attach
-	// stable identity (e.g. `gen_ai.user.name`, `host.name`) once at
-	// startup rather than tagging each span individually.
-	ExtraResourceAttributes map[string]string
 }
 
-// ModelPricing represents pricing information for a model
-type ModelPricing struct {
-	InputCostPerToken  float64
-	OutputCostPerToken float64
+// environment reads settings, taking the first variable that is set.
+func environment(names ...string) (value, name string) {
+	for _, name := range names {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value, name
+		}
+	}
+	return "", ""
 }
 
-// setDefaults sets default values for the configuration
-func (c *Config) setDefaults() {
-	if c.OtlpEndpoint == "" {
-		c.OtlpEndpoint = "http://127.0.0.1:4318"
+func isTrue(value string) bool {
+	switch strings.ToLower(value) {
+	case "true", "1", "yes":
+		return true
 	}
+	return false
+}
 
-	if c.Environment == "" {
-		c.Environment = "default"
+// fromEnvironment fills in what the app did not set.
+func (c Config) fromEnvironment() Config {
+	texts := map[*string]string{
+		&c.PricingJSON: "OPENLIT_PRICING_JSON", &c.ServiceName: "OTEL_SERVICE_NAME",
 	}
+	for field, name := range texts {
+		if *field == "" {
+			*field, _ = environment(name)
+		}
+	}
+	flags := map[*bool]string{
+		&c.DisableBatch:               "OPENLIT_DISABLE_BATCH",
+		&c.DisableMetrics:             "OPENLIT_DISABLE_METRICS",
+		&c.CollectGPUStats:            "OPENLIT_COLLECT_GPU_STATS",
+		&c.CollectSystemMetrics:       "OPENLIT_COLLECT_SYSTEM_METRICS",
+		&c.CaptureDBParameters:        "OPENLIT_CAPTURE_DB_PARAMETERS",
+		&c.InstrumentDefaultTransport: "OPENLIT_INSTRUMENT_DEFAULT_TRANSPORT",
+	}
+	for field, name := range flags {
+		value, _ := environment(name)
+		*field = *field || isTrue(value)
+	}
+	if value, _ := environment(
+		"OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT", "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+	); value != "" && !isTrue(value) && !strings.EqualFold(value, "span_only") {
+		c.DisableMessageContent = true
+	}
+	if value, name := environment("OPENLIT_MAX_CONTENT_LENGTH"); c.MaxContentLength == 0 && value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit < 0 {
+			slog.Warn("openlit: ignoring " + name + ": not a number")
+		} else {
+			c.MaxContentLength = limit
+		}
+	}
+	if value, name := environment("OPENLIT_REDACT_CONTENT"); value != "" && !c.RedactContent && c.RedactPatterns == nil {
+		if strings.HasPrefix(value, "{") {
+			c.RedactPatterns = map[string]string{}
+			for _, item := range object(name, value) {
+				c.RedactPatterns[string(item.Key)] = item.Value.String()
+			}
+		} else {
+			c.RedactContent = isTrue(value)
+		}
+	}
+	if value, name := environment("OPENLIT_CUSTOM_ATTRIBUTES"); c.CustomAttributes == nil {
+		c.CustomAttributes = object(name, value)
+	}
+	if value, name := environment("OPENLIT_CUSTOM_METRICS_ATTRIBUTES"); c.CustomMetricAttributes == nil {
+		c.CustomMetricAttributes = object(name, value)
+	}
+	if value, _ := environment("OPENLIT_DISABLED_INSTRUMENTORS"); c.DisabledInstrumentors == nil && value != "" {
+		for name := range strings.SplitSeq(value, ",") {
+			c.DisabledInstrumentors = append(c.DisabledInstrumentors, strings.TrimSpace(name))
+		}
+	}
+	return c
+}
 
-	if c.ApplicationName == "" {
-		c.ApplicationName = "default"
+// object reads attributes from a variable that holds a JSON object.
+func object(name, value string) []attribute.KeyValue {
+	if value == "" {
+		return nil
 	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(value), &fields); err != nil {
+		slog.Warn("openlit: ignoring " + name + `: expected a JSON object such as {"key": "value"}`)
+		return nil
+	}
+	attributes := make([]attribute.KeyValue, 0, len(fields))
+	for key, field := range fields {
+		attributes = append(attributes, toAttribute(key, field))
+	}
+	return attributes
+}
 
-	if c.TracerName == "" {
-		c.TracerName = "openlit"
+func toAttribute(key string, value any) attribute.KeyValue {
+	switch value := value.(type) {
+	case string:
+		return attribute.String(key, value)
+	case bool:
+		return attribute.Bool(key, value)
+	case float64:
+		if whole := int64(value); float64(whole) == value {
+			return attribute.Int64(key, whole)
+		}
+		return attribute.Float64(key, value)
 	}
+	encoded, _ := json.Marshal(value)
+	return attribute.String(key, string(encoded))
+}
 
-	if c.TraceExporterTimeout == 0 {
-		c.TraceExporterTimeout = 10 * time.Second
-	}
+// names give what the other SDKs call an integration, where that is not what the
+// conventions call its provider.
+var names = map[string][]string{
+	"bedrock":            {"aws.bedrock"},
+	"google-genai":       {"gcp.gemini"},
+	"google-ai-studio":   {"gcp.gemini"},
+	"vertexai":           {"gcp.vertex_ai"},
+	"azure-ai-inference": {"azure.ai.inference"},
+	"openai":             {"openai", "azure.ai.openai"},
+	"oci":                {"oracle_cloud.generative_ai"},
+}
 
-	if c.MetricExporterTimeout == 0 {
-		c.MetricExporterTimeout = 10 * time.Second
+// skipped gives the providers and databases to leave alone, as the conventions name them.
+func (c Config) skipped() map[string]bool {
+	skipped := map[string]bool{}
+	for _, name := range c.DisabledInstrumentors {
+		name = strings.ReplaceAll(strings.ToLower(name), "_", "-")
+		if known := names[name]; known != nil {
+			for _, provider := range known {
+				skipped[provider] = true
+			}
+		} else {
+			skipped[strings.ReplaceAll(name, "x-ai", "x_ai")] = true
+		}
 	}
-
-	if c.MetricExportInterval == 0 {
-		c.MetricExportInterval = 30 * time.Second
-	}
-
-	if c.PricingEndpoint == "" {
-		c.PricingEndpoint = "https://github.com/openlit/openlit/raw/main/assets/pricing.json"
-	}
-
-	if c.PricingInfo == nil {
-		c.PricingInfo = make(map[string]ModelPricing)
-	}
-
-	if c.OtlpHeaders == nil {
-		c.OtlpHeaders = make(map[string]string)
-	}
+	return skipped
 }
