@@ -30,6 +30,8 @@ func TestMain(m *testing.M) {
 func start(t *testing.T, config openlit.Config) {
 	t.Helper()
 	config.DisableMetrics, config.DisablePricingFetch = true, true
+	// The HTTP requests below the calls have a test of their own.
+	config.DisabledInstrumentors = append(config.DisabledInstrumentors, "http")
 	if err := openlit.Init(config); err != nil {
 		t.Fatal(err)
 	}

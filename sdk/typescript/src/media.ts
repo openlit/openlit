@@ -15,9 +15,11 @@ import {
   type Inference,
 } from './chat';
 import type { Call, Patch } from './integration';
+import { noteMedia } from './native';
 import { defined } from './operation';
 import { pricing } from './pricing';
 import { ATTR_GEN_AI_OUTPUT_TYPE, GEN_AI_USAGE_COST } from './semconv';
+import { captureSpan } from './upstream';
 
 export interface MediaOptions {
   server?: FindServer;
@@ -41,14 +43,17 @@ export function setTextOutput(invocation: Inference, output: unknown): void {
 export function startMedia(call: Call, options: MediaOptions): Inference {
   const { provider, type, server = clientServer } = options;
   const prompt = text(options.prompt);
-  return call.handler.startInference({
+  const request = {
     providerName: typeof provider === 'string' ? provider : provider(call),
     operationName: 'generate_content',
     requestModel: text(options.model ?? call.params.model),
     inputMessages: prompt ? inputMessages(prompt) : undefined,
     attributes: { [ATTR_GEN_AI_OUTPUT_TYPE]: type },
     ...server(call),
-  });
+  };
+  const [invocation, span] = captureSpan(() => call.handler.startInference(request));
+  if (span) noteMedia(span);
+  return invocation;
 }
 
 type Provider = MediaOptions['provider'];
@@ -133,6 +138,17 @@ export function imagePatch(
       return invocation;
     },
     finish: (invocation, response) => setTokens(invocation, response?.usage),
+    // Partial images come first. The event with the whole one has the usage.
+    stream() {
+      let last: any;
+      return {
+        add: (event) => void (last = event?.usage ? event : last),
+        finish(invocation) {
+          if (text(last?.model)) invocation.setResponseModel(last.model);
+          setTokens(invocation, last?.usage);
+        },
+      };
+    },
   };
 }
 

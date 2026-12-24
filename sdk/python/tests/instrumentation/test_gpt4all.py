@@ -79,7 +79,7 @@ def test_generate(model, telemetry, stream):
     assert "Paris" in str(attributes["gen_ai.input.messages"])
     assert "Sunny" in str(attributes["gen_ai.output.messages"])
     # The library does not say how many tokens it used.
-    assert "gen_ai.usage.input_tokens" not in attributes
+    assert attributes["openlit.usage.estimated"] is True
 
 
 def test_chat_session(model, telemetry):

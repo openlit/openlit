@@ -181,8 +181,8 @@ go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.7
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.70.0/go.mod h1:DqEFwLumhzMBDQv9PcWbyoDxHI/4lAk6CM4nJBH39sc=
 go.opentelemetry.io/contrib/instrumentation/host v0.73.0 h1:uHPAYh7xIjVkuW3ejholW22/Qw2bBj+QfEyXzaxGeRE=
 go.opentelemetry.io/contrib/instrumentation/host v0.73.0/go.mod h1:KTo0yzE0sKyhZwNSGQ+qV78DT/MwcDr9gM2xioSZyq4=
-go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.70.0 h1:LMuyCAyfalSjDyjdC65nK6N0zoTT63+E/u95X0JovZI=
-go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.70.0/go.mod h1:085m8qbm4hgc8rZWGDEa4vmyyo2c3nPxUslYUKUIU04=
+go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0 h1:WE8m2HQ/GJ4YrD6Czhz2SD8mk+pw3MDW6auqxuWZKb0=
+go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0/go.mod h1:2YNorYTbKlfeMUPprpE1dtb9A2xcxD52UebsYJRVY1w=
 go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0 h1:dOJLJaBa/JtlyPO5u+EY6PZMzZZesKJIyyMGKJjHbAc=
 go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0/go.mod h1:IOQRlTdA4pX6kG69jpmcqgBKOvFN7pu4jtRFbIhqv/E=
 go.opentelemetry.io/otel v1.48.0 h1:+B+p9J2Mt8jNFzbQddQzBt5dcwIzjYZVeRE1pPaTI6Y=

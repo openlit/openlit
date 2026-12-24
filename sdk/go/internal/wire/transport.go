@@ -11,12 +11,33 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/openlit/openlit/sdk/go/internal/genai"
 )
 
 // Transport records the requests it knows and passes everything on unchanged.
-type Transport struct{ Base http.RoundTripper }
+//
+// Each request is an HTTP span as well, below the one for what it asks, as in the other
+// SDKs: it tells the address, the status and the time on the network.
+type Transport struct {
+	Base http.RoundTripper
+
+	once sync.Once
+	http http.RoundTripper
+}
+
+// recorded gives the transport beneath this one, with a span for each request.
+func (t *Transport) recorded(base http.RoundTripper) http.RoundTripper {
+	t.once.Do(func() {
+		t.http = otelhttp.NewTransport(base, otelhttp.WithSpanNameFormatter(
+			func(_ string, request *http.Request) string { return request.Method },
+		))
+	})
+	return t.http
+}
 
 // recording marks a request in progress, so that a transport beneath this one does not
 // record it a second time.
@@ -50,8 +71,12 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	if genai.Current() == nil || request.Context().Value(recording{}) != nil {
+	settings := genai.Current()
+	if settings == nil || request.Context().Value(recording{}) != nil {
 		return base.RoundTrip(request)
+	}
+	if !settings.Skip["http"] {
+		base = t.recorded(base)
 	}
 	start := route(request)
 	if start == nil {
@@ -136,8 +161,21 @@ func failure(status int, data []byte) error {
 		if message := errorMessage(value); message != "" {
 			failed.Message = message
 		}
+		if code := errorCode(value); code != "" {
+			failed.Type = code
+		}
 	}
 	return failed
+}
+
+// errorCode finds the provider's own name for an error. The status says less.
+func errorCode(value any) string {
+	for _, key := range []string{"code", "type"} {
+		if code := text(get(value, "error", key)); code != "" {
+			return code
+		}
+	}
+	return ""
 }
 
 // errorMessage finds what an error says, wherever a provider puts that.

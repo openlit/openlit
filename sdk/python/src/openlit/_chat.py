@@ -197,7 +197,9 @@ _FINISH_REASONS = {
     "tool_calls": "tool_call",
     "function_call": "tool_call",
     "tool_use": "tool_call",
+    "tooluse": "tool_call",
     "end_turn": "stop",
+    "endturn": "stop",
     "stop_sequence": "stop",
     "max_tokens": "length",
     "cancelled": "interrupted",
@@ -206,7 +208,7 @@ _FINISH_REASONS = {
 
 def finish_reason(value: Any) -> str | None:
     """Use the conventions' name for a finish reason."""
-    value = (text(value) or "").lower()
+    value = (text(value) or "").lower().replace("-", "_")
     return _FINISH_REASONS.get(value, value) or None
 
 

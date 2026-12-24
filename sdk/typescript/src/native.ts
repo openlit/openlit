@@ -23,12 +23,14 @@ import { finishReason, parseJson } from './chat';
 import { defined } from './operation';
 import {
   ATTR_GEN_AI_AGENT_NAME,
+  ATTR_GEN_AI_INPUT_MESSAGES,
   ATTR_GEN_AI_OPERATION_NAME,
   ATTR_GEN_AI_OUTPUT_MESSAGES,
   ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_RESPONSE_FINISH_REASONS,
   ATTR_GEN_AI_RESPONSE_MODEL,
+  ATTR_GEN_AI_SYSTEM_INSTRUCTIONS,
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
@@ -37,7 +39,7 @@ import {
   GEN_AI_RESPONSE_TIME_TO_FIRST_CHUNK,
   GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
 } from './semconv';
-import { isClosedEarly, MODEL_CALLS } from './upstream';
+import { isClosedEarly, isNamedAfterApp, MODEL_CALLS } from './upstream';
 
 /** The switch of each library's own telemetry: the variable, and what turns it off. */
 const SWITCHES: Record<string, [variable: string, off: string]> = {
@@ -82,6 +84,11 @@ const RENAMED: Record<string, string | undefined> = {
   'anthropic.response.service_tier': GEN_AI_RESPONSE_SERVICE_TIER,
   'openai.request.service_tier': GEN_AI_REQUEST_SERVICE_TIER,
   'openai.response.service_tier': GEN_AI_RESPONSE_SERVICE_TIER,
+  // The AI SDK puts its metrics on the span as well.
+  'gen_ai.client.operation.duration': undefined,
+  'gen_ai.client.operation.time_to_first_chunk': undefined,
+  'gen_ai.client.operation.time_per_output_chunk': undefined,
+  'gen_ai.execute_tool.duration': undefined,
   // The sum of the other two.
   'gen_ai.usage.total_tokens': undefined,
 };
@@ -101,26 +108,82 @@ export function useCurrentNames(attributes: Attributes): void {
   if (provider) attributes[ATTR_GEN_AI_PROVIDER_NAME] = provider;
 }
 
+/** What only Strands sets, which records under the name of the app. */
+const STRANDS = 'gen_ai.event.start_time';
+const STRANDS_ONLY = [
+  STRANDS,
+  'gen_ai.event.end_time',
+  'gen_ai.agent.tools',
+  'gen_ai.tool.status',
+  'name',
+];
+const ofStrands = new WeakSet<Span>();
+
+/** Take out what Strands repeats, and put the rest where the conventions have it. */
+export function tidyStrands(span: Span): void {
+  const { attributes } = span;
+  if (!(STRANDS in attributes)) return;
+  ofStrands.add(span);
+  for (const key of STRANDS_ONLY) delete attributes[key];
+  if (isNamedAfterApp(span)) delete attributes[ATTR_GEN_AI_PROVIDER_NAME];
+  const prompt = attributes['system_prompt'];
+  delete attributes['system_prompt'];
+  if (prompt !== undefined) {
+    const said = parseJson(prompt);
+    const content = typeof said === 'string' ? said : String(prompt);
+    attributes[ATTR_GEN_AI_SYSTEM_INSTRUCTIONS] ??= JSON.stringify([{ type: 'text', content }]);
+  }
+  const operation = attributes[ATTR_GEN_AI_OPERATION_NAME];
+  if (operation === undefined || operation === 'execute_tool') {
+    // The model calls and the tool's own arguments and result say the same.
+    delete attributes[ATTR_GEN_AI_INPUT_MESSAGES];
+    delete attributes[ATTR_GEN_AI_OUTPUT_MESSAGES];
+  }
+}
+
 /** The names under which libraries record model calls without any metrics. */
-const WITHOUT_METRICS =
+const SCOPES_WITHOUT_METRICS =
   /^(com\.anthropic\.sdk\.|mistralai_sdk_tracer|@opentelemetry\/instrumentation-(anthropic|aws-sdk)$)/;
+const isWithoutMetrics = (span: Span) =>
+  ofStrands.has(span) || SCOPES_WITHOUT_METRICS.test(span.instrumentationScope.name);
+
+/** Leave the status of a success alone, as only an app may say that its work went well. */
+export function unsetSuccess(span: Span): void {
+  const isGenAI = ATTR_GEN_AI_OPERATION_NAME in span.attributes || ofStrands.has(span);
+  if (isGenAI && span.status.code === SpanStatusCode.OK) {
+    (span as { status: SpanStatus }).status = { code: SpanStatusCode.UNSET };
+  }
+}
 
 /** Give a model call the name and kind the conventions have for it. */
 export function useCurrentForm(span: Span, operation: string): void {
-  if (WITHOUT_METRICS.test(span.instrumentationScope.name)) {
-    // Mistral's client says INTERNAL. The SDK has no methods for these.
+  if (isWithoutMetrics(span)) {
+    // Mistral's client and Strands say INTERNAL. The SDK has no methods for these.
     (span as { kind: SpanKind }).kind = SpanKind.CLIENT;
-    // Only an app may say that a call went well, and HTTP has a span of its own.
-    if (span.status.code === SpanStatusCode.OK) {
-      (span as { status: SpanStatus }).status = { code: SpanStatusCode.UNSET };
-    }
+    // HTTP has a span of its own.
     for (const key of Object.keys(span.attributes)) {
       if (/^(http|url)\./.test(key)) delete span.attributes[key];
     }
   }
-  if (span.name.startsWith(operation)) return;
   const model = span.attributes[ATTR_GEN_AI_REQUEST_MODEL];
+  if (span.name.startsWith(operation) && (span.name !== operation || !model)) return;
   span.updateName(model ? `${operation} ${String(model)}` : operation);
+}
+
+/** Without a name of its own, an agent does not have its model's. */
+export function nameAgent(span: Span): void {
+  const { attributes } = span;
+  const model = attributes[ATTR_GEN_AI_REQUEST_MODEL];
+  if (attributes[ATTR_GEN_AI_AGENT_NAME] === undefined && span.name === `invoke_agent ${model}`) {
+    span.updateName('invoke_agent');
+  }
+}
+
+const media = new WeakSet<object>();
+
+/** Note that a call makes speech, a transcript, an image or a video: these give no reason. */
+export function noteMedia(span: ApiSpan): void {
+  media.add(span);
 }
 
 /**
@@ -142,11 +205,16 @@ export function completeFinishReasons(span: Span, operation: string): void {
   if (!given?.length) {
     if (!unfinished) return;
     given = [unknown];
+  } else if (!unfinished && media.has(span)) {
+    delete attributes[ATTR_GEN_AI_RESPONSE_FINISH_REASONS];
+    return;
   }
   const reasons = given.map(name);
   span.setAttribute(ATTR_GEN_AI_RESPONSE_FINISH_REASONS, reasons);
   const output = attributes[ATTR_GEN_AI_OUTPUT_MESSAGES];
-  if (typeof output !== 'string' || (!unfinished && output.includes('"finish_reason"'))) return;
+  if (typeof output !== 'string') return;
+  const isNamed = reasons.every((reason, index) => reason === given[index]);
+  if (!unfinished && isNamed && output.includes('"finish_reason"')) return;
   const messages = parseJson(output);
   if (!Array.isArray(messages) || messages.length !== reasons.length) return;
   const complete = messages.map((message, index) => ({
@@ -177,7 +245,7 @@ export function recordMissingMetrics(
   span: Span,
   agentName?: string
 ): void {
-  if (!WITHOUT_METRICS.test(span.instrumentationScope.name)) return;
+  if (!isWithoutMetrics(span)) return;
   const { attributes } = span;
   const labels = defined({
     ...Object.fromEntries(

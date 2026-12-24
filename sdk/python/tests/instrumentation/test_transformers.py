@@ -99,11 +99,10 @@ def test_many_prompts(generate, telemetry):
 
 
 def test_padded_batch(generate, telemetry):
-    """Padding hides the real counts, so none are recorded."""
+    """Padding hides the real counts, so they are estimated."""
     generate(["a", "b"], batch_size=2)
     (span,) = telemetry.spans()
-    assert "gen_ai.usage.input_tokens" not in span.attributes
-    assert "gen_ai.usage.output_tokens" not in span.attributes
+    assert span.attributes["openlit.usage.estimated"] is True
 
 
 def test_dataset_untouched(generate, telemetry, monkeypatch):

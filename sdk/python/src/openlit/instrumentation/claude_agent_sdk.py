@@ -34,11 +34,14 @@ from openlit._agents import answer, request, start_tool
 from openlit._chat import get, number, text, tool_call, tool_result
 from openlit._integration import Call, Integration
 from openlit._media import set_cost
-from openlit._semconv import GEN_AI_USAGE_COST, GEN_AI_USAGE_COST_CURRENCY
+from openlit._semconv import (
+    GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
+    GEN_AI_USAGE_COST,
+    GEN_AI_USAGE_COST_CURRENCY,
+)
 
 logger = logging.getLogger(__name__)
 
-_CACHE_WRITE_TOKENS = "gen_ai.usage.cache_write.input_tokens"
 _FINISH_REASONS = {
     "end_turn": "stop",
     "stop_sequence": "stop",
@@ -283,7 +286,7 @@ class _Run:
             attributes = invocation.attributes
             for key, count in (
                 (GenAI.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cached),
-                (_CACHE_WRITE_TOKENS, written),
+                (GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS, written),
             ):
                 attributes[key] = attributes.get(key, 0) + count
         cost = self._session.spend(number(get(result, "total_cost_usd")))

@@ -48,9 +48,59 @@ describe('shared names', () => {
   }
 });
 
-it('packages the current redaction patterns', () => {
-  const packaged = readFileSync(new URL('../dist/data/redaction.json', import.meta.url));
-  assert.deepEqual(JSON.parse(packaged), shared('redaction.json'));
+for (const name of ['redaction.json', 'tokens.json']) {
+  it(`packages the current ${name}`, () => {
+    const packaged = readFileSync(new URL(`../dist/data/${name}`, import.meta.url));
+    assert.deepEqual(JSON.parse(packaged), shared(name));
+  });
+}
+
+describe('token estimates', () => {
+  const cases = shared('cases/tokens.json');
+  const json = (value) => value && JSON.stringify(value);
+  const call = ({ model, instructions, input, output, tools, known = {} }) => ({
+    [semconv.ATTR_GEN_AI_OPERATION_NAME]: 'chat',
+    [semconv.ATTR_GEN_AI_REQUEST_MODEL]: model,
+    [semconv.ATTR_GEN_AI_SYSTEM_INSTRUCTIONS]: json(instructions),
+    [semconv.ATTR_GEN_AI_INPUT_MESSAGES]: json(input),
+    [semconv.ATTR_GEN_AI_OUTPUT_MESSAGES]: json(output),
+    [semconv.ATTR_GEN_AI_TOOL_DEFINITIONS]: json(tools),
+    [semconv.ATTR_GEN_AI_USAGE_INPUT_TOKENS]: known.input,
+  });
+  const usage = (attributes) => [
+    attributes[semconv.ATTR_GEN_AI_USAGE_INPUT_TOKENS],
+    attributes[semconv.ATTR_GEN_AI_USAGE_OUTPUT_TOKENS],
+    attributes[semconv.OPENLIT_USAGE_ESTIMATED],
+  ];
+
+  for (const test of cases) {
+    it(test.name, () => {
+      const { input, output } = test.expected ?? test.known ?? {};
+      const expected = [input, output, test.expected ? true : undefined];
+      assert.deepEqual(usage(finish(call(test))), expected);
+    });
+  }
+
+  it('need no content on the span', () => {
+    const attributes = finish(call(cases[0]), { captureContent: false });
+    assert.equal(attributes[semconv.ATTR_GEN_AI_INPUT_MESSAGES], undefined);
+    assert.equal(attributes[semconv.OPENLIT_USAGE_ESTIMATED], true);
+  });
+
+  for (const billed of [
+    { [semconv.GEN_AI_RESPONSE_CACHED]: true },
+    { [semconv.GEN_AI_USAGE_COST]: 0.5 },
+  ]) {
+    it(`are not made with ${Object.keys(billed)[0]}`, () => {
+      const attributes = finish({ ...call(cases[0]), ...billed });
+      assert.equal(attributes[semconv.OPENLIT_USAGE_ESTIMATED], undefined);
+    });
+  }
+
+  it('can be turned off', () => {
+    const attributes = finish(call(cases[0]), { estimateTokens: false });
+    assert.deepEqual(usage(attributes), [undefined, undefined, undefined]);
+  });
 });
 
 describe('cost', () => {

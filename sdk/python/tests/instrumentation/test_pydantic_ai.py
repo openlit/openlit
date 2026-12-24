@@ -67,6 +67,14 @@ def test_run_sync(agent, telemetry):
     (duration,) = telemetry.metrics()["gen_ai.client.inference.duration"]
     assert duration.count == 2
     assert duration.attributes["gen_ai.request.model"] == "priced-model"
+    metrics = telemetry.metrics()
+    assert metrics["gen_ai.invoke_agent.tool_calls"][0].sum == 1
+    assert metrics["gen_ai.invoke_agent.inference_calls"][0].sum == 2
+    assert metrics["gen_ai.client.inference.operation.input_tokens"][0].sum == 2000
+    assert not {"gen_ai.client.token.usage", "operation.cost"} & metrics.keys()
+    assert run.attributes["gen_ai.agent.invocation.root"] is True
+    assert run.attributes["gen_ai.system_instructions"]
+    assert not [k for k in run.attributes if k.startswith("logfire.")]
 
 
 async def test_stream(agent, telemetry):

@@ -87,10 +87,52 @@ def test_names():
         assert getattr(_semconv, constant) == name
 
 
-def test_packaged_patterns_are_current():
+@pytest.mark.parametrize("name", ["redaction.json", "tokens.json"])
+def test_packaged_data_is_current(name):
     """The package carries a copy, updated with ``sdk/shared/sync.sh``."""
-    packaged = Path(openlit.__file__).with_name("redaction.json")
-    assert packaged.read_bytes() == (SHARED / "redaction.json").read_bytes()
+    packaged = Path(openlit.__file__).with_name(name)
+    assert packaged.read_bytes() == (SHARED / name).read_bytes()
+
+
+def _call(case):
+    counted = {f"gen_ai.usage.{k}_tokens": v for k, v in case.get("known", {}).items()}
+    content = {
+        "gen_ai.system_instructions": case.get("instructions"),
+        "gen_ai.input.messages": case["input"],
+        "gen_ai.output.messages": case["output"],
+        "gen_ai.tool.definitions": case.get("tools"),
+    }
+    return {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.request.model": case["model"],
+        **{name: value for name, value in content.items() if value},
+        **counted,
+    }
+
+
+@pytest.mark.parametrize("case", _cases("tokens"))
+def test_token_estimates(case):
+    """What a provider does not count is estimated the same."""
+    recorded = _finish(_call(case))
+    expected = case["expected"] or case.get("known", {})
+    for side in ("input", "output"):
+        assert recorded.get(f"gen_ai.usage.{side}_tokens") == expected.get(side)
+    assert recorded.get("openlit.usage.estimated") == (case["expected"] and True)
+
+
+@pytest.mark.parametrize(
+    "attributes", [{"gen_ai.response.cached": True}, {"gen_ai.usage.cost": 0.5}]
+)
+def test_no_token_estimates_where_none_are_billed(attributes):
+    """A cache answered, or the price is known without them."""
+    recorded = _finish({**_call(_load("cases/tokens.json")[0]), **attributes})
+    assert "openlit.usage.estimated" not in recorded
+
+
+def test_token_estimates_can_be_turned_off():
+    """Then only what the provider counted is recorded."""
+    recorded = _finish(_call(_load("cases/tokens.json")[0]), estimates=False)
+    assert not [name for name in recorded if "usage" in name]
 
 
 @pytest.mark.parametrize("case", COSTS["cases"], ids=lambda case: case["name"])

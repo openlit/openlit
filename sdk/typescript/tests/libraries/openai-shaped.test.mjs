@@ -150,6 +150,22 @@ it('labels metrics with the service tier', async () => {
   }
 });
 
+it('keeps estimates out of the token metrics', async () => {
+  const name = 'uncounted-model';
+  const choice = { index: 0, delta: { content: 'Hello' }, finish_reason: 'stop' };
+  api.answers = () => [{ id: 'r', model: name, choices: [choice] }];
+  await readAll(await openai.chat.completions.create({ model: name, messages, stream: true }));
+  assertAttributes(onlySpan(), { 'openlit.usage.estimated': true });
+  const labels = { 'gen_ai.request.model': name };
+  assert.equal((await metricPoints('gen_ai.client.inference.duration', labels)).length, 1);
+  // OpenTelemetry's package records none as zero.
+  for (const side of ['input', 'output']) {
+    const name = `gen_ai.client.inference.operation.${side}_tokens`;
+    const [point] = await metricPoints(name, labels);
+    assert.equal(point.value.sum, 0);
+  }
+});
+
 it('records embeddings', async () => {
   api.answers = openaiShape('e');
   for (const client of [openai, groq, together]) {
@@ -217,6 +233,67 @@ it('prices images', async () => {
   });
   assert.ok(span.attributes['gen_ai.usage.cost'] > 0);
 });
+
+it('records the usage of a streamed image', async () => {
+  const usage = { input_tokens: 9, output_tokens: 196 };
+  api.answers = () => [
+    { type: 'image_generation.partial_image', b64_json: 'eA==' },
+    { type: 'image_generation.completed', b64_json: 'eA==', usage },
+  ];
+  const request = { model: 'gpt-image-1', prompt: 'a cat', stream: true };
+  await readAll(await openai.images.generate(request));
+  assertAttributes(onlySpan(), {
+    'gen_ai.usage.input_tokens': 9,
+    'gen_ai.usage.output_tokens': 196,
+    'gen_ai.response.finish_reasons': undefined,
+  });
+});
+
+it('records the tools OpenAI runs', async () => {
+  api.answers = () => ({ object: 'response', status: 'completed', model, output: [] });
+  await openai.responses.create({ model, input: 'Hi', tools: [{ type: 'image_generation' }] });
+  assertAttributes(onlySpan(), {
+    'gen_ai.tool.definitions': [{ type: 'image_generation', name: 'image_generation' }],
+  });
+});
+
+const structured = {
+  chat: {
+    answer: {
+      model,
+      choices: [{ index: 0, message: { content: '{"a":1}' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 5, completion_tokens: 3 },
+    },
+    parse: () => openai.chat.completions.parse({ model, messages }),
+  },
+  responses: {
+    answer: {
+      object: 'response',
+      status: 'completed',
+      model,
+      output: [{ type: 'message', content: [{ type: 'output_text', text: '{"a":1}' }] }],
+      usage: { input_tokens: 5, output_tokens: 3 },
+    },
+    parse: () => openai.responses.parse({ model, input: 'Hi' }),
+  },
+};
+for (const [name, { answer, parse }] of Object.entries(structured)) {
+  it(`records what ${name} parses`, async () => {
+    api.answers = () => answer;
+    await parse();
+    assertAttributes(onlySpan(), {
+      'gen_ai.usage.input_tokens': 5,
+      'gen_ai.usage.output_tokens': 3,
+    });
+  });
+
+  it(`records what ${name} fails to parse`, async () => {
+    api.answers = () => ({ status: 429, body: { error: { message: 'slow down' } } });
+    await assert.rejects(parse());
+    const span = onlySpan();
+    assertFailed(span, span.attributes['error.type'], /slow down/);
+  });
+}
 
 it('prices speech by character', async () => {
   api.answers = () => Buffer.from('mp3');

@@ -95,7 +95,8 @@
           "completion_tokens_details": {
             "reasoning_tokens": 30
           }
-        }
+        },
+        "system_fingerprint": "fp_1"
       },
       "expected": {
         "name": "chat gpt-4o",
@@ -182,7 +183,9 @@
             }
           ],
           "gen_ai.output.type": "json",
-          "openlit.agent.version_hash": "bc1f3b6583094d3a"
+          "openlit.agent.version_hash": "bc1f3b6583094d3a",
+          "openai.api.type": "chat_completions",
+          "openai.response.system_fingerprint": "fp_1"
         }
       }
     },
@@ -234,7 +237,8 @@
               },
               "finish_reason": null
             }
-          ]
+          ],
+          "system_fingerprint": "fp_1"
         },
         {
           "id": "r1",
@@ -250,7 +254,8 @@
               },
               "finish_reason": null
             }
-          ]
+          ],
+          "system_fingerprint": "fp_1"
         },
         {
           "id": "r1",
@@ -276,7 +281,8 @@
               },
               "finish_reason": null
             }
-          ]
+          ],
+          "system_fingerprint": "fp_1"
         },
         {
           "id": "r1",
@@ -299,7 +305,8 @@
               },
               "finish_reason": null
             }
-          ]
+          ],
+          "system_fingerprint": "fp_1"
         },
         {
           "id": "r1",
@@ -313,7 +320,8 @@
               "delta": {},
               "finish_reason": "tool_calls"
             }
-          ]
+          ],
+          "system_fingerprint": "fp_1"
         },
         {
           "id": "r1",
@@ -332,7 +340,8 @@
             "completion_tokens_details": {
               "reasoning_tokens": 30
             }
-          }
+          },
+          "system_fingerprint": "fp_1"
         }
       ],
       "expected": {
@@ -396,7 +405,91 @@
               "finish_reason": "tool_call"
             }
           ],
-          "openlit.agent.version_hash": "4c41fb5d88c4d23c"
+          "openlit.agent.version_hash": "4c41fb5d88c4d23c",
+          "openai.api.type": "chat_completions",
+          "openai.response.system_fingerprint": "fp_1"
+        }
+      }
+    },
+    {
+      "name": "OpenAI chat, nothing cached",
+      "client": "openai",
+      "method": "chat.completions.create",
+      "request": {
+        "model": "gpt-4o",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Hi"
+          }
+        ],
+        "temperature": 0
+      },
+      "reply": {
+        "id": "r1",
+        "created": 1,
+        "model": "gpt-4o-1",
+        "object": "chat.completion",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hello"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 10,
+          "completion_tokens": 5,
+          "total_tokens": 15,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        }
+      },
+      "expected": {
+        "name": "chat gpt-4o",
+        "kind": "CLIENT",
+        "attributes": {
+          "gen_ai.operation.name": "chat",
+          "gen_ai.provider.name": "openai",
+          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.temperature": 0,
+          "gen_ai.response.finish_reasons": ["stop"],
+          "gen_ai.response.id": "r1",
+          "gen_ai.response.model": "gpt-4o-1",
+          "gen_ai.usage.input_tokens": 10,
+          "gen_ai.usage.output_tokens": 5,
+          "gen_ai.input.messages": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "content": "Hi",
+                  "type": "text"
+                }
+              ]
+            }
+          ],
+          "gen_ai.output.messages": [
+            {
+              "role": "assistant",
+              "parts": [
+                {
+                  "content": "Hello",
+                  "type": "text"
+                }
+              ],
+              "finish_reason": "stop"
+            }
+          ],
+          "openai.api.type": "chat_completions",
+          "openlit.agent.version_hash": "b62bf73414ecb630"
         }
       }
     },

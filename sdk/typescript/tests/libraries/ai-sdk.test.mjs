@@ -54,6 +54,8 @@ it('records the agent loop with its model and tool calls', async () => {
     ({ attributes }) => attributes['gen_ai.operation.name'] === 'execute_tool'
   );
   assert.equal(chats.length, 2);
+  assert.ok(all.some(({ name }) => name === 'invoke_agent'));
+  assertAttributes(chats[0], { 'gen_ai.response.finish_reasons': ['tool_call'] });
   assert.ok(called);
   assertAttributes(chats[0], { 'gen_ai.provider.name': 'openai', 'gen_ai.usage.input_tokens': 12 });
   assert.ok(chats[0].attributes['gen_ai.usage.cost'] > 0);

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
+
 	"github.com/openlit/openlit/sdk/go/internal/genai"
 )
 
@@ -120,6 +122,8 @@ func (b *body) event(data []byte) {
 		b.model = modelOf(event)
 	}
 	if output {
+		// Early, as the metrics of each chunk have it too.
+		b.call.op.Set(semconv.OpenAIResponseSystemFingerprint(text(event["system_fingerprint"])))
 		b.call.op.Chunk(b.model)
 	}
 	if event["type"] == "message_start" && b.call.op.IsNative() {

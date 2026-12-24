@@ -7,7 +7,7 @@ import {
   type Context,
   type Span,
 } from '@opentelemetry/api';
-import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
+import { ATTR_CODE_FUNCTION_NAME, ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 import { OPENLIT_FUNCTION_ARGS, OPENLIT_FUNCTION_RESULT } from './semconv';
 
 /** The span opened by `startTrace`. */
@@ -51,6 +51,7 @@ export function trace<A extends unknown[], T>(
 ): (...args: A) => T {
   return function (this: unknown, ...args: A): T {
     return run(name, (span) => {
+      if (fn.name) span.setAttribute(ATTR_CODE_FUNCTION_NAME, fn.name);
       setValue(span, OPENLIT_FUNCTION_ARGS, args);
       const result = fn.apply(this, args);
       if (isGenerator(result)) return result;

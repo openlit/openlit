@@ -3,8 +3,9 @@
  *
  * OpenTelemetry's come first. Ours fill the gaps.
  */
-import { diag, type MeterProvider, type TracerProvider } from '@opentelemetry/api';
+import { context, diag, type MeterProvider, type TracerProvider } from '@opentelemetry/api';
 import type { Instrumentation } from '@opentelemetry/instrumentation';
+import { isTracingSuppressed } from '@opentelemetry/core';
 import type { IntegrationConfig } from './integration';
 import { BUILT_IN } from './native';
 
@@ -36,6 +37,11 @@ const ours = (file: string, libraries: Entry['libraries']): Entry => ({
   libraries,
   from: [`./instrumentation/${file}`, 'default'],
 });
+
+/** What the SDK sends itself has no span, and does not belong in the metrics either. */
+const isOwnRequest = () => isTracingSuppressed(context.active());
+/** Nor does what OpenAI Agents sends its own dashboard. */
+const TRACES_OF_OPENAI = '/v1/traces/ingest';
 
 export const REGISTRY: Record<string, Entry> = {
   // GenAI, from OpenTelemetry.
@@ -102,8 +108,12 @@ export const REGISTRY: Record<string, Entry> = {
   qdrant: ours('qdrant', ['@qdrant/js-client-rest']),
 
   // Web and database libraries, from OpenTelemetry.
-  http: upstream('http', 'HttpInstrumentation', ['http', 'https']),
-  undici: upstream('undici', 'UndiciInstrumentation', []),
+  http: upstream('http', 'HttpInstrumentation', ['http', 'https'], {
+    ignoreOutgoingRequestHook: isOwnRequest,
+  }),
+  undici: upstream('undici', 'UndiciInstrumentation', [], {
+    ignoreRequestHook: ({ path }: { path?: string }) => isOwnRequest() || path === TRACES_OF_OPENAI,
+  }),
   express: upstream('express', 'ExpressInstrumentation'),
   // Listens to Fastify itself, so there is nothing to patch.
   fastify: {

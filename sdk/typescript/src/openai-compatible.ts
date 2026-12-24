@@ -12,13 +12,14 @@ import {
   type InstrumentationModuleDefinition,
 } from '@opentelemetry/instrumentation';
 import { OpenAIInstrumentation } from '@opentelemetry/instrumentation-openai';
-import { contentParts, setServiceTier, text, toolDefinitions } from './chat';
+import { contentParts, setServiceTier, text, toolDefinitions, type ToolDefinition } from './chat';
 import type { Fetched } from './fetch';
-import type { IntegrationConfig } from './integration';
+import { observeDerived, type IntegrationConfig } from './integration';
 import {
   GEN_AI_REQUEST_SERVICE_TIER,
   ATTR_GEN_AI_TOOL_DEFINITIONS,
   ATTR_OPENAI_API_TYPE,
+  ATTR_OPENAI_RESPONSE_SYSTEM_FINGERPRINT,
 } from './semconv';
 
 type Inference = ReturnType<TelemetryHandler['startInference']>;
@@ -32,6 +33,7 @@ interface Internals {
   _startResponsesInvocation(handler: TelemetryHandler, ...args: any[]): Inference;
   _startEmbeddingsInvocation(handler: TelemetryHandler, ...args: any[]): Embedding;
   _observeResponse(promise: any, invocation: any, onParsed: (value: any) => void): void;
+  _failInvocation(invocation: any, error: unknown): void;
   _attachStreamTelemetry(...args: any[]): any;
   _onChatCompletionsCreateResult(invocation: Inference, result: any): void;
   _applyResponsesMetadataAndContent(invocation: Inference, result: any, ...rest: any[]): void;
@@ -45,6 +47,7 @@ export const INTERNALS = [
   '_startResponsesInvocation',
   '_startEmbeddingsInvocation',
   '_observeResponse',
+  '_failInvocation',
   '_attachStreamTelemetry',
   '_onChatCompletionsCreateResult',
   '_applyResponsesMetadataAndContent',
@@ -113,8 +116,11 @@ export function defineClient(client: Client): ClientInstrumentation {
     }
 
     _startChatCompletionsInvocation(handler: TelemetryHandler, params: any, url?: string) {
+      const provider = this.providerOf(url);
+      const attributes = requestAttributes(params);
+      if (provider.endsWith('openai')) attributes[ATTR_OPENAI_API_TYPE] = 'chat_completions';
       return super._startChatCompletionsInvocation(
-        withProvider(handler, this.providerOf(url), requestAttributes(params), params.messages),
+        withProvider(handler, provider, attributes, params.messages),
         params,
         url
       );
@@ -125,7 +131,7 @@ export function defineClient(client: Client): ClientInstrumentation {
         withProvider(
           handler,
           this.providerOf(url),
-          { ...requestAttributes(params), [ATTR_OPENAI_API_TYPE]: 'responses' },
+          { ...requestAttributes(params, true), [ATTR_OPENAI_API_TYPE]: 'responses' },
           params.input
         ),
         params,
@@ -142,7 +148,14 @@ export function defineClient(client: Client): ClientInstrumentation {
     }
 
     _observeResponse(promise: any, invocation: any, onParsed: (value: any) => void) {
-      super._observeResponse(promise, invocation, (value: any) => onParsed(iterableOf(value)));
+      let parsed = false;
+      const done = (value: any) => {
+        if (parsed) return;
+        parsed = true;
+        onParsed(iterableOf(value));
+      };
+      observeDerived(promise, done, (error) => super._failInvocation(invocation, error));
+      super._observeResponse(promise, invocation, done);
     }
 
     _attachStreamTelemetry(promise: any, handler: any, invocation: any, createOptions: any) {
@@ -151,7 +164,7 @@ export function defineClient(client: Client): ClientInstrumentation {
         return {
           ...options,
           onChunk(chunk: any) {
-            recordServiceTier(invocation, chunk);
+            recordAnswer(invocation, chunk);
             return options.onChunk(chunk);
           },
           // What came before a failure was paid for, and tells what went wrong.
@@ -161,12 +174,12 @@ export function defineClient(client: Client): ClientInstrumentation {
     }
 
     _onChatCompletionsCreateResult(invocation: Inference, result: any) {
-      recordServiceTier(invocation, result);
+      recordAnswer(invocation, result);
       super._onChatCompletionsCreateResult(invocation, result);
     }
 
     _applyResponsesMetadataAndContent(invocation: Inference, result: any, ...rest: any[]) {
-      recordServiceTier(invocation, result);
+      recordAnswer(invocation, result);
       super._applyResponsesMetadataAndContent(invocation, result, ...rest);
     }
   }
@@ -196,7 +209,7 @@ export function readResponses(response: any): Fetched {
     status: text(response?.status),
     serviceTier: text(response?.service_tier),
     system: contentParts(response?.instructions),
-    tools: response?.tools,
+    tools: responseTools(response?.tools),
   };
   const target = {
     shouldCaptureContent: () => true,
@@ -231,9 +244,9 @@ function withProvider(
   return adapted;
 }
 
-function requestAttributes(params: any): Attributes {
+function requestAttributes(params: any, hosted = false): Attributes {
   const attributes: Attributes = {};
-  const tools = toolDefinitions(params?.tools);
+  const tools = hosted ? responseTools(params?.tools) : toolDefinitions(params?.tools);
   if (tools) attributes[ATTR_GEN_AI_TOOL_DEFINITIONS] = JSON.stringify(tools);
   if (typeof params?.service_tier === 'string') {
     attributes[GEN_AI_REQUEST_SERVICE_TIER] = params.service_tier;
@@ -241,7 +254,24 @@ function requestAttributes(params: any): Attributes {
   return attributes;
 }
 
-function recordServiceTier(invocation: Inference, result: any): void {
+/** Also has the tools OpenAI runs, which have a type and no name. */
+function responseTools(tools: unknown): ToolDefinition[] | undefined {
+  if (!Array.isArray(tools)) return undefined;
+  const found = tools.flatMap((tool) => {
+    const own = toolDefinitions([tool]);
+    if (own) return own;
+    return text(tool?.type) ? [{ type: tool.type, name: tool.type }] : [];
+  });
+  return found.length ? found : undefined;
+}
+
+/** What the instrumentation leaves out of a response, or of a piece of one. */
+function recordAnswer(invocation: Inference, result: any): void {
+  const fingerprint = text(result?.system_fingerprint);
+  if (fingerprint) {
+    invocation.setAttribute(ATTR_OPENAI_RESPONSE_SYSTEM_FINGERPRINT, fingerprint);
+    invocation.setMetricAttribute(ATTR_OPENAI_RESPONSE_SYSTEM_FINGERPRINT, fingerprint);
+  }
   // The Responses API streams whole responses inside its events.
   const tier = text(result?.service_tier) ?? text(result?.response?.service_tier);
   if (tier) setServiceTier(invocation, tier);

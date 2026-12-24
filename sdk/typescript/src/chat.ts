@@ -26,7 +26,7 @@ export type RemoteAgent = ReturnType<TelemetryHandler['startRemoteAgent']>;
 export type Tool = ReturnType<TelemetryHandler['startTool']>;
 type InferenceOptions = Parameters<TelemetryHandler['startInference']>[0];
 
-interface ToolDefinition {
+export interface ToolDefinition {
   type: string;
   name: string;
   description?: string;
@@ -197,14 +197,16 @@ const FINISH_REASONS: Record<string, string> = {
   tool_calls: 'tool_call',
   function_call: 'tool_call',
   tool_use: 'tool_call',
+  tooluse: 'tool_call',
   end_turn: 'stop',
+  endturn: 'stop',
   stop_sequence: 'stop',
   max_tokens: 'length',
 };
 
 /** Use the conventions' name for a finish reason. */
 export function finishReason(value: unknown): string | undefined {
-  const reason = text(value)?.toLowerCase();
+  const reason = text(value)?.toLowerCase().replaceAll('-', '_');
   return reason && (FINISH_REASONS[reason] ?? reason);
 }
 

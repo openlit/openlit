@@ -85,15 +85,16 @@ func Init(config Config) error {
 	pricing := &genai.Pricing{}
 	pricing.Load(config.PricingJSON, !config.DisablePricingFetch)
 	err = errors.Join(err, genai.Configure(&genai.Settings{
-		Tracer:              tracers.Tracer(genai.ScopeName, trace.WithInstrumentationVersion(Version), trace.WithSchemaURL(semconv.SchemaURL)),
-		Meter:               meters.Meter(genai.ScopeName, metric.WithInstrumentationVersion(Version), metric.WithSchemaURL(semconv.SchemaURL)),
-		Pricing:             pricing,
-		Redactor:            processor.Redactor,
-		CaptureContent:      !config.DisableMessageContent,
-		MaxContentLength:    config.MaxContentLength,
-		CaptureDBParameters: config.CaptureDBParameters,
-		MetricAttributes:    config.CustomMetricAttributes,
-		Skip:                skipped,
+		Tracer:                tracers.Tracer(genai.ScopeName, trace.WithInstrumentationVersion(Version), trace.WithSchemaURL(genai.SchemaURL)),
+		Meter:                 meters.Meter(genai.ScopeName, metric.WithInstrumentationVersion(Version), metric.WithSchemaURL(genai.SchemaURL)),
+		Pricing:               pricing,
+		Redactor:              processor.Redactor,
+		CaptureContent:        !config.DisableMessageContent,
+		MaxContentLength:      config.MaxContentLength,
+		CaptureDBParameters:   config.CaptureDBParameters,
+		DisableTokenEstimates: config.DisableTokenEstimates,
+		MetricAttributes:      config.CustomMetricAttributes,
+		Skip:                  skipped,
 	}))
 	if !config.DisableMetrics && config.CollectSystemMetrics {
 		err = errors.Join(err, system.Collect(meters))
@@ -150,7 +151,7 @@ func Shutdown(ctx context.Context) error {
 }
 
 // HTTPClient gives a client that records requests to model providers and databases. Pass
-// it to theirs. Requests to anything else are sent as they are.
+// it to theirs. Requests to anything else are recorded as plain HTTP requests.
 func HTTPClient() *http.Client { return &http.Client{Transport: Transport(nil)} }
 
 // Transport is HTTPClient for apps that have a transport of their own. With nil it uses

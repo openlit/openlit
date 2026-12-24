@@ -118,6 +118,7 @@ func setResponse(op *genai.Operation, response any) {
 		semconv.GenAIResponseIDKey.String(text(get(response, "id"))),
 		semconv.GenAIResponseModelKey.String(text(get(response, "model"))),
 		genai.ResponseServiceTier.String(text(get(response, "service_tier"))),
+		semconv.OpenAIResponseSystemFingerprint(text(get(response, "system_fingerprint"))),
 	)
 }
 
@@ -276,7 +277,7 @@ func (r *chatReader) add(event object) (output bool) {
 	if r.convert != nil {
 		event = r.convert(event)
 	}
-	for _, key := range []string{"id", "model", "service_tier"} {
+	for _, key := range []string{"id", "model", "service_tier", "system_fingerprint"} {
 		if text(r.response[key]) == "" && event[key] != nil {
 			r.response[key] = event[key]
 		}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { assertAttributes, mockApi, openaiShape, spans } from '../harness.mjs';
+import { assertAttributes, metricPoints, mockApi, openaiShape, spans } from '../harness.mjs';
 
 const { Agent, tool } = await import('@strands-agents/sdk');
 const { OpenAIModel } = await import('@strands-agents/sdk/models/openai');
@@ -68,11 +68,26 @@ it('records agents, tools and model calls as one tree, each once', async () => {
   assertAttributes(root, {
     'gen_ai.agent.name': 'forecaster',
     'gen_ai.usage.total_tokens': undefined,
+    'gen_ai.provider.name': 'openai',
+    'gen_ai.system_instructions': [{ type: 'text', content: 'Be brief' }],
+    system_prompt: undefined,
+    name: undefined,
   });
+  assert.equal(of('chat')[0].name, 'chat gpt-4o');
+  assert.equal(of('chat')[0].kind, 2);
   assertAttributes(of('chat')[0], {
     'gen_ai.usage.input_tokens': 12,
     'gen_ai.request.model': 'gpt-4o',
+    'gen_ai.provider.name': 'openai',
+    'gen_ai.response.finish_reasons': ['tool_call'],
+    'server.address': '127.0.0.1',
   });
+  assertAttributes(of('execute_tool')[0], { 'gen_ai.input.messages': undefined });
+  const durations = await metricPoints('gen_ai.client.inference.duration');
+  assert.equal(
+    durations.reduce((sum, { value }) => sum + value.count, 0),
+    2
+  );
   assert.ok(of('chat')[0].attributes['gen_ai.usage.cost'] > 0);
   assert.ok(of('chat')[0].attributes['gen_ai.input.messages']);
 });

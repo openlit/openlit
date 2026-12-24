@@ -34,6 +34,11 @@ export interface OpenLITOptions {
   instrumentations?: Record<string, unknown>;
   /** File, URL or object with your own model prices. */
   pricingJson?: string | PriceTable;
+  /**
+   * Record no token counts for calls whose provider gives none. By default they are
+   * estimated from the text.
+   */
+  disableTokenEstimates?: boolean;
   /** Export each span as it ends. Slow; for debugging. */
   disableBatch?: boolean;
   /** Record no metrics. */
@@ -93,6 +98,7 @@ const VARIABLES: { [K in keyof OpenLITOptions]?: [read: Read, ...names: string[]
   customMetricsAttributes: [object, 'OPENLIT_CUSTOM_METRICS_ATTRIBUTES'],
   disabledInstrumentors: [list, 'OTEL_NODE_DISABLED_INSTRUMENTATIONS'],
   pricingJson: [text, 'OPENLIT_PRICING_JSON'],
+  disableTokenEstimates: [flag, 'OPENLIT_DISABLE_TOKEN_ESTIMATES'],
   disableBatch: [flag, 'OPENLIT_DISABLE_BATCH'],
   disableMetrics: [flag, 'OPENLIT_DISABLE_METRICS'],
   collectGpuStats: [flag, 'OPENLIT_COLLECT_GPU_STATS'],

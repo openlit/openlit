@@ -421,6 +421,32 @@ function isApiPromise(value: any): value is ApiPromise {
   return typeof value?.parseResponse === 'function' && value.responsePromise instanceof Promise;
 }
 
+/**
+ * Clients also make a promise out of another, such as for `parse()`. OpenAI's leaves
+ * out the first one's `parseResponse` then, so see what it hands to the next.
+ */
+export function observeDerived(
+  promise: any,
+  done: (value: unknown) => void,
+  fail: (error: unknown) => void
+): void {
+  if (!Object.hasOwn(promise, '_thenUnwrap')) return;
+  const unwrap = promise._thenUnwrap;
+  promise._thenUnwrap = (transform: (...args: unknown[]) => unknown) => {
+    const derived = unwrap((value: unknown, ...rest: unknown[]) => {
+      done(value);
+      return transform(value, ...rest);
+    });
+    const parse = derived.parseResponse;
+    derived.parseResponse = function (...args: unknown[]) {
+      const result = Promise.resolve(parse.apply(this, args));
+      result.catch(fail);
+      return result;
+    };
+    return derived;
+  };
+}
+
 /** See the parsed response of a promise that the app has yet to await. */
 export function observeApiPromise(
   promise: ApiPromise,

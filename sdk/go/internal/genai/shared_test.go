@@ -12,10 +12,12 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // The cases every OpenLIT SDK has to agree on.
@@ -78,6 +80,7 @@ func TestNames(t *testing.T) {
 	load(t, "names.json", &names)
 	ours := []string{
 		string(UsageCost), string(UsageCostCurrency), string(AgentVersionHash), string(FunctionArgs), string(FunctionResult),
+		string(UsageEstimated),
 	}
 	slices.Sort(ours)
 	if want := slices.Sorted(maps.Values(names.Attributes)); !slices.Equal(ours, want) {
@@ -85,10 +88,70 @@ func TestNames(t *testing.T) {
 	}
 }
 
-func TestSharedPatternsAreCurrent(t *testing.T) {
-	want, err := os.ReadFile(shared + "redaction.json")
-	if err != nil || string(want) != string(sharedPatterns) {
-		t.Error("run sdk/shared/sync.sh")
+func TestSharedDataIsCurrent(t *testing.T) {
+	for name, packaged := range map[string][]byte{"redaction.json": sharedPatterns, "tokens.json": sharedTokens} {
+		want, err := os.ReadFile(shared + name)
+		if err != nil || string(want) != string(packaged) {
+			t.Errorf("%s: run sdk/shared/sync.sh", name)
+		}
+	}
+}
+
+func TestTokenEstimates(t *testing.T) {
+	type counts struct{ Input, Output *int64 }
+	var cases []struct {
+		Name, Model   string
+		Instructions  []Part
+		Input, Output []Message
+		Tools         []Tool
+		Known         counts
+		Expected      *counts
+	}
+	load(t, "cases/tokens.json", &cases)
+	for _, disabled := range []bool{false, true} {
+		spans := record(t, Settings{DisableTokenEstimates: disabled})
+		for _, item := range cases {
+			op := Start(context.Background(), KindInference, Chat, item.Model, semconv.GenAIRequestModel(item.Model))
+			op.System, op.Input, op.Output, op.Tools = item.Instructions, item.Input, item.Output, item.Tools
+			op.Usage.Input = item.Known.Input
+			op.End(nil)
+			ended := spans.Ended()
+			found := attributesOf(ended[len(ended)-1])
+			want, estimated := item.Known, !disabled && item.Expected != nil
+			if estimated {
+				want = *item.Expected
+			}
+			for key, tokens := range map[attribute.Key]*int64{
+				semconv.GenAIUsageInputTokensKey: want.Input, semconv.GenAIUsageOutputTokensKey: want.Output,
+			} {
+				if value, ok := found[key]; ok != (tokens != nil) || ok && value.AsInt64() != *tokens {
+					t.Errorf("%s, disabled %v: %s is %v, want %v", item.Name, disabled, key, value.AsInt64(), Encode(tokens))
+				}
+			}
+			if found[UsageEstimated].AsBool() != estimated {
+				t.Errorf("%s: estimated is not %v", item.Name, estimated)
+			}
+			if op.Usage.Output != nil {
+				t.Errorf("%s: the metrics would count an estimate", item.Name)
+			}
+		}
+	}
+}
+
+func TestExporterLeavesSuccessUnset(t *testing.T) {
+	exported := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(Exporter{SpanExporter: exported}))
+	for name, attributes := range map[string][]attribute.KeyValue{
+		"chat": {semconv.GenAIOperationNameKey.String(Chat)}, "the app's own": nil,
+	} {
+		_, span := provider.Tracer("other").Start(context.Background(), name, trace.WithAttributes(attributes...))
+		span.SetStatus(codes.Ok, "")
+		span.End()
+	}
+	for _, span := range exported.GetSpans() {
+		if want := map[string]codes.Code{"chat": codes.Unset, "the app's own": codes.Ok}[span.Name]; span.Status.Code != want {
+			t.Errorf("%s: got %v, want %v", span.Name, span.Status.Code, want)
+		}
 	}
 }
 

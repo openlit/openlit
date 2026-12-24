@@ -38,7 +38,6 @@ def _describe_local(call: Call) -> dict[str, Any]:
 
 def _describe_platform(call: Call) -> dict[str, Any]:
     return {
-        GenAI.GEN_AI_PROVIDER_NAME: "mem0",
         GEN_AI_MEMORY_STORE_ID: text(get(call.instance, "project_id")),
         **server_attributes(get(call.instance, "host")),
         **_describe_records(call),
@@ -49,6 +48,7 @@ def _describe_records(call: Call) -> dict[str, Any]:
     record_id = text(call.params.get("memory_id"))
     batch = call.params.get("memories")
     return {
+        GenAI.GEN_AI_PROVIDER_NAME: "mem0",
         GEN_AI_MEMORY_RECORD_ID: record_id,
         GEN_AI_MEMORY_RECORD_COUNT: len(batch)
         if isinstance(batch, list)

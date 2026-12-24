@@ -28,7 +28,7 @@ var (
 var (
 	callLabels = []attribute.Key{
 		semconv.GenAIOperationNameKey, semconv.GenAIProviderNameKey, semconv.GenAIRequestModelKey,
-		semconv.GenAIResponseModelKey, ResponseServiceTier, semconv.GenAIAgentNameKey,
+		semconv.GenAIResponseModelKey, ResponseServiceTier, semconv.OpenAIResponseSystemFingerprintKey, semconv.GenAIAgentNameKey,
 		semconv.ServerAddressKey, semconv.ServerPortKey, semconv.ErrorTypeKey,
 	}
 	fetchLabels = []attribute.Key{
@@ -37,7 +37,7 @@ var (
 	}
 	costLabels = []attribute.Key{
 		semconv.GenAIOperationNameKey, semconv.GenAIProviderNameKey, semconv.GenAIRequestModelKey,
-		semconv.GenAIResponseModelKey, semconv.GenAIAgentNameKey,
+		semconv.GenAIResponseModelKey, semconv.GenAIAgentNameKey, UsageEstimated,
 	}
 	agentLabels = []attribute.Key{
 		semconv.GenAIOperationNameKey, semconv.GenAIRequestModelKey, semconv.GenAIAgentNameKey,

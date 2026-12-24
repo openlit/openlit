@@ -50,6 +50,7 @@ export const ATTR_MCP_RESOURCE_URI = 'mcp.resource.uri';
 export const ATTR_MCP_SESSION_ID = 'mcp.session.id';
 export const ATTR_GEN_AI_PROMPT_NAME = 'gen_ai.prompt.name';
 export const ATTR_OPENAI_API_TYPE = 'openai.api.type';
+export const ATTR_OPENAI_RESPONSE_SYSTEM_FINGERPRINT = 'openai.response.system_fingerprint';
 export const ATTR_JSONRPC_REQUEST_ID = 'jsonrpc.request.id';
 export const ATTR_RPC_STATUS_CODE = 'rpc.status_code';
 export const METRIC_GEN_AI_CLIENT_OPERATION_DURATION = 'gen_ai.client.operation.duration';
@@ -71,6 +72,9 @@ export const GEN_AI_USAGE_COST_CURRENCY = 'gen_ai.usage.cost.currency';
 
 /** Fingerprint of an agent's prompt, tools, model and sampling settings. */
 export const OPENLIT_AGENT_VERSION_HASH = 'openlit.agent.version_hash';
+
+/** Set when the provider gave no token counts, so they and the cost are estimates. */
+export const OPENLIT_USAGE_ESTIMATED = 'openlit.usage.estimated';
 
 /** Values recorded by `openlit.trace` and `openlit.startTrace`. */
 export const OPENLIT_FUNCTION_ARGS = 'openlit.function.args';

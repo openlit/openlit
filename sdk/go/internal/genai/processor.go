@@ -5,7 +5,9 @@ import (
 	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
 
 // WithAttributes adds attributes to every span started with the context it gives.
@@ -40,20 +42,37 @@ func (*Processor) Shutdown(context.Context) error { return nil }
 // ForceFlush implements sdktrace.SpanProcessor.
 func (*Processor) ForceFlush(context.Context) error { return nil }
 
-// Exporter redacts the spans of other instrumentations on their way out.
+// Exporter corrects the spans of other instrumentations on their way out. It redacts them,
+// and leaves the status of a success alone, as only an app may say that its work went well.
 type Exporter struct {
 	sdktrace.SpanExporter
+	// Redactor may be nil.
 	Redactor *Redactor
 }
 
 // ExportSpans implements sdktrace.SpanExporter.
 func (e Exporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
-	redacted := make([]sdktrace.ReadOnlySpan, len(spans))
+	corrected := make([]sdktrace.ReadOnlySpan, len(spans))
 	for index, span := range spans {
 		if span.InstrumentationScope().Name != ScopeName {
-			span = e.Redactor.Span(span)
+			if span.Status().Code == codes.Ok && isGenAI(span) {
+				span = withoutStatus{span}
+			}
+			if e.Redactor != nil {
+				span = e.Redactor.Span(span)
+			}
 		}
-		redacted[index] = span
+		corrected[index] = span
 	}
-	return e.SpanExporter.ExportSpans(ctx, redacted)
+	return e.SpanExporter.ExportSpans(ctx, corrected)
+}
+
+type withoutStatus struct{ sdktrace.ReadOnlySpan }
+
+func (withoutStatus) Status() sdktrace.Status { return sdktrace.Status{} }
+
+func isGenAI(span sdktrace.ReadOnlySpan) bool {
+	return slices.ContainsFunc(span.Attributes(), func(item attribute.KeyValue) bool {
+		return item.Key == semconv.GenAIOperationNameKey
+	})
 }

@@ -15,13 +15,21 @@ from functools import partial
 from typing import Any
 
 from opentelemetry.context import Context, create_key, get_value, set_value
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 from opentelemetry.semconv._incubating.attributes import gen_ai_attributes as GenAI
-from opentelemetry.trace import SpanKind
+from opentelemetry.semconv._incubating.attributes.openai_attributes import (
+    OPENAI_API_TYPE,
+    OPENAI_RESPONSE_SYSTEM_FINGERPRINT,
+    OpenaiApiTypeValues,
+)
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.util.genai._conversation_context import with_conversation_id
 from opentelemetry.util.genai.stream import AbandonedStreamError
+from opentelemetry.util.genai.utils import fq_exception_type
 from wrapt import register_post_import_hook, wrap_function_wrapper
 
 from openlit._chat import get, note_hour_cache, number, server
+from openlit._integration import error_code
 from openlit._semconv import GEN_AI_RESPONSE_CACHED
 
 __all__ = [
@@ -141,12 +149,25 @@ def _name_provider(wrapped, _instance, args, kwargs):
     return wrapped(*args, **kwargs)
 
 
-def _add_chat_reasoning(wrapped, _instance, args, kwargs):
+def _describe_chat(wrapped, _instance, args, kwargs):
     invocation = wrapped(*args, **kwargs)
+    if (invocation.provider or "").endswith("openai"):
+        invocation.attributes[OPENAI_API_TYPE] = (
+            OpenaiApiTypeValues.CHAT_COMPLETIONS.value
+        )
     request = args[1] if len(args) > 1 else kwargs["kwargs"]
     if isinstance(effort := request.get("reasoning_effort"), str):
         invocation.reasoning_level = effort
     return invocation
+
+
+def _add_stream_fingerprint(wrapped, instance, args, kwargs):
+    # Whole answers have it. Set early, for the metrics that each chunk gives.
+    if fingerprint := get(args[0], "system_fingerprint"):
+        invocation = instance._self_invocation
+        invocation.attributes[OPENAI_RESPONSE_SYSTEM_FINGERPRINT] = fingerprint
+        invocation.metric_attributes[OPENAI_RESPONSE_SYSTEM_FINGERPRINT] = fingerprint
+    return wrapped(*args, **kwargs)
 
 
 def _add_responses_reasoning(wrapped, _instance, args, kwargs):
@@ -319,7 +340,17 @@ def put_first(provider: Any, processor: Any) -> None:
     )
 
 
+def _prefer_code(wrapped, _instance, args, kwargs):
+    """Name an error as its provider does, not by the client's class."""
+    error = wrapped(*args, **kwargs)
+    exception = error.exception
+    if exception is not None and error.type == fq_exception_type(exception):
+        error.type = error_code(exception) or error.type
+    return error
+
+
 HOOKS = {
+    "Error.from_exception": _prefer_code,
     "LocalAgentInvocation._build_span_context": _remember_agent,
     "InferenceInvocation._get_metric_attributes": _name_agent_on_metrics,
     "InferenceInvocation._record_token_metrics": _skip_cached_tokens,
@@ -338,17 +369,37 @@ HOOKS = {
 }
 
 
-_OPENAI = "opentelemetry.instrumentation.genai.openai"
+def _once(wrapped, instance, args, kwargs):
+    """Some libraries turn on what is on already, which logs a warning."""
+    if not instance.is_instrumented_by_opentelemetry:
+        wrapped(*args, **kwargs)
+
+
+def _unrecorded(wrapped, _instance, args, kwargs):
+    """What a library sends its own dashboard is no part of the app's work."""
+    with suppress_instrumentation():
+        return wrapped(*args, **kwargs)
+
+
+_OTEL = "opentelemetry.instrumentation"
+_OPENAI = f"{_OTEL}.genai.openai"
 _RESPONSES = f"{_OPENAI}.response_extractors"
-_ANTHROPIC = "opentelemetry.instrumentation.genai.anthropic.messages_extractors"
-_BEDROCK = "opentelemetry.instrumentation.genai.bedrock"
+_ANTHROPIC = f"{_OTEL}.genai.anthropic.messages_extractors"
+_BEDROCK = f"{_OTEL}.genai.bedrock"
 _BEDROCK_STREAM = f"{_BEDROCK}.stream"
-_OLLAMA = "opentelemetry.instrumentation.genai.ollama"
-_GOOGLE = "opentelemetry.instrumentation.google_genai"
+_OLLAMA = f"{_OTEL}.genai.ollama"
+_GOOGLE = f"{_OTEL}.google_genai"
 # The same for the instrumentation of one library, if and when the app loads it.
 LIBRARY_HOOKS = {
+    (f"{_OTEL}.threading", "ThreadingInstrumentor.instrument"): _once,
+    ("agents.tracing.processors", "BackendSpanExporter._export_with_deadline"): (
+        _unrecorded
+    ),
     (f"{_OPENAI}.utils", "get_server_address_and_port"): _add_port,
-    (f"{_OPENAI}.utils", "create_chat_invocation"): _add_chat_reasoning,
+    (f"{_OPENAI}.utils", "create_chat_invocation"): _describe_chat,
+    (f"{_OPENAI}.chat_wrappers", "_ChatStreamMixin._process_chunk"): (
+        _add_stream_fingerprint
+    ),
     (f"{_OPENAI}.utils", "_prepare_output_messages"): _text_before_tool_calls,
     (_RESPONSES, "extract_params"): _add_responses_reasoning,
     (_RESPONSES, "apply_request_attributes"): _set_responses_reasoning,
@@ -371,9 +422,40 @@ LIBRARY_HOOKS = {
 }
 
 
+def instruments_of(handler: Any) -> Any:
+    """Return the metrics the package records."""
+    return handler._instruments
+
+
+def make_client(span: Any) -> None:
+    """Change the kind of a span, for which there is no method."""
+    span._kind = SpanKind.CLIENT
+
+
+def unset_success(span: Any) -> None:
+    """Leave the status alone, as only an app may call its work a success."""
+    if span.status.status_code is StatusCode.OK:
+        span._status = Status(StatusCode.UNSET)
+
+
+def drop(span: Any, names: tuple[str, ...]) -> None:
+    """Take attributes off a span, for which there is no method either.
+
+    A name that ends with a dot stands for all that start with it.
+    """
+    attributes = span._attributes
+    groups = tuple(name for name in names if name.endswith("."))
+    for key in [k for k in attributes if k in names or k.startswith(groups)]:
+        del attributes[key]
+
+
 def module_of(method: str) -> str:
     """Return where to find one of the methods above."""
-    parts = {"TelemetryHandler": "handler", "_StreamTelemetry": "stream"}
+    parts = {
+        "TelemetryHandler": "handler",
+        "_StreamTelemetry": "stream",
+        "Error": "types",
+    }
     part = parts.get(method.partition(".")[0], "invocation")
     return f"opentelemetry.util.genai.{part}"
 

@@ -49,6 +49,21 @@ def _finish_image(invocation: Any, response: Any, _call: Call) -> None:
     set_tokens(invocation, response)
 
 
+class _ImageStream:
+    def __init__(self, _call: Call) -> None:
+        self._done: Any = None
+
+    def add(self, chunk: Any) -> None:
+        """Keep the event of the whole image, which carries the usage."""
+        if get(chunk, "usage"):
+            self._done = chunk
+
+    def finish(self, invocation: Any) -> None:
+        """Record the usage."""
+        invocation.response_model_name = text(get(self._done, "model"))
+        set_tokens(invocation, self._done)
+
+
 class _TranscriptStream:
     has_output = False
 
@@ -140,8 +155,16 @@ class OpenAIExtrasInstrumentor(Integration):
         patch
         for kind in ("", "Async")
         for patch in (
-            Patch(f"{_ROOT}.images", f"{kind}Images.generate", _image, _finish_image),
-            Patch(f"{_ROOT}.images", f"{kind}Images.edit", _image, _finish_image),
+            *(
+                Patch(
+                    f"{_ROOT}.images",
+                    f"{kind}Images.{method}",
+                    _image,
+                    _finish_image,
+                    _ImageStream,
+                )
+                for method in ("generate", "edit")
+            ),
             Patch(
                 f"{_ROOT}.images",
                 f"{kind}Images.create_variation",

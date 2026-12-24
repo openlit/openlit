@@ -15,12 +15,13 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.util.genai.handler import TelemetryHandler
 from opentelemetry.util.genai.types import (
     ContentCapturingMode,
     FunctionToolDefinition,
     InputMessage,
+    OutputMessage,
     TextPart,
 )
 
@@ -188,6 +189,35 @@ def test_version_hash_without_content_capture(record):
     private = record(_definition, mode="NO_CONTENT", hook=ContentHook())
     assert private[key] == record(_definition)[key]
     assert "Be nice" not in str(private)
+
+
+def test_token_estimates_without_content_capture(record):
+    """They are the same when the text itself is not recorded."""
+
+    def answered(invocation):
+        _definition(invocation)
+        invocation.input_messages = [InputMessage("user", [TextPart("Hi there")])]
+        said = OutputMessage("assistant", [TextPart("Hello!")], finish_reason="stop")
+        invocation.output_messages = [said]
+
+    names = ("gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens")
+    private = record(answered, mode="NO_CONTENT", hook=ContentHook())
+    public = record(answered)
+    assert private["openlit.usage.estimated"] is True
+    assert [private[name] for name in names] == [public[name] for name in names]
+    assert "Hi there" not in str(private)
+
+
+@pytest.mark.parametrize("operation", ["chat", None])
+def test_success_is_the_apps_to_tell(telemetry, operation):
+    """An instrumentation leaves the status of what went well unset."""
+    tracer = telemetry.tracer_provider.get_tracer("other")
+    with tracer.start_as_current_span("s") as span:
+        if operation:
+            span.set_attribute("gen_ai.operation.name", operation)
+        span.set_status(StatusCode.OK)
+    expected = StatusCode.UNSET if operation else StatusCode.OK
+    assert telemetry.spans()[0].status.status_code is expected
 
 
 def test_version_hash_matches_earlier_releases():

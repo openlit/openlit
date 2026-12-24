@@ -341,7 +341,7 @@ async def test_error(options, telemetry, server):
     first, second = telemetry.spans()
     for span in (first, second):
         assert not span.status.is_ok
-        assert "InternalServerError" in span.attributes["error.type"]
+        assert "internal_server_error" in span.attributes["error.type"]
 
 
 def test_anthropic_stream_usage(options, telemetry, server):

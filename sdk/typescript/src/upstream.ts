@@ -29,13 +29,18 @@ import {
 } from '@opentelemetry/api';
 import { hrTime } from '@opentelemetry/core';
 import { TelemetryHandler } from '@opentelemetry/genai-util';
-import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_ERROR_TYPE,
+  ATTR_SERVER_ADDRESS,
+  ATTR_SERVER_PORT,
+} from '@opentelemetry/semantic-conventions';
 import type { SpanProcessor } from '@opentelemetry/sdk-trace';
 import { defined, errorTypeOf, failure, recordError } from './operation';
 import {
   ATTR_GEN_AI_AGENT_NAME,
   ATTR_GEN_AI_CONVERSATION_ID,
   ATTR_GEN_AI_OPERATION_NAME,
+  ATTR_GEN_AI_PROVIDER_NAME,
   GEN_AI_AGENT_INVOCATION_ROOT,
 } from './semconv';
 import { version } from './version';
@@ -167,6 +172,28 @@ function repeatOf(parent: WithAttributes): Span {
   return span;
 }
 
+/** A framework may not know where its calls go. The client it makes them with does. */
+function addServer(span: WithAttributes, known: Attributes = {}): void {
+  const { attributes } = span;
+  if (!attributes) return;
+  for (const key of [ATTR_SERVER_ADDRESS, ATTR_SERVER_PORT]) {
+    if (known[key] !== undefined) attributes[key] ??= known[key];
+  }
+  const provider = known[ATTR_GEN_AI_PROVIDER_NAME];
+  if (!provider || !isNamedAfterApp(span)) return;
+  attributes[ATTR_GEN_AI_PROVIDER_NAME] = provider;
+  for (let outer = parents.get(span); outer; outer = parents.get(outer)) {
+    if (isNamedAfterApp(outer)) outer.attributes![ATTR_GEN_AI_PROVIDER_NAME] = provider;
+  }
+}
+
+/** Strands gives the name of the app's service as the provider, and records under it. */
+export function isNamedAfterApp(span: WithAttributes): boolean {
+  const provider = span.attributes?.[ATTR_GEN_AI_PROVIDER_NAME];
+  const { instrumentationScope } = span as { instrumentationScope?: { name: string } };
+  return provider !== undefined && provider === instrumentationScope?.name;
+}
+
 function extendTracer(tracer: Tracer): void {
   const prototype = Object.getPrototypeOf(tracer) as Tracer & { [extended]?: true };
   if (prototype[extended]) return;
@@ -175,7 +202,9 @@ function extendTracer(tracer: Tracer): void {
     const parentContext = currentContext(ctx);
     const operation = options?.attributes?.[ATTR_GEN_AI_OPERATION_NAME];
     if (!options?.root && isRecorded(operation, parentContext)) {
-      return repeatOf(trace.getSpan(parentContext)!);
+      const recordedCall = trace.getSpan(parentContext)!;
+      addServer(recordedCall, options?.attributes);
+      return repeatOf(recordedCall);
     }
     return startSpan.call(this, name, options, parentContext);
   };

@@ -63,6 +63,16 @@ Prices are in USD per 1000 tokens. Only the first two are required:
 
 3. **Updates**: If pricing details change, users need to update their custom JSON file accordingly. If using a URL, ensure that the file at the URL is updated; if using a local file, update the file directly on your system.
 
+## Calls without token counts
+
+Some calls end without token counts from the provider, such as streams that were not asked to include usage or that your app stopped reading. OpenLIT then estimates the tokens from the text of the request and the answer, and prices the call with them. Counts from the provider are never replaced.
+
+Such spans have `openlit.usage.estimated` set to `true`, and so does their cost in the `gen_ai.usage.cost` metric. The token metrics leave estimates out, as the OpenTelemetry conventions ask.
+
+Expect estimates to be about 10% off on average for OpenAI and Claude models, and more for short texts and some languages. Other models are counted like OpenAI's, which can be further off. Calls with images, audio or files get no estimate, nor do embeddings.
+
+To record only what providers report, set `disable_token_estimates` (`disableTokenEstimates` in TypeScript, `DisableTokenEstimates` in Go) or `OPENLIT_DISABLE_TOKEN_ESTIMATES=true`.
+
 ## Offline fallback for unlisted chat models
 
 OpenLIT records no cost for any model that your pricing file does not list. To price those models anyway in Python, install the optional `pricing` extra:

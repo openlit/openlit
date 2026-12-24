@@ -52,6 +52,21 @@ def test_media(options, telemetry):
     assert moderation.name == "moderation omni"
 
 
+def test_streamed_image(options, telemetry, server):
+    """The event with the whole image has the usage."""
+    usage = {"input_tokens": 9, "output_tokens": 196, "total_tokens": 205}
+    server.reply = lambda _path, _body: [
+        {"type": "image_generation.partial_image", "b64_json": "eA=="},
+        {"type": "image_generation.completed", "b64_json": "eA==", "usage": usage},
+    ]
+    images = openai.OpenAI(**options).images
+    list(images.generate(model="gpt-image-1", prompt="a cat", stream=True))
+    (span,) = telemetry.spans()
+    assert span.attributes["gen_ai.usage.input_tokens"] == 9
+    assert span.attributes["gen_ai.usage.output_tokens"] == 196
+    assert "gen_ai.response.time_to_first_chunk" in span.attributes
+
+
 def test_vector_store_search(options, telemetry):
     """Search is a retrieval."""
     openai.OpenAI(**options).vector_stores.search("vs1", query="refunds")
@@ -102,6 +117,25 @@ def test_chat_stream_the_app_stops_reading(how, telemetry, server):
     assert span.attributes["gen_ai.response.finish_reasons"] == ("interrupted",)
     (message,) = span.attributes["gen_ai.output.messages"]
     assert message["finish_reason"] == "interrupted"
+
+
+def test_estimates_stay_out_of_the_token_metrics(telemetry, server):
+    """The conventions ask for that. A stream has no counts unless asked."""
+    telemetry.instrument(OpenAIInstrumentor)
+    server.reply = lambda _path, _body: [_chunk({"content": "a"}), _chunk({}, "stop")]
+    client = openai.OpenAI(api_key="test", base_url=server.url, max_retries=0)
+    messages = [{"role": "user", "content": "x"}]
+    list(client.chat.completions.create(model="m", messages=messages, stream=True))
+    (span,) = telemetry.spans()
+    assert span.attributes["gen_ai.usage.input_tokens"] > 0
+    counts = [
+        point.sum
+        for name, points in telemetry.metrics().items()
+        if name.endswith("_tokens")
+        for point in points
+    ]
+    # OpenTelemetry's package records none as zero.
+    assert counts == [0, 0]
 
 
 def test_chat_stream_read_to_the_end_or_failing(telemetry, server):

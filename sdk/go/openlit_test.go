@@ -273,7 +273,7 @@ func TestSwitchedOffForAll(t *testing.T) {
 
 func TestLeftAlone(t *testing.T) {
 	server := newBackend(t)
-	t.Setenv("OPENLIT_DISABLED_INSTRUMENTORS", "openai")
+	t.Setenv("OPENLIT_DISABLED_INSTRUMENTORS", "openai,http")
 	must(t, Init(Config{OTLPEndpoint: server.URL, DisablePricingFetch: true, DisableMetrics: true}))
 	ask(t, context.Background(), HTTPClient(), server.URL)
 	must(t, Shutdown(context.Background()))
@@ -289,7 +289,8 @@ func TestDefaultTransport(t *testing.T) {
 	ask(t, context.Background(), http.DefaultClient, server.URL)
 	ask(t, WithAttributes(context.Background()), HTTPClient(), server.URL)
 	must(t, Shutdown(context.Background()))
-	if len(server.spans) != 2 {
+	// Each is the call to the model, and its HTTP request.
+	if len(server.spans) != 4 {
 		t.Errorf("got %d spans for two calls", len(server.spans))
 	}
 	if http.DefaultTransport != original {

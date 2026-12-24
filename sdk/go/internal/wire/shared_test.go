@@ -26,6 +26,8 @@ func record(t *testing.T, prices genai.PriceTable, change ...func(*genai.Setting
 		Tracer:  sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)).Tracer(genai.ScopeName),
 		Meter:   noop.Meter{},
 		Pricing: &genai.Pricing{}, CaptureContent: true,
+		// These tests look at the spans of the API calls.
+		Skip: map[string]bool{"http": true},
 	}
 	settings.Pricing.Set(prices)
 	for _, apply := range change {

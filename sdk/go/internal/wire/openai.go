@@ -41,6 +41,9 @@ func azureDeployment(path string) string {
 
 func openaiChat(call *exchange) {
 	call.startChat(genai.KindInference, openai, genai.Chat, call.body)
+	if call.op != nil && strings.HasSuffix(call.provider, openai) {
+		call.op.Set(semconv.OpenAIAPITypeChatCompletions)
+	}
 	call.reader = newChatReader(nil)
 }
 

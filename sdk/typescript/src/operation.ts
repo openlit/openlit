@@ -122,9 +122,13 @@ export function failure(error: unknown): InvocationError {
   return typeof message === 'string' && message ? { statusDescription: message } : {};
 }
 
-export function errorTypeOf(error: (Error & { code?: unknown }) | undefined): string {
+/** The provider's own code if it gave one, as in the other SDKs, or else the error's name. */
+export function errorTypeOf(
+  error: (Error & { code?: unknown; type?: unknown }) | undefined
+): string {
   if (!error) return '_OTHER';
   if (error.code != null && error.code !== '') return String(error.code);
+  if (typeof error.type === 'string' && error.type) return error.type;
   return error.name && error.name !== 'Error' ? error.name : error.constructor.name || '_OTHER';
 }
 

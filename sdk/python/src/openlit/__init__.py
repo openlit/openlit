@@ -52,6 +52,7 @@ def init(
     custom_metrics_attributes: Mapping[str, Any] | None = None,
     disabled_instrumentors: list[str] | None = None,
     pricing_json: str | None = None,
+    disable_token_estimates: bool | None = None,
     disable_batch: bool | None = None,
     disable_metrics: bool | None = None,
     disable_events: bool | None = None,
@@ -83,6 +84,8 @@ def init(
             of different values low.
         disabled_instrumentors: Libraries to leave alone, such as ["httpx"].
         pricing_json: File or URL with your own model prices.
+        disable_token_estimates: Record no token counts for calls whose provider
+            gives none. By default they are estimated from the text.
         disable_batch: Export each span as it ends. Slow; for debugging.
         disable_metrics: Record no metrics.
         disable_events: Record no events, including exceptions.
@@ -158,8 +161,11 @@ def init(
 
     _upstream.apply()
     pricing.load(config.get("pricing_json"))
+    estimates = not config.get("disable_token_estimates")
     tracer_provider.add_span_processor(
-        OpenLITSpanProcessor(pricing, custom, cost_histogram, limit, redactor)
+        OpenLITSpanProcessor(
+            pricing, custom, cost_histogram, limit, redactor, estimates
+        )
     )
     options: dict[str, Any] = {
         "tracer_provider": tracer_provider,
@@ -168,8 +174,11 @@ def init(
         "content_capturing_mode": mode,
         "capture_parameters": bool(config.get("capture_db_parameters")),
     }
-    if redactor is not None or mode is ContentCapturingMode.NO_CONTENT:
-        options["completion_hook"] = ContentHook(redactor)
+    if redactor is not None or mode in (
+        ContentCapturingMode.NO_CONTENT,
+        ContentCapturingMode.EVENT_ONLY,
+    ):
+        options["completion_hook"] = ContentHook(redactor, estimates)
     _registry.instrument(disabled, options)
     if not config.get("disable_metrics"):
         _collect_host_metrics(config, meter_provider)

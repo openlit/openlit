@@ -4,5 +4,5 @@
 set -e
 cd "$(dirname "$0")/../.."
 for sdk in sdk/python/src/openlit sdk/go/internal/genai; do
-  cp assets/pricing.json sdk/shared/redaction.json "$sdk/"
+  cp assets/pricing.json sdk/shared/redaction.json sdk/shared/tokens.json "$sdk/"
 done

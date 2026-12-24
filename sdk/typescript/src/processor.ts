@@ -16,8 +16,11 @@ import { scopedAttributes } from './context';
 import { takeHourInCache, type Pricing } from './pricing';
 import {
   completeFinishReasons,
+  nameAgent,
   recordMissingMetrics,
   secondsOf,
+  tidyStrands,
+  unsetSuccess,
   useCurrentForm,
   useCurrentNames,
 } from './native';
@@ -50,12 +53,15 @@ import {
   GEN_AI_MEMORY_QUERY_TEXT,
   GEN_AI_MEMORY_RECORDS,
   GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
+  GEN_AI_RESPONSE_CACHED,
   GEN_AI_USAGE_COST,
   GEN_AI_USAGE_COST_CURRENCY,
   OPENLIT_AGENT_VERSION_HASH,
   OPENLIT_FUNCTION_ARGS,
   OPENLIT_FUNCTION_RESULT,
+  OPENLIT_USAGE_ESTIMATED,
 } from './semconv';
+import { estimateTokens } from './tokens';
 import {
   enclosingAgent,
   enclosingConversation,
@@ -90,7 +96,10 @@ const METRIC_ATTRIBUTES = [
   ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_RESPONSE_MODEL,
   ATTR_GEN_AI_AGENT_NAME,
+  OPENLIT_USAGE_ESTIMATED,
 ];
+/** Its agent has the totals, which count much that its calls do not show. */
+const COUNTED_BY_AGENT = 'openlit.instrumentation.claude-agent-sdk';
 
 export interface ProcessorOptions {
   pricing: Pricing;
@@ -98,6 +107,8 @@ export interface ProcessorOptions {
   costHistogram?: Histogram;
   captureContent?: boolean;
   maxContentLength?: number;
+  /** Fill in token counts the provider did not give. On by default. */
+  estimateTokens?: boolean;
   redactor?: Redactor;
   /** Records the metrics some libraries leave out. */
   handler?: TelemetryHandler;
@@ -121,6 +132,8 @@ export class OpenLITSpanProcessor implements SpanProcessor {
   /** The SDK calls this before any exporter sees the span. */
   onEnding(span: Span): void {
     try {
+      tidyStrands(span);
+      unsetSuccess(span);
       runBeforeEnd(span);
     } catch (error) {
       diag.debug(`openlit: could not complete span ${span.name}`, error);
@@ -167,13 +180,16 @@ export class OpenLITSpanProcessor implements SpanProcessor {
       span.setAttribute(GEN_AI_AGENT_INVOCATION_ROOT, true);
     }
     if (MODEL_CALLS.has(operation) || operation === 'invoke_agent') addVersionHash(span);
-    this.addCost(span, attributes, operation, agent, cacheWrite1h);
+    if (operation === 'invoke_agent') nameAgent(span);
     if (ANSWERS.has(operation)) completeFinishReasons(span, operation);
     if (MODEL_CALLS.has(operation) || operation === 'embeddings') {
       useCurrentForm(span, operation);
       const name = agent?.[ATTR_GEN_AI_AGENT_NAME] as string | undefined;
       if (this.options.handler) recordMissingMetrics(this.options.handler, span, name);
     }
+    // The conventions want no estimates in the token metrics.
+    if (this.options.estimateTokens !== false && MODEL_CALLS.has(operation)) addEstimates(span);
+    this.addCost(span, attributes, operation, agent, cacheWrite1h);
     if (this.options.handler) this.addAgentMetrics(this.options.handler, span, operation, agent);
     const result = attributes[ATTR_GEN_AI_TOOL_CALL_RESULT];
     if (result !== undefined) {
@@ -244,7 +260,8 @@ export class OpenLITSpanProcessor implements SpanProcessor {
     span.setAttribute(GEN_AI_USAGE_COST_CURRENCY, 'USD');
     if (!this.options.costHistogram) return;
     const labels = pick(attributes, METRIC_ATTRIBUTES);
-    labels[ATTR_GEN_AI_AGENT_NAME] ??= agent?.[ATTR_GEN_AI_AGENT_NAME];
+    const name = attributes[ATTR_GEN_AI_AGENT_NAME] ?? agent?.[ATTR_GEN_AI_AGENT_NAME];
+    if (name) labels[ATTR_GEN_AI_AGENT_NAME] = name;
     this.options.costHistogram.record(cost, labels);
   }
 
@@ -325,6 +342,30 @@ function truncate(value: unknown, limit: number): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [key, truncate(item, limit)])
   );
+}
+
+/** Fill in token counts the provider did not give. */
+function addEstimates(span: Span): void {
+  const { attributes } = span;
+  const input = attributes[ATTR_GEN_AI_USAGE_INPUT_TOKENS];
+  const output = attributes[ATTR_GEN_AI_USAGE_OUTPUT_TOKENS];
+  if (input !== undefined && output !== undefined) return;
+  if (attributes[GEN_AI_USAGE_COST] !== undefined || attributes[GEN_AI_RESPONSE_CACHED]) return;
+  if (span.instrumentationScope.name === COUNTED_BY_AGENT) return;
+  const model = attributes[ATTR_GEN_AI_REQUEST_MODEL] ?? attributes[ATTR_GEN_AI_RESPONSE_MODEL];
+  const tokens = estimateTokens({
+    model: model as string | undefined,
+    input: attributes[ATTR_GEN_AI_INPUT_MESSAGES],
+    output: attributes[ATTR_GEN_AI_OUTPUT_MESSAGES],
+    instructions: attributes[ATTR_GEN_AI_SYSTEM_INSTRUCTIONS],
+    tools: attributes[ATTR_GEN_AI_TOOL_DEFINITIONS],
+  });
+  if (!tokens) return;
+  span.setAttributes({
+    [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: (input as number | undefined) ?? tokens.input,
+    [ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]: (output as number | undefined) ?? tokens.output,
+    [OPENLIT_USAGE_ESTIMATED]: true,
+  });
 }
 
 /** Record the fingerprint of the agent definition behind a call. */

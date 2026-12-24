@@ -1,6 +1,6 @@
 """Microsoft Agent Framework: agents, model calls and tools, by its own telemetry.
 
-It already follows the GenAI conventions, so this points it at our providers
+It already follows the GenAI conventions, so this points it at our provider
 and content setting, and keeps other integrations from recording the same calls.
 """
 
@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from opentelemetry.context import attach, detach, set_value
+from opentelemetry.metrics import NoOpMeterProvider
 from opentelemetry.semconv._incubating.attributes import mcp_attributes as MCP
 from opentelemetry.trace import Span
 from opentelemetry.util.genai.invocation import (
@@ -16,10 +17,12 @@ from opentelemetry.util.genai.invocation import (
     EmbeddingData,
 )
 
+from openlit import _native
 from openlit._integration import Integration, NativeCall
 from openlit.instrumentation.mcp import BorrowedSpan, open_span
 
 _MODULE = "agent_framework.observability"
+_SCOPE = "agent_framework"
 
 
 class AgentFrameworkInstrumentor(Integration):
@@ -44,9 +47,10 @@ class AgentFrameworkInstrumentor(Integration):
 
         if provider := kwargs.get("tracer_provider"):
             self.wrap(_MODULE, "get_tracer", _from(provider.get_tracer))
-        if provider := kwargs.get("meter_provider"):
-            self.wrap(_MODULE, "get_meter", _from(provider.get_meter))
-            self.wrap("agent_framework._tools", "get_meter", _from(provider.get_meter))
+        # Its metrics have older names, so ours replace them.
+        for module in (_MODULE, "agent_framework._tools"):
+            self.wrap(module, "get_meter", _from(NoOpMeterProvider().get_meter))
+        _native.adopt(_SCOPE, self.handler)
         self.wrap(_MODULE, "ChatTelemetryLayer.get_response", _model_call)
         self.wrap(_MODULE, "EmbeddingTelemetryLayer.get_embeddings", _embed)
         self.wrap("agent_framework._mcp", "create_mcp_client_span", _mcp_span)
@@ -56,6 +60,7 @@ class AgentFrameworkInstrumentor(Integration):
         from agent_framework import observability
 
         super()._uninstrument(**kwargs)
+        _native.release(_SCOPE)
         for name, value in self._previous.items():
             setattr(observability.OBSERVABILITY_SETTINGS, name, value)
 
@@ -64,7 +69,7 @@ def _from(factory: Any) -> Any:
     """Get a tracer or meter from our provider instead of the global one."""
 
     def wrapper(_wrapped, _instance, args, kwargs):
-        return factory(*(args or ("agent_framework",)), **kwargs)
+        return factory(*(args or (_SCOPE,)), **kwargs)
 
     return wrapper
 

@@ -21,6 +21,10 @@ import (
 // ScopeName is the instrumentation scope of everything recorded here.
 const ScopeName = "openlit"
 
+// SchemaURL is the version of the GenAI conventions that is followed. They are versioned
+// apart from the general ones.
+const SchemaURL = "https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"
+
 // Settings is what Init decided.
 type Settings struct {
 	Tracer trace.Tracer
@@ -33,6 +37,8 @@ type Settings struct {
 	MaxContentLength    int
 	CaptureDBParameters bool
 	MetricAttributes    []attribute.KeyValue
+	// DisableTokenEstimates leaves out token counts that a provider does not give.
+	DisableTokenEstimates bool
 	// Skip has the providers and databases to leave alone.
 	Skip map[string]bool
 
@@ -290,8 +296,8 @@ func (o *Operation) Progress() {
 	if !o.native {
 		return
 	}
-	o.setUsage()
-	o.addCost()
+	o.setUsage(o.Usage)
+	o.addCost(o.Usage)
 	o.span.SetAttributes(append(o.final(), semconv.GenAIResponseFinishReasons("interrupted"))...)
 	// It is counted anew at the end.
 	delete(o.attributes, UsageCost)
@@ -379,16 +385,21 @@ func (o *Operation) finish(err error) {
 		}
 	}
 	o.setFinishReasons()
-	o.setUsage()
+	// The conventions want no estimates in the token metrics, so o.Usage stays as it is.
+	usage, estimated := o.estimate()
+	if estimated {
+		o.Set(UsageEstimated.Bool(true))
+	}
+	o.setUsage(usage)
 	if isModelCall(o.operation) || o.kind == KindAgent || o.kind == KindRemoteAgent {
 		o.setVersionHash()
 	}
-	cost := o.addCost()
+	cost := o.addCost(usage)
 	attributes := o.final()
 	if o.native && !o.Answered {
 		// The client may well try again, on the same span. It knows how that ends.
 		attributes = slices.DeleteFunc(attributes, func(item attribute.KeyValue) bool {
-			return item.Key == semconv.ErrorTypeKey || item.Key == semconv.GenAIResponseFinishReasonsKey
+			return item.Key == semconv.ErrorTypeKey
 		})
 	}
 	o.span.SetAttributes(attributes...)
@@ -420,18 +431,20 @@ func (o *Operation) setFinishReasons() {
 	o.Set(semconv.GenAIResponseFinishReasons(reasons...))
 }
 
-func (o *Operation) setUsage() {
+func (o *Operation) setUsage(usage Usage) {
 	for _, item := range []struct {
 		key    attribute.Key
 		tokens *int64
 	}{
-		{semconv.GenAIUsageInputTokensKey, o.Usage.Input},
-		{semconv.GenAIUsageOutputTokensKey, o.Usage.Output},
-		{semconv.GenAIUsageCacheReadInputTokensKey, o.Usage.CacheRead},
-		{CacheWriteTokens, o.Usage.CacheWrite},
-		{semconv.GenAIUsageReasoningOutputTokensKey, o.Usage.Reasoning},
+		{semconv.GenAIUsageInputTokensKey, usage.Input},
+		{semconv.GenAIUsageOutputTokensKey, usage.Output},
+		{semconv.GenAIUsageCacheReadInputTokensKey, usage.CacheRead},
+		{CacheWriteTokens, usage.CacheWrite},
+		{semconv.GenAIUsageReasoningOutputTokensKey, usage.Reasoning},
 	} {
-		if item.tokens != nil {
+		// The conventions want the parts of a total only when there are any.
+		isTotal := item.key == semconv.GenAIUsageInputTokensKey || item.key == semconv.GenAIUsageOutputTokensKey
+		if item.tokens != nil && (isTotal || *item.tokens != 0) {
 			o.Set(item.key.Int64(*item.tokens))
 		}
 	}
@@ -471,18 +484,18 @@ func (o *Operation) setVersionHash() {
 
 func (o *Operation) text(key attribute.Key) string { return o.attributes[key].AsString() }
 
-func (o *Operation) addCost() *float64 {
+func (o *Operation) addCost(usage Usage) *float64 {
 	var cost *float64
 	if value, ok := o.attributes[UsageCost]; ok {
 		// Images, speech and video are priced where they are recorded.
 		number := value.AsFloat64()
 		cost = &number
-	} else if o.settings.Pricing != nil && (o.Usage.Input != nil || o.Usage.Output != nil) {
+	} else if o.settings.Pricing != nil && (usage.Input != nil || usage.Output != nil) {
 		models := []string{o.text(semconv.GenAIRequestModelKey), o.text(semconv.GenAIResponseModelKey)}
 		if o.kind == KindEmbeddings {
-			cost = o.settings.Pricing.Embedding(count(o.Usage.Input), models...)
+			cost = o.settings.Pricing.Embedding(count(usage.Input), models...)
 		} else if isModelCall(o.operation) {
-			cost = o.settings.Pricing.Chat(o.Usage, models...)
+			cost = o.settings.Pricing.Chat(usage, models...)
 		}
 	}
 	if cost != nil {

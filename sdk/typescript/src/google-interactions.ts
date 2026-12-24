@@ -10,6 +10,7 @@ import {
   setTools,
   text,
   toolCall,
+  toolDefinitions,
   type Inference,
   type RemoteAgent,
 } from './chat';
@@ -233,7 +234,7 @@ export function interactionPatches(on: Patch['on'], client: Client): Patch[] {
       finishReasons: reason ? [reason] : undefined,
       output: messageOf(parts),
       system: interaction?.system_instruction ? content(interaction.system_instruction) : undefined,
-      tools: interaction?.tools,
+      tools: toolDefinitions(interaction?.tools),
     });
   };
   const get: Patch<Operation> = {

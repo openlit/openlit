@@ -6,7 +6,7 @@
  */
 import type { MessagePart, OutputMessages } from '@opentelemetry/genai-util';
 import { ATTR_SERVER_ADDRESS, ATTR_SERVER_PORT } from '@opentelemetry/semantic-conventions';
-import { toolDefinitions } from './chat';
+import type { ToolDefinition } from './chat';
 import type { Call } from './integration';
 import { CLIENT_DURATION } from './memory';
 import type { Operation } from './operation';
@@ -59,7 +59,7 @@ export interface Fetched {
   finishReasons?: string[];
   output?: OutputMessages;
   system?: MessagePart[];
-  tools?: unknown;
+  tools?: ToolDefinition[];
 }
 
 const json = (value: unknown[] | undefined) => (value?.length ? JSON.stringify(value) : undefined);
@@ -74,6 +74,6 @@ export function finishFetch(invocation: Operation, fetched: Fetched): void {
       : undefined,
     [ATTR_GEN_AI_OUTPUT_MESSAGES]: json(fetched.output),
     [ATTR_GEN_AI_SYSTEM_INSTRUCTIONS]: json(fetched.system),
-    [ATTR_GEN_AI_TOOL_DEFINITIONS]: json(toolDefinitions(fetched.tools)),
+    [ATTR_GEN_AI_TOOL_DEFINITIONS]: json(fetched.tools),
   });
 }

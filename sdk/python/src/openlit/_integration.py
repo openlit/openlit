@@ -36,7 +36,7 @@ from opentelemetry.util.genai.stream import (
     AsyncStreamWrapper,
     SyncStreamWrapper,
 )
-from opentelemetry.util.genai.utils import get_signature
+from opentelemetry.util.genai.utils import fq_exception_type, get_signature
 from wrapt import (
     ObjectProxy,
     register_post_import_hook,
@@ -47,6 +47,15 @@ logger = logging.getLogger(__name__)
 
 # What the GenAI conventions advise for the duration of an operation, in seconds.
 DURATION_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
+
+
+def error_code(error: Any) -> str | None:
+    """Return the name a provider gave an error, which is the same in every SDK."""
+    for name in ("code", "type"):
+        code = getattr(error, name, None)
+        if isinstance(code, str) and code:
+            return code
+    return None
 
 
 class Invocation(Protocol):
@@ -455,9 +464,7 @@ class SpanInvocation:
         """End the span with an error."""
         if self._finished:
             return
-        kind = type(error)
-        module = "" if kind.__module__ == "builtins" else f"{kind.__module__}."
-        self.set(ERROR_TYPE, f"{module}{kind.__qualname__}")
+        self.set(ERROR_TYPE, error_code(error) or fq_exception_type(error))
         self.span.record_exception(error)
         self.span.set_status(Status(StatusCode.ERROR, str(error)))
         self.stop()

@@ -102,9 +102,7 @@ func (c Config) tracerProvider(
 			failed("traces", err)
 			continue
 		}
-		if processor.Redactor != nil {
-			exporter = genai.Exporter{SpanExporter: exporter, Redactor: processor.Redactor}
-		}
+		exporter = genai.Exporter{SpanExporter: exporter, Redactor: processor.Redactor}
 		if c.DisableBatch || name == console {
 			options = append(options, sdktrace.WithSyncer(exporter))
 		} else {

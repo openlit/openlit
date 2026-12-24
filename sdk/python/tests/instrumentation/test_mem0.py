@@ -71,6 +71,7 @@ def test_operations(config, telemetry):
     ]
     add, search, get, *_, delete, delete_all = spans
     assert add.attributes["gen_ai.memory.store.id"] == "people"
+    assert add.attributes["gen_ai.provider.name"] == "mem0"
     assert add.attributes["gen_ai.memory.record.count"] == 1
     assert add.attributes["gen_ai.memory.records"][0]["content"] == "Likes tea"
     assert search.attributes["gen_ai.memory.query.text"] == "What do I drink?"

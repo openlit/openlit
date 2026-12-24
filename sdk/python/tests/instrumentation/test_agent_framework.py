@@ -3,6 +3,7 @@
 import pytest
 import weather_agent
 from opentelemetry.instrumentation.genai.openai import OpenAIInstrumentor
+from opentelemetry.trace import SpanKind
 from opentelemetry.util.genai.types import ContentCapturingMode
 from weather_agent import by_operation, check_mcp_execution, tree, weather
 
@@ -60,7 +61,12 @@ async def test_run(agent, telemetry):
     assert "gen_ai.usage.cost" not in run.attributes
     (tool,) = by_operation(spans, "execute_tool")
     assert "Paris" in str(tool.attributes["gen_ai.tool.call.arguments"])
-    assert "gen_ai.client.operation.duration" in telemetry.metrics()
+    assert "gen_ai.client.inference.duration" in telemetry.metrics()
+    assert tool.attributes["gen_ai.agent.name"] == "helper"
+    chat = by_operation(spans, "chat")[0]
+    assert chat.kind is SpanKind.CLIENT
+    assert chat.attributes["server.address"] == "127.0.0.1"
+    assert list(chat.attributes["gen_ai.response.finish_reasons"]) == ["tool_call"]
 
 
 async def test_stream(agent, telemetry):

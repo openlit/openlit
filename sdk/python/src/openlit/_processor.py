@@ -15,37 +15,37 @@ from opentelemetry.util.genai.completion_hook import (
     load_completion_hook,
 )
 
+from openlit import _native
 from openlit._context import scoped_attributes
 from openlit._pricing import Pricing
 from openlit._redact import Redactor
 from openlit._semconv import (
     GEN_AI_MEMORY_QUERY_TEXT,
     GEN_AI_MEMORY_RECORDS,
+    GEN_AI_RESPONSE_CACHED,
+    GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
     GEN_AI_USAGE_COST,
     GEN_AI_USAGE_COST_CURRENCY,
+    MODEL_CALLS,
     OPENLIT_AGENT_VERSION_HASH,
     OPENLIT_FUNCTION_ARGS,
     OPENLIT_FUNCTION_KWARGS,
     OPENLIT_FUNCTION_RESULT,
+    OPENLIT_USAGE_ESTIMATED,
 )
-from openlit._upstream import active_agent, redact_events, redact_status
+from openlit._tokens import estimate
+from openlit._upstream import (
+    active_agent,
+    redact_events,
+    redact_status,
+    unset_success,
+)
 from openlit._versioning import agent_version_hash
 
 logger = logging.getLogger(__name__)
 
-_CACHE_WRITE_TOKENS = "gen_ai.usage.cache_write.input_tokens"
 _Operation = GenAI.GenAiOperationNameValues
 
-# Only spans that are themselves a model call. Agent and workflow spans carry the
-# totals of the calls beneath them, so pricing those would count the cost twice.
-MODEL_CALLS = frozenset(
-    {
-        _Operation.CHAT.value,
-        _Operation.TEXT_COMPLETION.value,
-        _Operation.GENERATE_CONTENT.value,
-        "realtime_inference",
-    }
-)
 _EMBEDDINGS = _Operation.EMBEDDINGS.value
 _VERSIONED = MODEL_CALLS | {_Operation.INVOKE_AGENT.value}
 _METRIC_ATTRIBUTES = (
@@ -54,7 +54,10 @@ _METRIC_ATTRIBUTES = (
     GenAI.GEN_AI_REQUEST_MODEL,
     GenAI.GEN_AI_RESPONSE_MODEL,
     GenAI.GEN_AI_AGENT_NAME,
+    OPENLIT_USAGE_ESTIMATED,
 )
+# Its agent has the totals, which count much that its calls do not show.
+_COUNTED_BY_AGENT = "openlit.instrumentation.claude_agent_sdk"
 _CONTENT = (
     GenAI.GEN_AI_INPUT_MESSAGES,
     GenAI.GEN_AI_OUTPUT_MESSAGES,
@@ -81,8 +84,10 @@ class OpenLITSpanProcessor(SpanProcessor):
         cost_histogram: Histogram | None = None,
         max_content_length: int | None = None,
         redactor: Redactor | None = None,
+        estimates: bool = True,
     ) -> None:
         self._pricing = pricing
+        self._estimates = estimates
         self._redactor = redactor
         self._cost_histogram = cost_histogram
         self._max_content_length = max_content_length
@@ -93,6 +98,7 @@ class OpenLITSpanProcessor(SpanProcessor):
             span.set_attributes(self.custom_attributes)
         if scoped := scoped_attributes(parent_context):
             span.set_attributes(scoped)  # type: ignore[arg-type]
+        _native.begin(span, parent_context)
         # For the cost metric: conventions keep it off the model call's span.
         if self._cost_histogram is not None and (name := active_agent(parent_context)):
             span._openlit_agent = name  # type: ignore[attr-defined]
@@ -113,10 +119,22 @@ class OpenLITSpanProcessor(SpanProcessor):
 
     def _enrich(self, span: Span, attributes: Mapping, operation: str) -> None:
         try:
+            unset_success(span)
+            _native.complete(span)
             if operation in _VERSIONED:
                 add_version_hash(span)
             if operation in MODEL_CALLS:
                 _complete_finish_reasons(span, attributes)
+            # The conventions want no estimates in the token metrics.
+            _native.measure(span)
+            if self._estimates and operation in MODEL_CALLS:
+                add_token_estimates(
+                    span,
+                    attributes.get(GenAI.GEN_AI_INPUT_MESSAGES),
+                    attributes.get(GenAI.GEN_AI_OUTPUT_MESSAGES),
+                    attributes.get(GenAI.GEN_AI_SYSTEM_INSTRUCTIONS),
+                    attributes.get(GenAI.GEN_AI_TOOL_DEFINITIONS),
+                )
             # An agent only has a cost of its own when its runtime reported one
             # because the calls beneath it cannot be priced.
             if (
@@ -173,7 +191,7 @@ class OpenLITSpanProcessor(SpanProcessor):
             input_tokens=input_tokens or 0,
             output_tokens=output_tokens or 0,
             cache_read_tokens=get(GenAI.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS) or 0,
-            cache_write_tokens=get(_CACHE_WRITE_TOKENS)
+            cache_write_tokens=get(GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS)
             or get(GenAI.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS)
             or 0,
             hour_cache_write_tokens=getattr(span, "_openlit_hour_cache_write", 0),
@@ -256,6 +274,27 @@ def add_version_hash(
     )
 
 
+def add_token_estimates(
+    span: Any, given: Any, said: Any, instructions: Any, tools: Any
+) -> None:
+    """Fill in token counts the provider did not give."""
+    counts = (GenAI.GEN_AI_USAGE_INPUT_TOKENS, GenAI.GEN_AI_USAGE_OUTPUT_TOKENS)
+    get = span.attributes.get
+    missing = [name for name in counts if get(name) is None]
+    if (
+        not missing
+        or GEN_AI_USAGE_COST in span.attributes
+        or get(GEN_AI_RESPONSE_CACHED)
+        or span.instrumentation_scope.name == _COUNTED_BY_AGENT
+    ):
+        return
+    model = get(GenAI.GEN_AI_REQUEST_MODEL) or get(GenAI.GEN_AI_RESPONSE_MODEL)
+    if tokens := estimate(model, given, said, instructions, tools):
+        known = dict(zip(counts, tokens, strict=True))
+        span.set_attributes({name: known[name] for name in missing})
+        span.set_attribute(OPENLIT_USAGE_ESTIMATED, True)
+
+
 def _system_messages(messages: Any) -> list[Any]:
     """Find instructions sent as part of the chat history."""
     if not isinstance(messages, Sequence) or isinstance(messages, str):
@@ -271,12 +310,15 @@ def _system_messages(messages: Any) -> list[Any]:
 class ContentHook(CompletionHook):
     """Stands in front of the hook the app chose, which gets prompts and responses.
 
-    With content capture off the span holds no prompt, so the fingerprint has to
-    be taken from the call. Only the hash is kept.
+    With content capture off the span holds no prompt, so the fingerprint and
+    missing token counts have to be taken from the call. Only those are kept.
     """
 
-    def __init__(self, redactor: Redactor | None = None) -> None:
+    def __init__(
+        self, redactor: Redactor | None = None, estimates: bool = True
+    ) -> None:
         self._redactor = redactor
+        self._estimates = estimates
         self._next = load_completion_hook()
 
     def on_completion(self, **kwargs: Any) -> None:
@@ -292,6 +334,9 @@ class ContentHook(CompletionHook):
                 instructions or _system_messages(messages),
                 kwargs.get("tool_definitions"),
             )
+        if self._estimates and operation in MODEL_CALLS:
+            names = ("inputs", "outputs", "system_instruction", "tool_definitions")
+            add_token_estimates(span, *map(kwargs.get, names))
         if self._redactor is not None:
             for key in ("inputs", "outputs", "system_instruction"):
                 if key in kwargs:

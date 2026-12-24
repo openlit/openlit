@@ -198,6 +198,11 @@ def _send(call: Call) -> Any:
     return _start(call, SpanKind.CLIENT, request.method, request.params, version)
 
 
+def _discover(call: Call) -> Any:
+    version = call.params["version"]
+    return _start(call, SpanKind.CLIENT, "server/discover", None, version)
+
+
 def _receive(call: Call) -> Any:
     # pylint: disable=import-outside-toplevel
     from mcp.shared._otel import extract_trace_context
@@ -238,6 +243,7 @@ class MCPInstrumentor(Integration):
     requires = ("mcp >= 2.3.0",)
     patches = [
         Patch("mcp.client.session", "ClientSession.send_request", _send, _finish),
+        Patch("mcp.client.session", "ClientSession.send_discover", _discover),
         Patch(
             "mcp.server._otel", "OpenTelemetryMiddleware.__call__", _receive, _finish
         ),

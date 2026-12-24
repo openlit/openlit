@@ -366,7 +366,7 @@ func TestErrors(t *testing.T) {
 	if len(ended) != 2 {
 		t.Fatalf("%d spans", len(ended))
 	}
-	if got := recorded(ended[0])["error.type"]; got != "429" || ended[0].Status().Description != "Slow down" {
+	if got := recorded(ended[0])["error.type"]; got != "rate_limit" || ended[0].Status().Description != "Slow down" {
 		t.Errorf("got %v, %v", got, ended[0].Status())
 	}
 	if got := recorded(ended[1])["error.type"]; got == nil || ended[1].Status().Code != codes.Error {
@@ -573,6 +573,29 @@ func TestBodyReadOnce(t *testing.T) {
 	_ = response.Body.Close()
 	if server.sentBody != question || request.Body != original || len(spans.Ended()) != 1 {
 		t.Errorf("sent %q, recorded %d", server.sentBody, len(spans.Ended()))
+	}
+}
+
+// Every request is an HTTP span too, below the call it makes, and only once.
+func TestHTTPSpans(t *testing.T) {
+	spans := record(t, genai.PriceTable{}, func(settings *genai.Settings) { settings.Skip = nil })
+	request, _ := http.NewRequest(http.MethodPost, openaiURL, strings.NewReader(question))
+	response, err := (&Transport{Base: &Transport{Base: responds(`{"choices":[]}`)}}).RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+	ended := spans.Ended()
+	if len(ended) != 2 {
+		t.Fatalf("%d spans", len(ended))
+	}
+	sent, call := ended[0], ended[1]
+	if sent.Name() != http.MethodPost || sent.Parent().SpanID() != call.SpanContext().SpanID() {
+		t.Errorf("got %q below %q", sent.Name(), call.Name())
+	}
+	if got := recorded(sent); got["http.response.status_code"] != 200.0 || got["url.full"] != openaiURL {
+		t.Errorf("got %v", got)
 	}
 }
 
