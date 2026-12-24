@@ -50,6 +50,12 @@ jobs:
         run: go vet ./...
       - name: Run tests
         run: go test -race ./...
+      # A client may need a later Go than the SDK does.
+      - name: Set up Go for real clients
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go/tests/go.mod
+          cache: false
       # The real clients of providers, which talk to answers kept in the tests.
       - name: Run tests with real clients
         working-directory: sdk/go/tests

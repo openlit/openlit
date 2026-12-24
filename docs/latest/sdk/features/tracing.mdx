@@ -181,7 +181,7 @@ truncation, preserving values such as `False`, `0`, and structured results.
 @openlit.trace
 def generate_one_liner():
     completion = client.chat.completions.create(
-        model="gpt-3.5-turbo",
+        model="gpt-6-luna",
         messages=[
             {
                 "role": "system",
@@ -221,7 +221,7 @@ await openlit.startTrace("<GIVE_TRACE_A_NAME>", async (span) => {
 @openlit.trace
 def generate_one_liner():
     completion = client.chat.completions.create(
-        model="gpt-3.5-turbo",
+        model="gpt-6-luna",
         messages=[
             {
                 "role": "system",
@@ -233,7 +233,7 @@ def generate_one_liner():
 def guess_one_liner(one_liner: str):
     with openlit.start_trace("Guess One-liner") as trace:
         completion = client.chat.completions.create(
-            model="gpt-3.5-turbo",
+            model="gpt-6-luna",
             messages=[
                 {
                     "role": "user",

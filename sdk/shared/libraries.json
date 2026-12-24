@@ -38,8 +38,7 @@
     "strands",
     "together",
     "transformers",
-    "typesafe",
-    "vertexai"
+    "typesafe"
   ],
   "python_only": {
     "ag2": "has no JavaScript package",

@@ -80,7 +80,6 @@ func TestNames(t *testing.T) {
 	load(t, "names.json", &names)
 	ours := []string{
 		string(UsageCost), string(UsageCostCurrency), string(AgentVersionHash), string(FunctionArgs), string(FunctionResult),
-		string(UsageEstimated),
 	}
 	slices.Sort(ours)
 	if want := slices.Sorted(maps.Values(names.Attributes)); !slices.Equal(ours, want) {
@@ -108,32 +107,27 @@ func TestTokenEstimates(t *testing.T) {
 		Expected      *counts
 	}
 	load(t, "cases/tokens.json", &cases)
-	for _, disabled := range []bool{false, true} {
-		spans := record(t, Settings{DisableTokenEstimates: disabled})
-		for _, item := range cases {
-			op := Start(context.Background(), KindInference, Chat, item.Model, semconv.GenAIRequestModel(item.Model))
-			op.System, op.Input, op.Output, op.Tools = item.Instructions, item.Input, item.Output, item.Tools
-			op.Usage.Input = item.Known.Input
-			op.End(nil)
-			ended := spans.Ended()
-			found := attributesOf(ended[len(ended)-1])
-			want, estimated := item.Known, !disabled && item.Expected != nil
-			if estimated {
-				want = *item.Expected
+	spans := record(t, Settings{})
+	for _, item := range cases {
+		op := Start(context.Background(), KindInference, Chat, item.Model, semconv.GenAIRequestModel(item.Model))
+		op.System, op.Input, op.Output, op.Tools = item.Instructions, item.Input, item.Output, item.Tools
+		op.Usage.Input = item.Known.Input
+		op.End(nil)
+		ended := spans.Ended()
+		found := attributesOf(ended[len(ended)-1])
+		want := item.Known
+		if item.Expected != nil {
+			want = *item.Expected
+		}
+		for key, tokens := range map[attribute.Key]*int64{
+			semconv.GenAIUsageInputTokensKey: want.Input, semconv.GenAIUsageOutputTokensKey: want.Output,
+		} {
+			if value, ok := found[key]; ok != (tokens != nil) || ok && value.AsInt64() != *tokens {
+				t.Errorf("%s: %s is %v, want %v", item.Name, key, value.AsInt64(), Encode(tokens))
 			}
-			for key, tokens := range map[attribute.Key]*int64{
-				semconv.GenAIUsageInputTokensKey: want.Input, semconv.GenAIUsageOutputTokensKey: want.Output,
-			} {
-				if value, ok := found[key]; ok != (tokens != nil) || ok && value.AsInt64() != *tokens {
-					t.Errorf("%s, disabled %v: %s is %v, want %v", item.Name, disabled, key, value.AsInt64(), Encode(tokens))
-				}
-			}
-			if found[UsageEstimated].AsBool() != estimated {
-				t.Errorf("%s: estimated is not %v", item.Name, estimated)
-			}
-			if op.Usage.Output != nil {
-				t.Errorf("%s: the metrics would count an estimate", item.Name)
-			}
+		}
+		if op.Usage.Output != nil {
+			t.Errorf("%s: the metrics would count an estimate", item.Name)
 		}
 	}
 }

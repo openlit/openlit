@@ -37,7 +37,7 @@ var (
 	}
 	costLabels = []attribute.Key{
 		semconv.GenAIOperationNameKey, semconv.GenAIProviderNameKey, semconv.GenAIRequestModelKey,
-		semconv.GenAIResponseModelKey, semconv.GenAIAgentNameKey, UsageEstimated,
+		semconv.GenAIResponseModelKey, semconv.GenAIAgentNameKey,
 	}
 	agentLabels = []attribute.Key{
 		semconv.GenAIOperationNameKey, semconv.GenAIRequestModelKey, semconv.GenAIAgentNameKey,

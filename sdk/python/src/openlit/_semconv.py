@@ -13,9 +13,6 @@ from opentelemetry.semconv._incubating.attributes import gen_ai_attributes as Ge
 GEN_AI_USAGE_COST: Final = "gen_ai.usage.cost"
 GEN_AI_USAGE_COST_CURRENCY: Final = "gen_ai.usage.cost.currency"
 
-# Set when the provider gave no token counts, so they and the cost are estimates.
-OPENLIT_USAGE_ESTIMATED: Final = "openlit.usage.estimated"
-
 # Fingerprint of an agent's prompt, tools, model and sampling settings.
 OPENLIT_AGENT_VERSION_HASH: Final = "openlit.agent.version_hash"
 

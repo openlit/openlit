@@ -229,7 +229,6 @@
           "gen_ai.usage.output_tokens": 1,
           "gen_ai.usage.cost": 0.01,
           "gen_ai.usage.cost.currency": "USD",
-          "openlit.usage.estimated": true,
           "gen_ai.input.messages": [
             {
               "role": "user",

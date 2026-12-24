@@ -1,6 +1,6 @@
 """OpenAI methods the upstream instrumentation leaves out.
 
-Images, audio, video, moderation and vector store search. Chat, responses,
+Images, audio, moderation and vector store search. Chat, responses,
 completions and embeddings come from ``opentelemetry-instrumentation-genai-openai``.
 """
 
@@ -15,15 +15,12 @@ from openlit._chat import client_server, get, input_messages, number, text
 from openlit._integration import Call, Integration, Patch
 from openlit._media import (
     finish_transcription,
-    set_cost,
     set_text_output,
     set_tokens,
     start_image,
-    start_media,
     start_speech,
     start_transcription,
 )
-from openlit._pricing import pricing
 
 
 def _provider(instance: Any) -> str:
@@ -82,21 +79,6 @@ class _TranscriptStream:
         finish_transcription(invocation, self._done, self._call)
 
 
-def _start_video(call: Call) -> Any:
-    return start_media(
-        call, _provider(call.instance), "video", prompt=call.params.get("prompt")
-    )
-
-
-def _finish_video(invocation: Any, video: Any, _call: Call) -> None:
-    invocation.response_id = text(get(video, "id"))
-    model = invocation.response_model_name = text(get(video, "model"))
-    try:
-        set_cost(invocation, pricing.video(model, float(get(video, "seconds"))))
-    except (TypeError, ValueError):
-        pass
-
-
 def _start_moderation(call: Call) -> Any:
     invocation = call.handler.inference(
         _provider(call.instance),
@@ -147,7 +129,7 @@ _image = _started_by(start_image)
 
 
 class OpenAIExtrasInstrumentor(Integration):
-    """Records OpenAI images, audio, video, moderation and vector search."""
+    """Records OpenAI images, audio, moderation and vector search."""
 
     name = "openai"
     requires = ("openai >= 1.92.0",)
@@ -165,12 +147,6 @@ class OpenAIExtrasInstrumentor(Integration):
                 )
                 for method in ("generate", "edit")
             ),
-            Patch(
-                f"{_ROOT}.images",
-                f"{kind}Images.create_variation",
-                _image,
-                _finish_image,
-            ),
             Patch(f"{_ROOT}.audio.speech", f"{kind}Speech.create", _speech),
             Patch(
                 f"{_ROOT}.audio.transcriptions",
@@ -184,15 +160,6 @@ class OpenAIExtrasInstrumentor(Integration):
                 f"{kind}Translations.create",
                 _transcription,
                 finish_transcription,
-            ),
-            *(
-                Patch(
-                    f"{_ROOT}.videos",
-                    f"{kind}Videos.{method}",
-                    _start_video,
-                    _finish_video,
-                )
-                for method in ("create", "edit", "extend", "remix")
             ),
             Patch(
                 f"{_ROOT}.moderations",

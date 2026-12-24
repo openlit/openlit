@@ -98,7 +98,6 @@ export const REGISTRY: Record<string, Entry> = {
   together: ours('together', ['together-ai']),
   transformers: ours('transformers', ['@huggingface/transformers']),
   typesafe: ours('typesafe', ['@typesafe-ai/sdk']),
-  vertexai: ours('vertexai', ['@google-cloud/vertexai']),
 
   // Vector databases, ours.
   astra: ours('astra', ['@datastax/astra-db-ts']),

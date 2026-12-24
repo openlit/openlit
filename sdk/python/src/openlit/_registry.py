@@ -115,9 +115,6 @@ REGISTRY: dict[str, Entry] = {
         "transformers", f"{_OURS}.transformers:TransformersInstrumentor"
     ),
     "typesafe": Entry("typesafe_sdk", f"{_OURS}.typesafe:TypeSafeInstrumentor"),
-    "vertexai": Entry(
-        "vertexai.generative_models", f"{_OURS}.vertexai:VertexAIInstrumentor"
-    ),
     "vllm": Entry("vllm.entrypoints.llm", f"{_OURS}.vllm:VLLMInstrumentor"),
     # Databases, from OpenTelemetry.
     "psycopg": Entry("psycopg", f"{_OTEL}.psycopg:PsycopgInstrumentor"),

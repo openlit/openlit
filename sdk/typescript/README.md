@@ -40,7 +40,7 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ Azure AI Inference](https://docs.openlit.io/latest/sdk/integrations/azure-ai-inference) | [✅ LangGraph](https://docs.openlit.io/latest/sdk/integrations/langgraph) | [✅ Milvus](https://docs.openlit.io/latest/sdk/integrations/milvus) | ✅ Koa |
 | [✅ AWS Bedrock](https://docs.openlit.io/latest/sdk/integrations/bedrock) | [✅ LlamaIndex](https://docs.openlit.io/latest/sdk/integrations/llama-index) | [✅ Astra DB](https://docs.openlit.io/latest/sdk/integrations/astradb) | ✅ Hapi |
 | [✅ Google AI Studio](https://docs.openlit.io/latest/sdk/integrations/google-ai-studio) | [✅ Vercel AI SDK](https://docs.openlit.io/latest/sdk/integrations/vercel-ai) | ✅ PostgreSQL | ✅ NestJS |
-| [✅ Google Vertex AI](https://docs.openlit.io/latest/sdk/integrations/vertexai) | [✅ Strands Agents](https://docs.openlit.io/latest/sdk/integrations/strands) |  |  |
+|  | [✅ Strands Agents](https://docs.openlit.io/latest/sdk/integrations/strands) |  |  |
 | [✅ Cohere](https://docs.openlit.io/latest/sdk/integrations/cohere) | ✅ BeeAI |  |  |
 | [✅ Mistral](https://docs.openlit.io/latest/sdk/integrations/mistral) | ✅ Cursor SDK |  |  |
 | [✅ Groq](https://docs.openlit.io/latest/sdk/integrations/groq) | [✅ Browser Use](https://docs.openlit.io/latest/sdk/integrations/browser-use) |  |  |

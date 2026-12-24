@@ -36,11 +36,8 @@ const (
 	UsageCostCurrency = attribute.Key("gen_ai.usage.cost.currency")
 	// AgentVersionHash fingerprints an agent's prompt, tools, model and settings.
 	AgentVersionHash = attribute.Key("openlit.agent.version_hash")
-	// UsageEstimated is set when the provider gave no token counts, so they and the cost
-	// are estimates.
-	UsageEstimated = attribute.Key("openlit.usage.estimated")
-	FunctionArgs   = attribute.Key("openlit.function.args")
-	FunctionResult = attribute.Key("openlit.function.result")
+	FunctionArgs     = attribute.Key("openlit.function.args")
+	FunctionResult   = attribute.Key("openlit.function.result")
 )
 
 // Operations, as gen_ai.operation.name has them.

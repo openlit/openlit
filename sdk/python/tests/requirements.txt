@@ -10,7 +10,6 @@ azure-ai-inference>=1.0.0b9
 boto3>=1.45
 cohere>=7.4
 elevenlabs>=2.86
-google-cloud-aiplatform>=2.13
 google-genai>=2.34
 gpt4all>=2.8
 gradient>=3.12

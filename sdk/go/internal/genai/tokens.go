@@ -75,17 +75,17 @@ var loadTokenizer = sync.OnceValue(func() *tokenizer {
 	return loaded
 })
 
-// estimate gives the usage of a call with what is missing filled in, and whether any was.
-func (o *Operation) estimate() (Usage, bool) {
+// estimate gives the usage of a call with what is missing filled in.
+func (o *Operation) estimate() Usage {
 	usage := o.Usage
 	_, priced := o.attributes[UsageCost]
-	if o.settings.DisableTokenEstimates || priced || !isModelCall(o.operation) ||
+	if priced || !isModelCall(o.operation) ||
 		usage.Input != nil && usage.Output != nil {
-		return usage, false
+		return usage
 	}
 	input, output, ok := estimateTokens(o.text(semconv.GenAIRequestModelKey), o.System, o.Input, o.Output, o.Tools)
 	if !ok {
-		return usage, false
+		return usage
 	}
 	if usage.Input == nil {
 		usage.Input = &input
@@ -93,7 +93,7 @@ func (o *Operation) estimate() (Usage, bool) {
 	if usage.Output == nil {
 		usage.Output = &output
 	}
-	return usage, true
+	return usage
 }
 
 // estimateTokens counts a request and its answer, if both are known text.

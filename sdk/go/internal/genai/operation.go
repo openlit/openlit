@@ -37,8 +37,6 @@ type Settings struct {
 	MaxContentLength    int
 	CaptureDBParameters bool
 	MetricAttributes    []attribute.KeyValue
-	// DisableTokenEstimates leaves out token counts that a provider does not give.
-	DisableTokenEstimates bool
 	// Skip has the providers and databases to leave alone.
 	Skip map[string]bool
 
@@ -386,10 +384,7 @@ func (o *Operation) finish(err error) {
 	}
 	o.setFinishReasons()
 	// The conventions want no estimates in the token metrics, so o.Usage stays as it is.
-	usage, estimated := o.estimate()
-	if estimated {
-		o.Set(UsageEstimated.Bool(true))
-	}
+	usage := o.estimate()
 	o.setUsage(usage)
 	if isModelCall(o.operation) || o.kind == KindAgent || o.kind == KindRemoteAgent {
 		o.setVersionHash()

@@ -73,9 +73,6 @@ export const GEN_AI_USAGE_COST_CURRENCY = 'gen_ai.usage.cost.currency';
 /** Fingerprint of an agent's prompt, tools, model and sampling settings. */
 export const OPENLIT_AGENT_VERSION_HASH = 'openlit.agent.version_hash';
 
-/** Set when the provider gave no token counts, so they and the cost are estimates. */
-export const OPENLIT_USAGE_ESTIMATED = 'openlit.usage.estimated';
-
 /** Values recorded by `openlit.trace` and `openlit.startTrace`. */
 export const OPENLIT_FUNCTION_ARGS = 'openlit.function.args';
 export const OPENLIT_FUNCTION_RESULT = 'openlit.function.result';

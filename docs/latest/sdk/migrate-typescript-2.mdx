@@ -54,6 +54,8 @@ These are no longer part of the TypeScript SDK. The OpenLIT platform still has t
 If you relied on `openlit.PII` to redact captured content, turn on [`redactContent`](/latest/sdk/configuration#hide-secrets-and-personal-data) before you upgrade. It changes what is recorded, not what is sent to the model.
 </Warning>
 
+What providers have retired is no longer recorded: OpenAI's legacy completions, videos and image variations, and `@google-cloud/vertexai` (use `@google/genai`). Models that nobody serves any more are no longer in the default price list; add them to [your own](/latest/sdk/features/pricing) if you need them.
+
 ## Libraries
 
 Web and database instrumentations now come with the SDK, so remove `@opentelemetry/instrumentation-http`, `-express` and similar packages that you installed only for OpenLIT.

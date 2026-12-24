@@ -78,12 +78,6 @@ PARAMETER_CONFIG = {
         "cli_help": "Disable OTel Logger event emission",
         "cli_type": bool,
     },
-    "disable_token_estimates": {
-        "default": False,
-        "env_var": "OPENLIT_DISABLE_TOKEN_ESTIMATES",
-        "cli_help": "Record no token counts for calls whose provider gives none",
-        "cli_type": bool,
-    },
     "pricing_json": {
         "default": None,
         "env_var": "OPENLIT_PRICING_JSON",

@@ -393,7 +393,6 @@
                   "latest/sdk/integrations/huggingface",
                   "latest/sdk/integrations/bedrock",
                   "latest/sdk/integrations/oci",
-                  "latest/sdk/integrations/vertexai",
                   "latest/sdk/integrations/google-ai-studio",
                   "latest/sdk/integrations/groq",
                   "latest/sdk/integrations/nvidia-nim",
@@ -980,8 +979,12 @@
       "destination": "/latest/sdk/integrations/vercel-ai"
     },
     {
+      "source": "/latest/sdk/integrations/vertexai",
+      "destination": "/latest/sdk/integrations/google-ai-studio"
+    },
+    {
       "source": "/latest/integrations/vertexai",
-      "destination": "/latest/sdk/integrations/vertexai"
+      "destination": "/latest/sdk/integrations/google-ai-studio"
     },
     {
       "source": "/latest/integrations/vllm",
@@ -993,7 +996,7 @@
     },
     {
       "source": "/latest/integrations/vertex-ai",
-      "destination": "/latest/sdk/integrations/vertexai"
+      "destination": "/latest/sdk/integrations/google-ai-studio"
     },
     {
       "source": "/latest/integrations/overview",

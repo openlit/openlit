@@ -31,7 +31,6 @@ from openlit._semconv import (
     OPENLIT_FUNCTION_ARGS,
     OPENLIT_FUNCTION_KWARGS,
     OPENLIT_FUNCTION_RESULT,
-    OPENLIT_USAGE_ESTIMATED,
 )
 from openlit._tokens import estimate
 from openlit._upstream import (
@@ -54,7 +53,6 @@ _METRIC_ATTRIBUTES = (
     GenAI.GEN_AI_REQUEST_MODEL,
     GenAI.GEN_AI_RESPONSE_MODEL,
     GenAI.GEN_AI_AGENT_NAME,
-    OPENLIT_USAGE_ESTIMATED,
 )
 # Its agent has the totals, which count much that its calls do not show.
 _COUNTED_BY_AGENT = "openlit.instrumentation.claude_agent_sdk"
@@ -84,10 +82,8 @@ class OpenLITSpanProcessor(SpanProcessor):
         cost_histogram: Histogram | None = None,
         max_content_length: int | None = None,
         redactor: Redactor | None = None,
-        estimates: bool = True,
     ) -> None:
         self._pricing = pricing
-        self._estimates = estimates
         self._redactor = redactor
         self._cost_histogram = cost_histogram
         self._max_content_length = max_content_length
@@ -127,7 +123,7 @@ class OpenLITSpanProcessor(SpanProcessor):
                 _complete_finish_reasons(span, attributes)
             # The conventions want no estimates in the token metrics.
             _native.measure(span)
-            if self._estimates and operation in MODEL_CALLS:
+            if operation in MODEL_CALLS:
                 add_token_estimates(
                     span,
                     attributes.get(GenAI.GEN_AI_INPUT_MESSAGES),
@@ -292,7 +288,6 @@ def add_token_estimates(
     if tokens := estimate(model, given, said, instructions, tools):
         known = dict(zip(counts, tokens, strict=True))
         span.set_attributes({name: known[name] for name in missing})
-        span.set_attribute(OPENLIT_USAGE_ESTIMATED, True)
 
 
 def _system_messages(messages: Any) -> list[Any]:
@@ -314,11 +309,8 @@ class ContentHook(CompletionHook):
     missing token counts have to be taken from the call. Only those are kept.
     """
 
-    def __init__(
-        self, redactor: Redactor | None = None, estimates: bool = True
-    ) -> None:
+    def __init__(self, redactor: Redactor | None = None) -> None:
         self._redactor = redactor
-        self._estimates = estimates
         self._next = load_completion_hook()
 
     def on_completion(self, **kwargs: Any) -> None:
@@ -334,7 +326,7 @@ class ContentHook(CompletionHook):
                 instructions or _system_messages(messages),
                 kwargs.get("tool_definitions"),
             )
-        if self._estimates and operation in MODEL_CALLS:
+        if operation in MODEL_CALLS:
             names = ("inputs", "outputs", "system_instruction", "tool_definitions")
             add_token_estimates(span, *map(kwargs.get, names))
         if self._redactor is not None:

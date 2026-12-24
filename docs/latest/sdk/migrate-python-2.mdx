@@ -55,6 +55,8 @@ These are no longer part of the Python SDK. The OpenLIT platform still has them,
 If you relied on `openlit.PII` to redact captured content, turn on [`redact_content`](/latest/sdk/configuration#hide-secrets-and-personal-data) before you upgrade. It changes what is recorded, not what is sent to the model.
 </Warning>
 
+What providers have retired is no longer recorded: OpenAI's videos and image variations, and the `vertexai.generative_models` classes (use `google-genai`). Models that nobody serves any more are no longer in the default price list; add them to [your own](/latest/sdk/features/pricing) if you need them.
+
 ## Library versions
 
 Version 2 supports current releases of each library. These need a newer version than before:

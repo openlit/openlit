@@ -117,7 +117,6 @@ def test_token_estimates(case):
     expected = case["expected"] or case.get("known", {})
     for side in ("input", "output"):
         assert recorded.get(f"gen_ai.usage.{side}_tokens") == expected.get(side)
-    assert recorded.get("openlit.usage.estimated") == (case["expected"] and True)
 
 
 @pytest.mark.parametrize(
@@ -126,13 +125,7 @@ def test_token_estimates(case):
 def test_no_token_estimates_where_none_are_billed(attributes):
     """A cache answered, or the price is known without them."""
     recorded = _finish({**_call(_load("cases/tokens.json")[0]), **attributes})
-    assert "openlit.usage.estimated" not in recorded
-
-
-def test_token_estimates_can_be_turned_off():
-    """Then only what the provider counted is recorded."""
-    recorded = _finish(_call(_load("cases/tokens.json")[0]), estimates=False)
-    assert not [name for name in recorded if "usage" in name]
+    assert "gen_ai.usage.input_tokens" not in recorded
 
 
 @pytest.mark.parametrize("case", COSTS["cases"], ids=lambda case: case["name"])

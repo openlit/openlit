@@ -62,10 +62,6 @@ type Config struct {
 	// DisablePricingFetch keeps to the prices that come with this package.
 	DisablePricingFetch bool
 
-	// DisableTokenEstimates records no token counts for calls whose provider gives none
-	// (OPENLIT_DISABLE_TOKEN_ESTIMATES). By default they are estimated from the text.
-	DisableTokenEstimates bool
-
 	// DisableBatch exports each span as it ends. Slow; for debugging
 	// (OPENLIT_DISABLE_BATCH).
 	DisableBatch bool
@@ -115,7 +111,6 @@ func (c Config) fromEnvironment() Config {
 	}
 	flags := map[*bool]string{
 		&c.DisableBatch:               "OPENLIT_DISABLE_BATCH",
-		&c.DisableTokenEstimates:      "OPENLIT_DISABLE_TOKEN_ESTIMATES",
 		&c.DisableMetrics:             "OPENLIT_DISABLE_METRICS",
 		&c.CollectGPUStats:            "OPENLIT_COLLECT_GPU_STATS",
 		&c.CollectSystemMetrics:       "OPENLIT_COLLECT_SYSTEM_METRICS",

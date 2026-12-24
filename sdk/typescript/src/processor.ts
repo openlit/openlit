@@ -59,7 +59,6 @@ import {
   OPENLIT_AGENT_VERSION_HASH,
   OPENLIT_FUNCTION_ARGS,
   OPENLIT_FUNCTION_RESULT,
-  OPENLIT_USAGE_ESTIMATED,
 } from './semconv';
 import { estimateTokens } from './tokens';
 import {
@@ -96,7 +95,6 @@ const METRIC_ATTRIBUTES = [
   ATTR_GEN_AI_REQUEST_MODEL,
   ATTR_GEN_AI_RESPONSE_MODEL,
   ATTR_GEN_AI_AGENT_NAME,
-  OPENLIT_USAGE_ESTIMATED,
 ];
 /** Its agent has the totals, which count much that its calls do not show. */
 const COUNTED_BY_AGENT = 'openlit.instrumentation.claude-agent-sdk';
@@ -107,8 +105,6 @@ export interface ProcessorOptions {
   costHistogram?: Histogram;
   captureContent?: boolean;
   maxContentLength?: number;
-  /** Fill in token counts the provider did not give. On by default. */
-  estimateTokens?: boolean;
   redactor?: Redactor;
   /** Records the metrics some libraries leave out. */
   handler?: TelemetryHandler;
@@ -188,7 +184,7 @@ export class OpenLITSpanProcessor implements SpanProcessor {
       if (this.options.handler) recordMissingMetrics(this.options.handler, span, name);
     }
     // The conventions want no estimates in the token metrics.
-    if (this.options.estimateTokens !== false && MODEL_CALLS.has(operation)) addEstimates(span);
+    if (MODEL_CALLS.has(operation)) addEstimates(span);
     this.addCost(span, attributes, operation, agent, cacheWrite1h);
     if (this.options.handler) this.addAgentMetrics(this.options.handler, span, operation, agent);
     const result = attributes[ATTR_GEN_AI_TOOL_CALL_RESULT];
@@ -364,7 +360,6 @@ function addEstimates(span: Span): void {
   span.setAttributes({
     [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: (input as number | undefined) ?? tokens.input,
     [ATTR_GEN_AI_USAGE_OUTPUT_TOKENS]: (output as number | undefined) ?? tokens.output,
-    [OPENLIT_USAGE_ESTIMATED]: true,
   });
 }
 

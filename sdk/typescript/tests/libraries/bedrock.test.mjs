@@ -26,7 +26,7 @@ const client = new BedrockRuntimeClient({
   endpoint: api.url,
   credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
 });
-const modelId = 'anthropic.claude-3-haiku-20240307-v1:0';
+const modelId = 'us.anthropic.claude-opus-5-5';
 
 it('records Converse with what was said', async () => {
   api.answers = () => ({

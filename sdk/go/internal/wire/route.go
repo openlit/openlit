@@ -35,12 +35,10 @@ var suffixes = []struct {
 	{"/responses", openaiResponse},
 	{"/images/generations", openaiImage},
 	{"/images/edits", openaiImage},
-	{"/images/variations", openaiImage},
 	{"/audio/speech", openaiSpeech},
 	{"/audio/transcriptions", openaiTranscript},
 	{"/audio/translations", openaiTranscript},
 	{"/moderations", openaiModeration},
-	{"/videos", openaiVideo},
 	{"/messages", anthropicMessage},
 	{"/interactions", googleInteraction},
 }

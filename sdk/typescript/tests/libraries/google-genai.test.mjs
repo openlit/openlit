@@ -13,7 +13,7 @@ import {
 } from '../harness.mjs';
 
 const { GoogleGenAI } = require('@google/genai');
-const model = 'gemini-2.0-flash';
+const model = 'gemini-2.5-flash';
 const api = await mockApi();
 const client = new GoogleGenAI({ apiKey: 'test', httpOptions: { baseUrl: api.url } });
 const answer = (parts, finishReason) => ({

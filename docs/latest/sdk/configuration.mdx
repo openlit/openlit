@@ -45,7 +45,6 @@ openlit-instrument python your_app.py
 | `custom_attributes` | `--custom-attributes` | `OPENLIT_CUSTOM_ATTRIBUTES` | Added to every span and event. For values that change per request, use [`openlit.attributes()`](/latest/sdk/features/custom-attributes) | `None` |
 | `custom_metrics_attributes` | `--custom-metrics-attributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Added to every GenAI metric | `None` |
 | `pricing_json` | `--pricing-json` | `OPENLIT_PRICING_JSON` | File or URL with [your own model prices](/latest/sdk/features/pricing). Models it does not list get no cost, unless you install the [offline fallback](/latest/sdk/features/pricing#offline-fallback-for-unlisted-chat-models) | `None` |
-| `disable_token_estimates` | `--disable-token-estimates` | `OPENLIT_DISABLE_TOKEN_ESTIMATES` | [Record no token counts](/latest/sdk/features/pricing#calls-without-token-counts) for calls whose provider gives none, instead of estimates | `False` |
 | `disable_metrics` | `--disable-metrics` | `OPENLIT_DISABLE_METRICS` | Record no metrics | `False` |
 | `disable_events` | `--disable-events` | `OPENLIT_DISABLE_EVENTS` | Record no events, including exceptions | `False` |
 | `collect_system_metrics` | `--collect-system-metrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | CPU, memory, disk, network and GPU metrics | `False` |
@@ -112,7 +111,6 @@ This is also the simplest way to record an app written as ES modules, where impo
 | `customAttributes` | `OPENLIT_CUSTOM_ATTRIBUTES` | Added to every span. For values that change per request, use [`openlit.attributes()`](/latest/sdk/features/custom-attributes) | `undefined` |
 | `customMetricsAttributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Added to every GenAI metric | `undefined` |
 | `pricingJson` | `OPENLIT_PRICING_JSON` | File, URL or object with [your own model prices](/latest/sdk/features/pricing). Models it does not list get no cost | `undefined` |
-| `disableTokenEstimates` | `OPENLIT_DISABLE_TOKEN_ESTIMATES` | [Record no token counts](/latest/sdk/features/pricing#calls-without-token-counts) for calls whose provider gives none, instead of estimates | `false` |
 | `disableMetrics` | `OPENLIT_DISABLE_METRICS` | Record no metrics | `false` |
 | `collectSystemMetrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | CPU, memory, disk, network and GPU metrics | `false` |
 | `collectGpuStats` | `OPENLIT_COLLECT_GPU_STATS` | GPU metrics only | `false` |
@@ -166,7 +164,6 @@ err := openlit.Init(openlit.Config{
 | `CustomMetricAttributes` | `OPENLIT_CUSTOM_METRICS_ATTRIBUTES` | Added to every GenAI metric | |
 | `PricingJSON` | `OPENLIT_PRICING_JSON` | File or URL with [your own model prices](/latest/sdk/features/pricing). Models it does not list get no cost | |
 | `DisablePricingFetch` | | Use only the prices that come with the SDK | `false` |
-| `DisableTokenEstimates` | `OPENLIT_DISABLE_TOKEN_ESTIMATES` | [Record no token counts](/latest/sdk/features/pricing#calls-without-token-counts) for calls whose provider gives none, instead of estimates | `false` |
 | `DisableMetrics` | `OPENLIT_DISABLE_METRICS` | Record no metrics | `false` |
 | `CollectSystemMetrics` | `OPENLIT_COLLECT_SYSTEM_METRICS` | CPU, memory, network, GPU and Go runtime metrics | `false` |
 | `CollectGPUStats` | `OPENLIT_COLLECT_GPU_STATS` | GPU metrics only | `false` |

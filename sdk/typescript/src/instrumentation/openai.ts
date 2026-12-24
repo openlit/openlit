@@ -1,6 +1,6 @@
 /**
  * OpenAI, and Azure OpenAI: OpenTelemetry's instrumentation, with images, audio,
- * video, moderation and vector store search, which it leaves out.
+ * moderation and vector store search, which it leaves out.
  */
 import type { MeterProvider, TracerProvider } from '@opentelemetry/api';
 import { ATTR_SERVER_ADDRESS, ATTR_SERVER_PORT } from '@opentelemetry/semantic-conventions';
@@ -12,19 +12,11 @@ import {
   type IntegrationConfig,
   type Patch,
 } from '../integration';
-import {
-  imagePatch,
-  setCost,
-  setTextOutput,
-  speechPatch,
-  startMedia,
-  transcriptPatch,
-} from '../media';
+import { imagePatch, setTextOutput, speechPatch, transcriptPatch } from '../media';
 import { setDocuments, startRetrieval } from '../memory';
 import { finishFetch, startFetch } from '../fetch';
 import { defineClient, readResponses } from '../openai-compatible';
 import type { Operation } from '../operation';
-import { pricing } from '../pricing';
 import { ATTR_OPENAI_API_TYPE } from '../semconv';
 
 const provider = (baseURL?: string) =>
@@ -40,28 +32,6 @@ const Client = defineClient({
   embeddings: ['Embeddings'],
   responses: ['Responses'],
 });
-
-const completions: Patch<Inference> = {
-  ...chatPatch('OpenAI.Completions.prototype', 'create', ''),
-  start: (call) =>
-    chatPatch('', '', providerOf(call), { operation: 'text_completion' }).start!(call),
-};
-
-const videos: Patch<Inference> = {
-  on: 'OpenAI.Videos.prototype',
-  method: ['create', 'edit', 'extend', 'remix'],
-  start(call) {
-    const params = typeof call.args[0] === 'string' ? (call.args[1] ?? {}) : call.params;
-    const { prompt, model } = params;
-    return startMedia(call, { provider: providerOf, type: 'video', prompt, model });
-  },
-  finish(invocation, video) {
-    if (text(video?.id)) invocation.setResponseId(video.id);
-    if (text(video?.model)) invocation.setResponseModel(video.model);
-    const seconds = Number(video?.seconds);
-    if (seconds) setCost(invocation, pricing.video(String(video.model), seconds));
-  },
-};
 
 const moderation: Patch<Inference> = {
   on: 'OpenAI.Moderations.prototype',
@@ -136,12 +106,10 @@ const Extras = defineIntegration('openai', [
     name: 'openai',
     versions: ['>=4.19.0'],
     patches: [
-      completions,
-      imagePatch('OpenAI.Images.prototype', ['generate', 'edit', 'createVariation'], providerOf),
+      imagePatch('OpenAI.Images.prototype', ['generate', 'edit'], providerOf),
       speechPatch('OpenAI.Audio.Speech.prototype', 'create', providerOf),
       transcriptPatch('OpenAI.Audio.Transcriptions.prototype', 'create', providerOf),
       transcriptPatch('OpenAI.Audio.Translations.prototype', 'create', providerOf),
-      videos,
       moderation,
       search,
       retrieve,

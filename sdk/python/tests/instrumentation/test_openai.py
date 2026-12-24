@@ -21,8 +21,6 @@ def reply(path, _body):
     if path.endswith("/search"):
         item = {"file_id": "f1", "score": 0.9, "filename": "a", "content": []}
         return {"object": "page", "data": [{**item, "attributes": {}}]}
-    if path.endswith("/videos"):
-        return {"id": "v1", "model": "sora", "seconds": "4", "status": "queued"}
     return {"text": "hello", "duration": 3.0}
 
 
@@ -35,20 +33,18 @@ def _options(telemetry, server):
 
 
 def test_media(options, telemetry):
-    """Images, audio, video and moderation are each one span."""
+    """Images, audio and moderation are each one span."""
     client = openai.OpenAI(**options)
     client.images.generate(model="priced-image", prompt="a cat", n=2)
     client.audio.speech.create(model="priced-audio", input="x" * 500, voice="alloy")
     client.audio.transcriptions.create(model="priced-audio", file=("a.wav", b"x"))
-    client.videos.create(model="sora", prompt="a dog")
     client.moderations.create(model="omni", input="bad words")
-    image, speech, transcript, video, moderation = telemetry.spans()
+    image, speech, transcript, moderation = telemetry.spans()
     assert image.name == "generate_content priced-image"
     assert image.attributes["gen_ai.output.type"] == "image"
     assert image.attributes["gen_ai.usage.cost"] == pytest.approx(1.0)
     assert speech.attributes["gen_ai.usage.cost"] == pytest.approx(0.5)
     assert transcript.attributes["gen_ai.usage.cost"] == pytest.approx(3.0)
-    assert video.attributes["gen_ai.output.type"] == "video"
     assert moderation.name == "moderation omni"
 
 

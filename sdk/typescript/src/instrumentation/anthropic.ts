@@ -38,8 +38,11 @@ const MESSAGES = 'Messages.prototype';
 
 /** The same class sends messages to Anthropic, Bedrock and Vertex AI. */
 function provider(url: unknown): string {
-  if (/\bbedrock\b.*\.(amazonaws\.com|api\.aws)/.test(String(url))) return 'aws.bedrock';
-  return /aiplatform\..*googleapis\.com/.test(String(url)) ? 'gcp.vertex_ai' : 'anthropic';
+  const host = URL.parse(String(url))?.hostname ?? '';
+  if (/^[^/]*\bbedrock\b[^/]*\.(amazonaws\.com|api\.aws)$/.test(host)) return 'aws.bedrock';
+  return /^([^/]+[.-])?aiplatform\.([^/]+\.)?googleapis\.com$/.test(host)
+    ? 'gcp.vertex_ai'
+    : 'anthropic';
 }
 
 const create: Patch = {

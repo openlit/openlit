@@ -70,21 +70,19 @@ describe('token estimates', () => {
   const usage = (attributes) => [
     attributes[semconv.ATTR_GEN_AI_USAGE_INPUT_TOKENS],
     attributes[semconv.ATTR_GEN_AI_USAGE_OUTPUT_TOKENS],
-    attributes[semconv.OPENLIT_USAGE_ESTIMATED],
   ];
 
   for (const test of cases) {
     it(test.name, () => {
       const { input, output } = test.expected ?? test.known ?? {};
-      const expected = [input, output, test.expected ? true : undefined];
-      assert.deepEqual(usage(finish(call(test))), expected);
+      assert.deepEqual(usage(finish(call(test))), [input, output]);
     });
   }
 
   it('need no content on the span', () => {
     const attributes = finish(call(cases[0]), { captureContent: false });
     assert.equal(attributes[semconv.ATTR_GEN_AI_INPUT_MESSAGES], undefined);
-    assert.equal(attributes[semconv.OPENLIT_USAGE_ESTIMATED], true);
+    assert.deepEqual(usage(attributes), Object.values(cases[0].expected));
   });
 
   for (const billed of [
@@ -93,14 +91,9 @@ describe('token estimates', () => {
   ]) {
     it(`are not made with ${Object.keys(billed)[0]}`, () => {
       const attributes = finish({ ...call(cases[0]), ...billed });
-      assert.equal(attributes[semconv.OPENLIT_USAGE_ESTIMATED], undefined);
+      assert.deepEqual(usage(attributes), [undefined, undefined]);
     });
   }
-
-  it('can be turned off', () => {
-    const attributes = finish(call(cases[0]), { estimateTokens: false });
-    assert.deepEqual(usage(attributes), [undefined, undefined, undefined]);
-  });
 });
 
 describe('cost', () => {

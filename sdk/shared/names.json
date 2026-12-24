@@ -4,7 +4,6 @@
     "GEN_AI_USAGE_COST_CURRENCY": "gen_ai.usage.cost.currency",
     "OPENLIT_AGENT_VERSION_HASH": "openlit.agent.version_hash",
     "OPENLIT_FUNCTION_ARGS": "openlit.function.args",
-    "OPENLIT_FUNCTION_RESULT": "openlit.function.result",
-    "OPENLIT_USAGE_ESTIMATED": "openlit.usage.estimated"
+    "OPENLIT_FUNCTION_RESULT": "openlit.function.result"
   }
 }

@@ -235,16 +235,6 @@ func openaiModeration(call *exchange) {
 	})
 }
 
-func openaiVideo(call *exchange) {
-	call.startMedia(openai, media{"video", text(call.body["model"]), text(call.body["prompt"])},
-		read(func(op *genai.Operation, response object) {
-			setResponse(op, response)
-			if seconds := number(response["seconds"]); seconds != nil {
-				op.SetCost(op.Pricing().Video(*seconds, text(response["model"])))
-			}
-		}))
-}
-
 func openaiSearch(call *exchange) {
 	parent, _ := cut(strings.TrimSuffix(call.URL.Path, "/"))
 	_, store := cut(parent)

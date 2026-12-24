@@ -203,7 +203,7 @@ def test_token_estimates_without_content_capture(record):
     names = ("gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens")
     private = record(answered, mode="NO_CONTENT", hook=ContentHook())
     public = record(answered)
-    assert private["openlit.usage.estimated"] is True
+    assert private["gen_ai.usage.input_tokens"] > 0
     assert [private[name] for name in names] == [public[name] for name in names]
     assert "Hi there" not in str(private)
 

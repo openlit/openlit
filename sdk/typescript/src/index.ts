@@ -95,7 +95,6 @@ function start(options: OpenLITOptions, { owned, release }: Started): void {
     }),
     captureContent: options.captureMessageContent,
     maxContentLength: options.maxContentLength,
-    estimateTokens: !options.disableTokenEstimates,
     handler: new TelemetryHandler({
       instrumentationName: 'openlit',
       instrumentationVersion: version,
