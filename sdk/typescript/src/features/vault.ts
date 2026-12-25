@@ -58,8 +58,8 @@ export function isUnsafeEnvKey(key: string): boolean {
 
 export default class Vault {
   static async getSecrets(options: VaultOptions) {
-    const url = process.env.OPENLIT_URL || options.url || OPENLIT_URL;
-    const apiKey = process.env.OPENLIT_API_KEY || options.apiKey || '';
+    const url = options.url || process.env.OPENLIT_URL || OPENLIT_URL;
+    const apiKey = options.apiKey || process.env.OPENLIT_API_KEY || '';
 
     const metaProperties = {
       applicationName: OpenlitConfig.applicationName,

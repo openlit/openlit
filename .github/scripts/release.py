@@ -22,6 +22,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / ".github" / "release-tools.json"
+URL_RE = re.compile(r"(?i)\bhttps?://|\bwww\.")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 CATEGORIES = ("Features", "Fixes", "Dependencies", "Documentation", "Maintenance")
 PRIMARY_MODEL = "openrouter/auto"
@@ -503,7 +504,7 @@ def validate_summaries(value: Any, expected: set[int]) -> list[dict[str, Any]]:
         summary = " ".join(summary.split())
         if len(summary) > 240:
             raise ReleaseError(f"summary for PR #{number} exceeds 240 characters")
-        if "http" in summary.lower():
+        if URL_RE.search(summary):
             raise ReleaseError(f"summary for PR #{number} contains a URL")
         forbidden = next((character for character in "[]<>" if character in summary), None)
         if forbidden:
