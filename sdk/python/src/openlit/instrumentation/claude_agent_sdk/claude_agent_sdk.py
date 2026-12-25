@@ -348,8 +348,10 @@ def _get_or_create_options(args, kwargs):
 
     Older SDKs accept ``query(prompt, options, transport)`` positionally while
     newer ones make the parameters keyword-only, so a created options object
-    must go back into the slot the caller used.
+    must go back into the slot the caller used. ``kwargs`` is copied so the
+    caller's own arguments never receive the traced options.
     """
+    kwargs = dict(kwargs)
     try:
         from claude_agent_sdk.types import ClaudeAgentOptions
     except ImportError:
