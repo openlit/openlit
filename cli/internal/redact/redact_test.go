@@ -15,6 +15,9 @@ import (
 var (
 	stripeSkLiveFake = "sk_live_" + strings.Repeat("a", 30)
 	stripeRkLiveFake = "rk_live_" + strings.Repeat("a", 30)
+	// Same trick for the curl/Basic fixtures (betterleaks curl-auth-*).
+	basicFake    = "Basic " + "YXBwOmh1bnRlcjJodW50ZXIy"
+	curlUserFake = "admin:" + "hunter2hunter2"
 )
 
 // shouldRedactTier1 lists strings that contain a secret tier-1 should
@@ -45,7 +48,23 @@ var shouldRedactTier1 = []struct {
 	{"npm_token", "npm_abcdefghijklmnopqrstuvwxyz012345"},
 	{"postgres_url", "postgres://app:s3cret-Pa55@db.internal:5432/main"},
 	{"mysql_url", "mysql://root:hunter2hunter2@10.0.0.5/orders"},
+	{"rediss_url", "rediss://default:hunter2hunter2@cache.example.com:6379"},
+	{"amqps_url", "amqps://app:hunter2hunter2@mq.example.com:5671/vhost"},
+	{"sqlalchemy_driver_url", "postgresql+asyncpg://app:hunter2hunter2@db/main"},
+	{"clickhouse_url", "clickhouse://default:hunter2hunter2@localhost:9000/openlit"},
+	{"https_userinfo", "git clone https://deploy:hunter2hunter2@git.example.com/org/repo.git"},
+	{"basic_auth_header", `curl -H "Authorization: ` + basicFake + `" https://api.example.com`},
+	{"basic_auth_json", `{"headers":{"Authorization":"` + basicFake + `"}}`},
+	{"redis_empty_user", "redis-cli -u redis://:hunter2hunter2@cache.example.com:6379"},
+	{"at_in_password", "postgres://app:hunter2@hunter2@db.internal:5432/main"},
+	{"slash_in_password", "postgres://app:hunter2/hunter2@db.internal:5432/main"},
+	{"curl_user", "curl -u " + curlUserFake + " https://api.example.com"},
+	{"curl_user_long", "curl --user=" + curlUserFake + " https://api.example.com"},
 }
+
+// secretParts are the raw credential bytes in shouldRedactTier1 inputs
+// that must never survive redaction, even next to a marker.
+var secretParts = []string{"hunter2", "YXBwOmh1bnRlcjJodW50ZXIy", "s3cret-Pa55"}
 
 func TestStringTier1RedactsKnownSecrets(t *testing.T) {
 	for _, tc := range shouldRedactTier1 {
@@ -53,6 +72,11 @@ func TestStringTier1RedactsKnownSecrets(t *testing.T) {
 			out := String(tc.in)
 			if !strings.Contains(out, Replacement) {
 				t.Errorf("expected replacement marker; got %q", out)
+			}
+			for _, p := range secretParts {
+				if strings.Contains(out, p) {
+					t.Errorf("secret %q survived redaction: %q", p, out)
+				}
 			}
 			if strings.HasPrefix(tc.name, "private_key") && out != Replacement {
 				t.Errorf("expected the whole key to be replaced; got %q", out)
@@ -74,9 +98,29 @@ func TestPostgresURLKeepsHostDropsCreds(t *testing.T) {
 	}
 }
 
+func TestConnectionURLsKeepHostDropCreds(t *testing.T) {
+	cases := map[string]string{
+		"rediss://default:pw123456@cache.example.com:6379":     "rediss://[REDACTED]:[REDACTED]@cache.example.com:6379",
+		"clickhouse://default:pw123456@localhost:9000/openlit": "clickhouse://[REDACTED]:[REDACTED]@localhost:9000/openlit",
+		"postgresql+asyncpg://app:pw123456@db/main":            "postgresql+asyncpg://[REDACTED]:[REDACTED]@db/main",
+		"redis://:pw123456@cache.example.com:6379":             "redis://[REDACTED]:[REDACTED]@cache.example.com:6379",
+		"amqps://app:p@ss@mq.example.com/vhost":                "amqps://[REDACTED]:[REDACTED]@mq.example.com/vhost",
+	}
+	for in, want := range cases {
+		if got := String(in); got != want {
+			t.Errorf("String(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestStringTier1LeavesNonSecretsAlone(t *testing.T) {
 	cases := []string{
 		"hello world",
+		"https://example.com:8080/path@v2",                   // port + '@' in the path is not userinfo
+		"git@github.com:openlit/openlit.git",                 // scp-style remote, no password
+		"https://example.com:8080?contact=alice@example.org", // '@' in the query
+		"https://example.com:8080#alice@example.org",         // '@' in the fragment
+		`{"url":"https://example.com:8080","owner":"alice@example.org"}`,
 		"User clicked the merge button",
 		"no secrets here, just an explanation about authentication",
 		"sk-",   // too short to match
