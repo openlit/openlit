@@ -151,7 +151,7 @@ export default class VllmWrapper extends BaseWrapper {
   ): any {
     const genAIEndpoint = 'vllm.chat';
     return (_originalMethod: (...args: any[]) => any) => {
-      return async function (this: any, ...args: any[]) {
+      return function (this: any, ...args: any[]) {
         if (!VllmWrapper.isVllmClient(this)) {
           return openaiHandler.apply(this, args);
         }

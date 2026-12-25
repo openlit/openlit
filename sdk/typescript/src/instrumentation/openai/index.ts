@@ -19,8 +19,8 @@ export default class OpenlitOpenAIInstrumentation extends InstrumentationBase {
     const module = new InstrumentationNodeModuleDefinition(
       'openai',
       ['>=3.1.0'],
-      (moduleExports) => {
-        this._patch(moduleExports);
+      (moduleExports, version) => {
+        this._patch(moduleExports, version);
         return moduleExports;
       },
       (moduleExports) => {
@@ -36,7 +36,7 @@ export default class OpenlitOpenAIInstrumentation extends InstrumentationBase {
     this._patch(openai);
   }
 
-  protected _patch(moduleExports: any) {
+  protected _patch(moduleExports: any, version?: string) {
     try {
       if (isWrapped(moduleExports.OpenAI.Chat.Completions.prototype.create)) {
         this._unwrap(moduleExports.OpenAI.Chat.Completions.prototype, 'create');
@@ -70,7 +70,7 @@ export default class OpenlitOpenAIInstrumentation extends InstrumentationBase {
       this._wrap(
         moduleExports.OpenAI.Chat.Completions.prototype,
         'create',
-        OpenAIWrapper._patchChatCompletionCreate(this.tracer)
+        OpenAIWrapper._patchChatCompletionCreate(this.tracer, version)
       );
 
       this._wrap(

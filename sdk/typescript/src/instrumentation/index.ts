@@ -1,3 +1,4 @@
+import OpenlitConfig from '../config';
 import { registerInstrumentations } from '@opentelemetry/instrumentation';
 import { InstrumentationType, OpenlitInstrumentations } from '../types';
 
@@ -135,6 +136,7 @@ export default class Instrumentations {
     disabledInstrumentors: string[] = [],
     instrumentations?: OpenlitInstrumentations
   ) {
+    OpenlitConfig.disabledInstrumentors = disabledInstrumentors;
     const otelCommunity = loadOtelCommunityInstrumentations(disabledInstrumentors);
 
     if (instrumentations === undefined) {

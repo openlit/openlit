@@ -4,7 +4,7 @@ import Helper, { applyCustomSpanAttributes } from '../../helpers';
 import Metrics from '../../otel/metrics';
 import S from '../../semantic-convention';
 
-export class SpeechSpan {
+export class GnaniSpan {
   private readonly span: Span;
   private readonly attrs: Attributes;
   private readonly started = performance.now();
@@ -39,7 +39,7 @@ export class SpeechSpan {
   }
 
   set(key: string, value: unknown) {
-    if (typeof value === 'string' || typeof value === 'number') this.attrs[key] = value;
+    if (typeof value === 'string' || typeof value === 'number' || (Array.isArray(value) && value.every(v => typeof v === 'string'))) this.attrs[key] = value;
   }
 
   text(key: string, role: string, value: unknown) {
@@ -54,7 +54,7 @@ export class SpeechSpan {
     this.firstChunk ??= (performance.now() - this.started) / 1000;
   }
 
-  finish(error?: unknown, units?: number) {
+  finish(error?: unknown, units?: number, cost?: number) {
     if (this.ended) return;
     this.ended = true;
     try {
@@ -69,12 +69,19 @@ export class SpeechSpan {
       }
       const rate = this.model && Config.pricingInfo?.audio?.[this.model];
       if (error === undefined && units !== undefined && typeof rate === 'number' && Number.isFinite(rate) && rate >= 0) {
-        this.set(S.GEN_AI_USAGE_COST, rate * units);
+        cost = rate * units;
+      }
+      if (error === undefined && cost !== undefined) {
+        this.set(S.GEN_AI_USAGE_COST, cost);
         this.set('gen_ai.usage.cost.currency', 'USD');
-        if (!Config.disableMetrics) Metrics.genaiCost?.record(rate * units, dims);
+        if (!Config.disableMetrics) Metrics.genaiCost?.record(cost, dims);
       }
       this.span.setAttributes(this.attrs);
       if (!Config.disableMetrics) {
+        for (const [key, kind] of [[S.GEN_AI_USAGE_INPUT_TOKENS, 'input'], [S.GEN_AI_USAGE_OUTPUT_TOKENS, 'output']]) {
+          const tokens = this.attrs[key];
+          if (typeof tokens === 'number') Metrics.genaiClientUsageTokens?.record(tokens, { ...dims, [S.GEN_AI_TOKEN_TYPE]: kind });
+        }
         Metrics.genaiClientOperationDuration?.record((performance.now() - this.started) / 1000, dims);
         if (this.firstChunk !== undefined) Metrics.genaiClientTimeToFirstChunk?.record(this.firstChunk, dims);
       }

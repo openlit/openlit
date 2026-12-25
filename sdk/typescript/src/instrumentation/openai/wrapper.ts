@@ -1,3 +1,4 @@
+import { evonEndpoint, traceEvon } from '../gnani/chat';
 import { Span, SpanKind, Tracer, context, trace, Attributes } from '@opentelemetry/api';
 import OpenlitConfig from '../../config';
 import OpenLitHelper, {
@@ -73,11 +74,15 @@ class OpenAIWrapper extends BaseWrapper {
     }
     return out;
   }
-  static _patchChatCompletionCreate(tracer: Tracer): any {
+  static _patchChatCompletionCreate(tracer: Tracer, version?: string): any {
     const genAIEndpoint = 'openai.resources.chat.completions';
     return (originalMethod: (...args: any[]) => any) => {
-      return async function (this: any, ...args: any[]) {
+      return function (this: any, ...args: any[]) {
         if (isFrameworkLlmActive()) return originalMethod.apply(this, args);
+        const gnani = evonEndpoint(this);
+        if (gnani) return OpenlitConfig.disabledInstrumentors.includes('gnani') ? originalMethod.apply(this, args)
+          : traceEvon(tracer, version, gnani, args[0], () => originalMethod.apply(this, args));
+        if (OpenlitConfig.disabledInstrumentors.includes('openai')) return originalMethod.apply(this, args);
         const requestModel = args[0]?.model || 'gpt-4o';
         const spanName = `${SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT} ${requestModel}`;
         const effectiveCtx = getFrameworkParentContext() ?? context.active();

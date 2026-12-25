@@ -2,6 +2,7 @@ import { OpenlitConfigInterface, PricingObject } from './types';
 import type { Pipeline } from './guard/pipeline';
 
 export default class OpenlitConfig {
+  static disabledInstrumentors: string[] = [];
   static environment: OpenlitConfigInterface['environment'];
   static applicationName: OpenlitConfigInterface['applicationName'];
   static pricingInfo: PricingObject;

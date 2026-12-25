@@ -11,7 +11,7 @@ from wrapt import wrap_function_wrapper
 from openlit._config import OpenlitConfig
 
 from . import stt, tts
-from ._span import SpeechSpan
+from ._span import GnaniSpan
 
 
 class GnaniInstrumentor(BaseInstrumentor):
@@ -35,7 +35,7 @@ class GnaniInstrumentor(BaseInstrumentor):
             wrap_function_wrapper(cls, method, wrapper)
             self._hooks.append((cls, method))
 
-        make_span = partial(SpeechSpan, tracer, version, settings=kwargs)
+        make_span = partial(GnaniSpan, tracer, version, settings=kwargs)
         stt.register(patch, make_span)
         tts.register(patch, make_span)
 

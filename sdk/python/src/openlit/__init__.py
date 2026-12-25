@@ -135,9 +135,17 @@ def instrument_if_available(
 ):
     """Instruments the specified instrumentor if its library is available."""
     # Preserve the HTTPX opt-out when a provider switches to the HTTPX2 transport.
-    if instrumentor_name in disabled_instrumentors or (
-        instrumentor_name == "httpx2" and "httpx" in disabled_instrumentors
-    ):
+    # OpenAI and Gnani share one chat resource. Keep its hook when either is enabled.
+    chat_options = {}
+    if instrumentor_name == "openai":
+        chat_options = {
+            "gnani_enabled": "gnani" not in disabled_instrumentors,
+            "gnani_only": "openai" in disabled_instrumentors,
+        }
+    if (
+        instrumentor_name in disabled_instrumentors
+        and not chat_options.get("gnani_enabled")
+    ) or (instrumentor_name == "httpx2" and "httpx" in disabled_instrumentors):
         logger.info("Instrumentor %s is disabled", instrumentor_name)
         return
 
@@ -162,6 +170,7 @@ def instrument_if_available(
                     disable_metrics=config.disable_metrics,
                     disable_events=config.disable_events,
                     capture_db_parameters=config.capture_db_parameters,
+                    **chat_options,
                 )
         else:
             logger.info(
