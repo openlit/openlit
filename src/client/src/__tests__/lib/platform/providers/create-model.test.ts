@@ -76,6 +76,12 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    const wowModel = createModel('wowrouter', 'key', 'deepseek/deepseek-v4.1-flash-free');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.wowrouter.org/v1' })
+    );
+    // Chat completions, not the SDK default Responses API.
+    expect(wowModel).toMatchObject({ api: 'chat', model: 'deepseek/deepseek-v4.1-flash-free' });
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {

@@ -52,6 +52,10 @@ const providerFactories: Record<string, ProviderFactory> = {
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
 	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
 	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
+	// .chat targets /chat/completions; the SDK default model targets
+	// /responses, which is not the surface the seeded chat models use.
+	wowrouter: (apiKey) => (model) =>
+		createOpenAI({ baseURL: "https://api.wowrouter.org/v1", apiKey }).chat(model),
 };
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
