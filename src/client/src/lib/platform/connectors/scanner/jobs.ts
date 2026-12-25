@@ -1,67 +1,75 @@
-import prisma from "@/lib/prisma";
+import { SCANNER_CONNECTOR_NOT_FOUND, SCANNER_JOB_RUNNING } from "@/constants/messages/en";
 import type { ScannerJob } from "./types";
 import { summarizeJob } from "./report";
+import { parseJsonObject, updateScannerMetadata } from "./metadata";
 
 const MAX_JOBS = 20;
+// The CLI is killed after 8 minutes, so a scan still "running" after 15 was
+// left behind by a crash or a failed save and must not block new scans.
+const STALE_RUNNING_MS = 15 * 60 * 1000;
 
-export function parseJsonObject(raw: string): Record<string, unknown> {
-	try {
-		const parsed = JSON.parse(raw || "{}");
-		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-			return parsed as Record<string, unknown>;
-		}
-	} catch {
-		/* keep empty */
-	}
-	return {};
-}
-
-export function jobsFromMetadata(raw: string): ScannerJob[] {
-	const metadata = parseJsonObject(raw);
+export function jobsOf(metadata: Record<string, unknown>): ScannerJob[] {
 	return Array.isArray(metadata.jobs) ? (metadata.jobs as ScannerJob[]) : [];
 }
 
+export function jobsFromMetadata(raw: string): ScannerJob[] {
+	return jobsOf(parseJsonObject(raw));
+}
+
+// A running entry without a readable start time counts as stale, so it cannot block scans forever.
+function isLiveRunningJob(job: ScannerJob, now = Date.now()): boolean {
+	const startedAt = Date.parse(job.startedAt);
+	return job.status === "running" && Number.isFinite(startedAt) && now - startedAt <= STALE_RUNNING_MS;
+}
+
 export function hasRunningScannerJob(raw: string): boolean {
-	return jobsFromMetadata(raw).some((job) => job.status === "running");
+	return jobsFromMetadata(raw).some((job) => isLiveRunningJob(job));
 }
 
 export async function recordScannerJobs(
 	instanceId: string,
 	jobs: ScannerJob[]
 ): Promise<void> {
-	const existing = await prisma.connectorInstance.findFirst({
-		where: { id: instanceId },
-		select: { metadata: true },
+	await updateScannerMetadata(instanceId, (metadata) => ({
+		...metadata,
+		category: "scanner",
+		jobs: jobs.map(summarizeJob).slice(0, MAX_JOBS),
+	}));
+}
+
+/**
+ * Records a new running scan, refusing when one is already running. The check
+ * and the write are one metadata update, so two starts at once give one scan.
+ */
+export async function startScannerJob(
+	instanceId: string,
+	job: ScannerJob
+): Promise<ScannerJob[]> {
+	let next: ScannerJob[] = [];
+	const saved = await updateScannerMetadata(instanceId, (metadata) => {
+		const jobs = jobsOf(metadata);
+		if (jobs.some((item) => isLiveRunningJob(item))) throw new Error(SCANNER_JOB_RUNNING);
+		const kept = jobs.filter((item) => item.id !== job.id && item.status !== "running");
+		next = [summarizeJob(job), ...kept].slice(0, MAX_JOBS);
+		return { ...metadata, category: "scanner", jobs: next };
 	});
-	if (!existing) return;
-	const metadata = parseJsonObject(existing.metadata || "{}");
-	await prisma.connectorInstance.update({
-		where: { id: instanceId },
-		data: {
-			metadata: JSON.stringify({
-				...metadata,
-				category: "scanner",
-				jobs: jobs.map(summarizeJob).slice(0, MAX_JOBS),
-			}),
-		},
-	});
+	if (!saved) throw new Error(SCANNER_CONNECTOR_NOT_FOUND);
+	return next;
 }
 
 export async function prependScannerJob(
 	instanceId: string,
 	job: ScannerJob
 ): Promise<ScannerJob[]> {
-	const existing = await prisma.connectorInstance.findFirst({
-		where: { id: instanceId },
-		select: { metadata: true },
+	let next: ScannerJob[] = [];
+	await updateScannerMetadata(instanceId, (metadata) => {
+		const withoutStale = jobsOf(metadata).filter((item) => {
+			if (item.id === job.id) return false;
+			if (job.status !== "running" && item.status === "running") return false;
+			return true;
+		});
+		next = [summarizeJob(job), ...withoutStale].slice(0, MAX_JOBS);
+		return { ...metadata, category: "scanner", jobs: next };
 	});
-	const current = existing ? jobsFromMetadata(existing.metadata || "{}") : [];
-	const withoutStale = current.filter((item) => {
-		if (item.id === job.id) return false;
-		if (job.status !== "running" && item.status === "running") return false;
-		return true;
-	});
-	const next = [summarizeJob(job), ...withoutStale].slice(0, MAX_JOBS);
-	await recordScannerJobs(instanceId, next);
 	return next;
 }

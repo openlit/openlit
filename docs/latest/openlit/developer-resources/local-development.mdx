@@ -138,6 +138,8 @@ cd src/client
 npm run lint
 npx tsc --noEmit
 npm test
+npx playwright install chromium   # first run only
+npm run test:e2e                  # scanner end-to-end tests
 
 # OTLP receiver or engine
 cd src/otlp-receiver   # or src/engine

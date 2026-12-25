@@ -24,6 +24,13 @@ export interface ScannerCliSchema {
 	flags: ScannerCliFlag[];
 }
 
+/** Forge flags read from the CLI help, plus the policy ids the CLI accepts. */
+export interface ScannerForgeSchema {
+	version?: string;
+	flags: ScannerCliFlag[];
+	policies: string[];
+}
+
 const VALUE_TYPES = new Set([
 	"string",
 	"strings",
@@ -65,6 +72,12 @@ export const BLOCKED_SCAN_FLAGS = new Set([
 	"attest-no-tlog",
 	"debug",
 ]);
+
+/**
+ * Forge flags OpenLIT always controls. `policy` is rendered as chips, and
+ * forge writes to stdout so the generated file never touches a host path.
+ */
+export const BLOCKED_FORGE_FLAGS = new Set(["help", "output", "policy", "verbose", "debug"]);
 
 /** Deprecated aliases hidden when the replacement flag exists. */
 const HIDDEN_SCAN_FLAGS = new Set(["channel"]);
@@ -202,6 +215,9 @@ export function scannerCliSchemaFromHelp(text: string, version?: string): Scanne
 		flags: parseTrustablScanHelp(text),
 	};
 }
+
+/** Shape of a forge policy id, checked before a run input is saved. */
+export const POLICY_ID = /^[a-z][a-z0-9_]{0,62}$/;
 
 export function schemaAllowsFlag(schema: ScannerCliSchema | undefined, flag: string): boolean {
 	if (!schema?.flags.length) {

@@ -3,12 +3,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { ChevronDown, Cable, ExternalLink, GitBranch, ListChecks, Play, RefreshCw, ScanSearch, Settings2 } from "lucide-react";
+import {
+	ChevronDown,
+	Cable,
+	ExternalLink,
+	GitBranch,
+	ListChecks,
+	Play,
+	RefreshCw,
+	ScanSearch,
+	Settings2,
+	ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import FeatureAccess from "@/components/rbac/feature-access";
 import FeaturePageHeader from "@/components/(playground)/feature-page-header";
 import ScannerRuntimePanel from "@/components/(playground)/scanner/scanner-runtime-panel";
 import ScannerFindingSheet from "@/components/(playground)/scanner/scanner-finding-sheet";
+import {
+	ScannerForgeDialog,
+	ScannerForgeMenuItems,
+	ScannerForgeTabContent,
+	ScannerForgeTabTrigger,
+} from "@/components/(playground)/scanner/scanner-forge-section";
+import { useScannerForge, type ScannerView } from "@/components/(playground)/scanner/use-scanner-forge";
 import ScannerRunParamsDialog, {
 	emptyScannerRunDefaults,
 	type ScannerRunDefaults,
@@ -24,6 +42,8 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -33,6 +53,7 @@ import {
 	SelectTrigger,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import getMessage from "@/constants/messages";
 import DOCUMENTATION_LINKS from "@/constants/documentation-links";
 import { getCurrentProject, getCurrentProjectEnvironment } from "@/selectors/project";
@@ -42,7 +63,14 @@ import { connectorIconPath } from "@/lib/platform/connectors/icons";
 import { trustablRunParamFields } from "@/lib/platform/connectors/scanner/config-fields";
 import type { ScannerCliSchema } from "@/lib/platform/connectors/scanner/cli-schema";
 import { groupScannerJobsByRepo, scannerJobRepoKey } from "@/lib/platform/connectors/scanner/job-repos";
-import type { ScannerFinding, ScannerJob, ScannerScanInput, ScannerRuntimeInfo } from "@/lib/platform/connectors/scanner/types";
+import type {
+	ScannerCapabilities,
+	ScannerFinding,
+	ScannerForgeRun,
+	ScannerJob,
+	ScannerScanInput,
+	ScannerRuntimeInfo,
+} from "@/lib/platform/connectors/scanner/types";
 
 type ScannerConnector = {
 	id: string;
@@ -51,7 +79,13 @@ type ScannerConnector = {
 	environment?: string;
 	settings?: string;
 	jobs?: ScannerJob[];
+	forgeRuns?: ScannerForgeRun[];
+	capabilities?: ScannerCapabilities;
 };
+
+function forgeRunTargets(connector?: ScannerConnector): string[] {
+	return (connector?.forgeRuns || []).map((run) => run.target);
+}
 
 function parseSettings(settings?: string): Record<string, unknown> {
 	try {
@@ -85,6 +119,9 @@ function connectorRunDefaults(
 	}
 	return next;
 }
+
+const scannerTabClass =
+	"h-9 gap-1.5 rounded-none border-b-2 border-transparent bg-transparent px-2.5 text-xs shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-stone-900 data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-stone-50";
 
 const toolbarSelectTriggerClass =
 	"h-9 w-fit max-w-[20rem] shrink-0 gap-2 bg-white px-2 text-left text-xs dark:bg-stone-950 [&>span]:line-clamp-none [&>span]:flex [&>span]:w-max [&>span]:max-w-full [&>svg]:ml-0 [&>svg]:size-3.5 [&>svg]:shrink-0";
@@ -149,12 +186,13 @@ export default function ScannerPage() {
 	const [alertNumber, setAlertNumber] = useState<number | undefined>();
 	const [descriptors, setDescriptors] = useState<TypeDescriptor[]>([]);
 	const [cliSchema, setCliSchema] = useState<ScannerCliSchema | undefined>();
+	// Read by `load` so a reload started before a connector switch does not undo it.
+	const connectorIdRef = useRef(connectorId);
+	connectorIdRef.current = connectorId;
 	const jobIdRef = useRef(jobId);
 	jobIdRef.current = jobId;
-	const handleRuntimeChange = useCallback((runtime: ScannerRuntimeInfo | null) => {
-		setCliSchema(runtime?.schema);
-	}, []);
-
+	const repoKeyRef = useRef(repoKey);
+	repoKeyRef.current = repoKey;
 	const emptySteps = [
 		{
 			icon: Cable,
@@ -187,9 +225,11 @@ export default function ScannerPage() {
 		const target = parseSettings(selected?.settings).target;
 		return typeof target === "string" ? target : "";
 	}, [selected?.settings]);
+	const forgeRuns = useMemo(() => selected?.forgeRuns || [], [selected?.forgeRuns]);
+	const forgeEnabled = selected?.capabilities?.forge === true;
 	const repoGroups = useMemo(
-		() => groupScannerJobsByRepo(jobs, defaultTarget),
-		[defaultTarget, jobs]
+		() => groupScannerJobsByRepo(jobs, defaultTarget, forgeRuns.map((run) => run.target)),
+		[defaultTarget, forgeRuns, jobs]
 	);
 	const selectedRepo = useMemo(
 		() => repoGroups.find((group) => group.repoKey === repoKey) || repoGroups[0],
@@ -211,11 +251,12 @@ export default function ScannerPage() {
 		return next;
 	}, [cliSchema, selected?.settings, selectedRepo?.target]);
 
-	const load = useCallback(async () => {
+	// Quiet reloads keep the current view on screen instead of the page skeleton.
+	const load = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
 		if (!project?.id) {
 			return;
 		}
-		setLoading(true);
+		if (!quiet) setLoading(true);
 		setLoadError(null);
 		try {
 			const [scannerRes, typeRes] = await Promise.all([
@@ -230,7 +271,7 @@ export default function ScannerPage() {
 			setDescriptors(
 				((typeBody.types || []) as TypeDescriptor[]).filter((item) => item.category === "scanner")
 			);
-			const preferredId = connectorId || queryConnectorId;
+			const preferredId = connectorIdRef.current || queryConnectorId;
 			const resolvedId = next.some((item) => item.id === preferredId)
 				? preferredId
 				: next[0]?.id || "";
@@ -241,21 +282,49 @@ export default function ScannerPage() {
 				typeof parseSettings(resolved?.settings).target === "string"
 					? String(parseSettings(resolved?.settings).target)
 					: "";
-			const groups = groupScannerJobsByRepo(nextJobs, nextDefault);
+			const groups = groupScannerJobsByRepo(nextJobs, nextDefault, forgeRunTargets(resolved));
 			const preferredJob = jobIdRef.current || queryJobId;
-			const resolvedJob = nextJobs.find((job) => job.id === preferredJob) || groups[0]?.jobs[0];
+			const matchedJob = nextJobs.find((job) => job.id === preferredJob);
+			const repo =
+				groups.find((group) => group.repoKey === repoKeyRef.current) ||
+				groups.find((group) => matchedJob && group.repoKey === scannerJobRepoKey(matchedJob)) ||
+				groups[0];
+			const resolvedJob = repo?.jobs.find((job) => job.id === preferredJob) || repo?.jobs[0];
 			setJobId(resolvedJob?.id || "");
-			setRepoKey(resolvedJob ? scannerJobRepoKey(resolvedJob) : groups[0]?.repoKey || "");
+			setRepoKey(repo?.repoKey || "");
 		} catch (error) {
 			setLoadError(error instanceof Error ? error.message : messages.SCANNER_LOAD_FAILED);
 		} finally {
-			setLoading(false);
+			if (!quiet) setLoading(false);
 		}
-	}, [connectorId, messages.SCANNER_LOAD_FAILED, project?.id, queryConnectorId, queryJobId]);
+	}, [messages.SCANNER_LOAD_FAILED, project?.id, queryConnectorId, queryJobId]);
 
 	useEffect(() => {
 		void load();
-	}, [load, environment, project?.id]);
+	}, [load, connectorId, environment, project?.id]);
+
+	const forge = useScannerForge({
+		scannerId: selected?.id,
+		connectorType: selected?.type,
+		enabled: forgeEnabled,
+		jobs,
+		forgeRuns,
+		selectedRepo,
+		defaultTarget,
+		connectorIdRef,
+		repoKeyRef,
+		onSelectRepo: setRepoKey,
+		reload: load,
+		refreshKey: connectors,
+	});
+	const { handleRuntimeChange: handleForgeRuntimeChange } = forge;
+	const handleRuntimeChange = useCallback(
+		(runtime: ScannerRuntimeInfo | null) => {
+			setCliSchema(runtime?.schema);
+			handleForgeRuntimeChange(runtime);
+		},
+		[handleForgeRuntimeChange]
+	);
 
 	const runScan = async (input: ScannerScanInput = {}) => {
 		if (!selected?.id) return;
@@ -323,7 +392,8 @@ export default function ScannerPage() {
 									<Play className="size-3.5" />
 									{messages.SCANNER_RUN}
 								</Button>
-								<DropdownMenu>
+								{/* Non-modal: its items open dialogs, and a modal menu's focus trap fights the dialog's. */}
+								<DropdownMenu modal={false}>
 									<DropdownMenuTrigger asChild>
 										<Button
 											size="sm"
@@ -334,13 +404,20 @@ export default function ScannerPage() {
 											<ChevronDown className="size-3.5" />
 										</Button>
 									</DropdownMenuTrigger>
-									<DropdownMenuContent align="end" className="w-56">
+									<DropdownMenuContent align="end" className="w-72">
+										{forgeEnabled ? (
+											<DropdownMenuLabel className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-stone-500 dark:text-stone-400">
+												<Play className="size-3" />
+												{messages.SCANNER_MENU_ANALYZER}
+											</DropdownMenuLabel>
+										) : null}
 										<DropdownMenuItem onSelect={() => void runScan()}>
 											{messages.SCANNER_RUN_DEFAULTS}
 										</DropdownMenuItem>
 										<DropdownMenuItem onSelect={() => setParamsOpen(true)}>
 											{messages.SCANNER_RUN_PARAMS}
 										</DropdownMenuItem>
+										<ScannerForgeMenuItems forge={forge} />
 									</DropdownMenuContent>
 								</DropdownMenu>
 							</div>
@@ -373,9 +450,15 @@ export default function ScannerPage() {
 										typeof parseSettings(connector?.settings).target === "string"
 											? String(parseSettings(connector?.settings).target)
 											: "";
-									const groups = groupScannerJobsByRepo(nextJobs, nextDefault);
+									const groups = groupScannerJobsByRepo(
+										nextJobs,
+										nextDefault,
+										forgeRunTargets(connector)
+									);
 									setRepoKey(groups[0]?.repoKey || "");
 									setJobId(groups[0]?.jobs[0]?.id || "");
+									forge.setForgeRunId("");
+									if (connector?.capabilities?.forge !== true) forge.setView("analyzer");
 									setFinding(null);
 									setAlertNumber(undefined);
 								}}
@@ -409,6 +492,7 @@ export default function ScannerPage() {
 										const group = repoGroups.find((item) => item.repoKey === next);
 										setRepoKey(next);
 										setJobId(group?.jobs[0]?.id || "");
+										forge.setForgeRunId("");
 										setFinding(null);
 										setAlertNumber(undefined);
 									}}
@@ -440,6 +524,7 @@ export default function ScannerPage() {
 									<ScannerRuntimePanel
 										compact
 										onRuntimeChange={handleRuntimeChange}
+										onProbeStart={forge.handleProbeStart}
 									/>
 								</div>
 							) : null}
@@ -557,23 +642,62 @@ export default function ScannerPage() {
 						</div>
 					) : (
 						<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-							<ScannerWorkspace
-								key={selectedRepo?.repoKey || "empty"}
-								connectorId={selected?.id}
-								repoLabel={selectedRepo?.label}
-								jobs={repoJobs}
-								selectedJob={selectedJob}
-								previousJob={previousJob}
-								onSelectJob={(next) => {
-									setJobId(next);
-									setFinding(null);
-									setAlertNumber(undefined);
-								}}
-								onOpenFinding={(item, number) => {
-									setFinding(item);
-									setAlertNumber(number);
-								}}
-							/>
+							{forgeEnabled ? (
+								<Tabs
+									value={forge.view}
+									onValueChange={(next) => forge.setView(next as ScannerView)}
+									className="flex min-h-0 flex-1 flex-col overflow-hidden"
+								>
+									<TabsList className="h-9 w-full justify-start gap-1 rounded-none border-b border-stone-200 bg-transparent px-3 py-0 dark:border-stone-800 dark:bg-transparent">
+										<TabsTrigger value="analyzer" className={scannerTabClass}>
+											<ShieldCheck className="size-3.5" />
+											{messages.SCANNER_TAB_ANALYZER}
+											<span className="rounded bg-stone-100 px-1 font-mono text-[10px] tabular-nums text-stone-600 dark:bg-stone-800 dark:text-stone-300">
+												{selectedJob?.findingCount ?? selectedJob?.findings?.length ?? 0}
+											</span>
+										</TabsTrigger>
+										<ScannerForgeTabTrigger forge={forge} className={scannerTabClass} />
+									</TabsList>
+									<TabsContent value="analyzer" className="m-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+										<ScannerWorkspace
+											key={selectedRepo?.repoKey || "empty"}
+											connectorId={selected?.id}
+											repoLabel={selectedRepo?.label}
+											jobs={repoJobs}
+											selectedJob={selectedJob}
+											previousJob={previousJob}
+											onSelectJob={(next) => {
+												setJobId(next);
+												setFinding(null);
+												setAlertNumber(undefined);
+											}}
+											onOpenFinding={(item, number) => {
+												setFinding(item);
+												setAlertNumber(number);
+											}}
+										/>
+									</TabsContent>
+									<ScannerForgeTabContent forge={forge} repoKey={selectedRepo?.repoKey} />
+								</Tabs>
+							) : (
+								<ScannerWorkspace
+									key={selectedRepo?.repoKey || "empty"}
+									connectorId={selected?.id}
+									repoLabel={selectedRepo?.label}
+									jobs={repoJobs}
+									selectedJob={selectedJob}
+									previousJob={previousJob}
+									onSelectJob={(next) => {
+										setJobId(next);
+										setFinding(null);
+										setAlertNumber(undefined);
+									}}
+									onOpenFinding={(item, number) => {
+										setFinding(item);
+										setAlertNumber(number);
+									}}
+								/>
+							)}
 						</div>
 					)}
 				</div>
@@ -588,6 +712,7 @@ export default function ScannerPage() {
 					onRun={(input) => void runScan(input)}
 				/>
 			) : null}
+			<ScannerForgeDialog forge={forge} />
 			<ScannerFindingSheet
 				open={Boolean(finding)}
 				finding={finding}

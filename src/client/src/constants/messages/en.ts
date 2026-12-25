@@ -2912,6 +2912,9 @@ export const SCANNER_JOB_ID_INVALID = "Scanner job id is invalid.";
 export const SCANNER_JOB_RUNNING =
 	"A scan is already running for this connector. Wait for it to finish.";
 export const SCANNER_SCAN_FAILED = "The scanner failed before producing a report.";
+export const SCANNER_METADATA_CONFLICT =
+	"The scanner history changed while it was being saved. Try again.";
+export const SCANNER_UNAUTHORIZED = "Unauthorized";
 export const SCANNER_INVALID_JSON = "Request body is not valid JSON.";
 export const SCANNER_LOAD_FAILED = "Failed to load scanner data.";
 export const SCANNER_INSTALL_FAILED = "Failed to prepare the scanner runtime.";
@@ -3107,6 +3110,123 @@ export const SCANNER_SESSION_SUMMARY = (mediumPlus: number, total: number) =>
 export const SCANNER_FINDINGS_LOAD_FAILED = "Failed to load scanner findings.";
 export const SCANNER_LAST_REF = "Last scanned ref";
 export const SCANNER_LAST_DURATION = "Last job duration";
+export const SCANNER_FORGE_POLICY_INVALID =
+	"Policies must be up to 32 policy ids such as claude_sdk or mcp.";
+export const SCANNER_FORGE_FILE_NAME_INVALID =
+	"Output file name must be a Markdown file name such as SKILL.md, without folders.";
+export const SCANNER_FORGE_EXTRAS_INVALID =
+	"Skill options must be an object of flags that the installed scanner CLI accepts.";
+export const SCANNER_FORGE_POLICY_UNKNOWN = (policy: string) =>
+	`The installed Trustabl CLI does not accept the "${policy}" policy.`;
+export const SCANNER_FORGE_EMPTY_OUTPUT = "The scanner CLI finished without generating a skill.";
+export const SCANNER_FORGE_OUTPUT_TOO_LARGE =
+	"The generated skill is larger than 512 KB, so OpenLIT did not store it.";
+export const SCANNER_FORGE_UNSUPPORTED =
+	"The installed Trustabl CLI cannot generate pre-coding skills. Upgrade the CLI from the Scanner page.";
+export const SCANNER_FORGE_RUNTIME_NOT_INSTALLED =
+	"The Trustabl CLI is not installed on this OpenLIT server. Install it from the connector, then generate the skill again.";
+export const SCANNER_FORGE_RUNTIME_MISSING_HINT =
+	"Install the Trustabl CLI from the connector to generate pre-coding skills.";
+export const SCANNER_FORGE_FAILED = "The scanner CLI failed before generating a skill.";
+export const SCANNER_FORGE_POLICIES_REQUIRED =
+	"Select at least one policy. Run a scan first to prefill policies for this repository.";
+export const SCANNER_FORGE_RUNNING =
+	"A pre-coding skill is already being generated for this connector. Wait for it to finish.";
+export const SCANNER_FORGE_RUN_ID_INVALID = "Skill run id is invalid.";
+export const SCANNER_FORGE_RUN_NOT_FOUND = "Skill run not found.";
+export const SCANNER_FORGE_RUN_NO_CONTENT = "This skill run has no generated skill to check.";
+export const SCANNER_FORGE_CHECK_FAILED = "Failed to check the skill against the current rules.";
+export const SCANNER_FORGE_CHECK_BUSY = "Too many skill checks are running. Try again in a minute.";
+export const SCANNER_MENU_ANALYZER = "Scan · find issues";
+export const SCANNER_MENU_FORGE = "Pre-coding skill · prevent issues";
+export const SCANNER_TAB_ANALYZER = "Findings";
+export const SCANNER_TAB_FORGE = "Pre-coding skill";
+export const SCANNER_FORGE_RUN = "Generate skill";
+export const SCANNER_FORGE_RUN_PARAMS = "Generate skill with new parameters";
+export const SCANNER_FORGE_RUN_HINT = (policies: string) =>
+	`Generate a pre-coding SKILL.md for ${policies}`;
+export const SCANNER_FORGE_RUN_HINT_EMPTY = "Choose policies, then generate a pre-coding SKILL.md";
+export const SCANNER_FORGE_DONE = "Pre-coding skill generated";
+export const SCANNER_FORGE_CANCELLED =
+	"Stopped waiting for the skill. If the run finishes, it appears in the skill run history.";
+export const SCANNER_FORGE_STATUS_RUNNING = "Running";
+export const SCANNER_FORGE_STATUS_CURRENT = "Current";
+export const SCANNER_FORGE_STATUS_STALE = "Stale";
+export const SCANNER_FORGE_STATUS_FAILED = "Failed";
+export const SCANNER_FORGE_STATUS_CHECKING = "Checking…";
+export const SCANNER_FORGE_STATUS_CHECK_FAILED = "Check failed";
+export const SCANNER_FORGE_PARAMS_TITLE = "Generate skill with parameters";
+export const SCANNER_FORGE_PARAMS_DESCRIPTION =
+	"Generate a pre-coding SKILL.md from the Trustabl rules for the selected policies. Coding agents read it before writing agent code.";
+export const SCANNER_FORGE_FIELD_TARGET_HELP =
+	"GitHub repository the skill is for. Used for the skill history. Defaults to the repository selected on this page.";
+export const SCANNER_FORGE_FIELD_FILE_NAME = "Output file name";
+export const SCANNER_FORGE_FIELD_FILE_NAME_HELP =
+	"Name shown in the Skill panel and used when you download the skill.";
+export const SCANNER_FORGE_FIELD_RULES_REF_HELP =
+	"Pin the rules branch or tag. Leave blank for the latest cached pack.";
+export const SCANNER_FORGE_POLICIES_SECTION = "Policies";
+export const SCANNER_FORGE_FIELD_TARGET_PLACEHOLDER = "https://github.com/owner/repo";
+export const SCANNER_FORGE_POLICIES_HELP =
+	"Policy categories to include. Add or remove any before running.";
+export const SCANNER_FORGE_PREFILL_NOTE = (scannedAt: string, policies: string) =>
+	`Prefilled from the latest scan (${scannedAt}): ${policies}. The skill is built from these policies, so the repository is not cloned.`;
+export const SCANNER_FORGE_NO_PREFILL_NOTE =
+	"No scan for this repository yet. Select the policies to include, or run a scan first to prefill them.";
+export const SCANNER_FORGE_NO_CLONE_NOTE =
+	"Generating a skill does not clone the repository. It renders SKILL.md from the Trustabl rules for the selected policies.";
+export const SCANNER_FORGE_EMPTY_TITLE = "No pre-coding skill for this repository yet";
+export const SCANNER_FORGE_EMPTY_BODY =
+	"A pre-coding skill turns the detection rules for this repository's SDKs into a SKILL.md, so coding agents avoid the issues a scan would flag.";
+export const SCANNER_FORGE_EMPTY_USES = (policies: string) =>
+	`Uses SDKs from the latest scan: ${policies}`;
+export const SCANNER_FORGE_EMPTY_NO_SCAN =
+	"No scan for this repository yet. Choose policies when you generate the skill.";
+export const SCANNER_FORGE_RUNNING_TITLE = "Generating pre-coding skill…";
+export const SCANNER_FORGE_RUNNING_BODY =
+	"Generating SKILL.md from the selected policies. This usually takes a few seconds.";
+export const SCANNER_FORGE_POLICIES = "Policies";
+export const SCANNER_FORGE_POLICY_SOURCE = "Policy source";
+export const SCANNER_FORGE_POLICY_SOURCE_ANALYZER = (scannedAt: string) =>
+	`Scan · ${scannedAt}`;
+export const SCANNER_FORGE_POLICY_SOURCE_MANUAL = "Selected manually";
+export const SCANNER_FORGE_RULES = "Rules";
+export const SCANNER_FORGE_RULES_LATEST = "Latest cached";
+export const SCANNER_FORGE_RULES_PINNED = (ref: string) => `Pinned to ${ref}`;
+export const SCANNER_FORGE_COMMAND = "Command";
+export const SCANNER_FORGE_GENERATED_BY = (version: string) => `generated by scanner CLI ${version}`;
+export const SCANNER_FORGE_COPY = "Copy";
+export const SCANNER_FORGE_COPIED_LABEL = "Copied";
+export const SCANNER_FORGE_COPIED = "SKILL.md copied to clipboard";
+export const SCANNER_FORGE_COPY_FAILED =
+	"Could not copy to the clipboard. Use Download or Raw SKILL.md instead.";
+export const SCANNER_FORGE_DOWNLOAD = "Download";
+export const SCANNER_FORGE_REGENERATE = "Regenerate";
+export const SCANNER_FORGE_CONTENT_PRUNED_TITLE = "This skill is no longer stored";
+export const SCANNER_FORGE_CONTENT_PRUNED_BODY =
+	"OpenLIT keeps the SKILL.md for the newest 3 runs that have one, and only for the newest successful run of each repository. Regenerate to get this skill again.";
+export const SCANNER_FORGE_RUN_LABEL = "Skill run";
+export const SCANNER_FORGE_STAT_CRITICAL_HIGH = "Critical / High";
+export const SCANNER_FORGE_STAT_MEDIUM_LOW = "Medium / Low";
+export const SCANNER_FORGE_STAT_RULES_VERSION = "Rules version";
+export const SCANNER_FORGE_PAIR = (left: number, right: number) => `${left} / ${right}`;
+export const SCANNER_FORGE_RULES_VERSION_VALUE = (sha: string, schema?: string) =>
+	schema ? `${sha} · schema ${schema}` : sha;
+export const SCANNER_FORGE_RULES_VERSION_STALE = (sha: string) => `${sha} (stale)`;
+export const SCANNER_FORGE_OUTLINE = "Outline";
+export const SCANNER_FORGE_OUTLINE_FOOTER = (generated: string, sha: string, schema: string) =>
+	`Generated ${generated} · rules ${sha} · schema ${schema}. The provenance stamp lets the skill check detect drift.`;
+export const SCANNER_FORGE_PREVIEW = "Preview";
+export const SCANNER_FORGE_RAW = "Raw SKILL.md";
+export const SCANNER_FORGE_SIZE = (lines: number, kilobytes: string) =>
+	`${lines} lines · ${kilobytes} KB`;
+export const SCANNER_FORGE_STALE_TITLE =
+	"This skill is stale. The rules changed after it was generated.";
+export const SCANNER_FORGE_CHECK_LINE = (message: string) => `Skill check · ${message}`;
+export const SCANNER_FORGE_FAILED_TITLE = "Skill run failed";
+export const SCANNER_FORGE_LOAD_FAILED = "Failed to load the pre-coding skill.";
+export const SCANNER_FORGE_STATUS_ANNOUNCE = (state: string) => `Skill status: ${state}`;
+export const SCANNER_FORGE_SKILL_READY = (name: string) => `Pre-coding skill ready: ${name}`;
 export const MEMORY_CONNECTOR_CLAUDE_DESCRIPTION =
 	"Browse and edit memories in Anthropic Claude memory stores.";
 export const MEMORY_CONNECTOR_LETTA_DESCRIPTION =
