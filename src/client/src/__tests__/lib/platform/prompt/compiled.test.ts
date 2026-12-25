@@ -74,6 +74,14 @@ describe('getCompiledPrompt', () => {
     expect(result.compiledPrompt).toBe('Hello Alice, your role is admin');
   });
 
+  it('inserts variable values containing $ sequences literally', async () => {
+    const result = await getCompiledPrompt({
+      ...validInput,
+      variables: { name: '$$x$$', role: "$& $` $'" },
+    } as any);
+    expect(result.compiledPrompt).toBe("Hello $$x$$, your role is $& $` $'");
+  });
+
   it('parses metaProperties and tags', async () => {
     const result = await getCompiledPrompt(validInput as any);
     expect(result.metaProperties).toEqual({ key: 'val' });

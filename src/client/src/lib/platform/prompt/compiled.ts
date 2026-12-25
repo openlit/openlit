@@ -14,7 +14,8 @@ function compilePrompt(
 	variables: Record<string, unknown>
 ): string {
 	return objectEntries(variables).reduce((acc, [key, value]) => {
-		return acc.replaceAll(`{{${key}}}`, value as string);
+		// A function replacer keeps "$" sequences in the value literal.
+		return acc.replaceAll(`{{${key}}}`, () => value as string);
 	}, prompt);
 }
 
