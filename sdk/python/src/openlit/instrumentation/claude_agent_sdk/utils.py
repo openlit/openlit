@@ -14,6 +14,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    get_cache_creation_1h_tokens,
     set_span_cost,
     common_framework_span_attributes,
     get_chat_model_cost,
@@ -335,6 +336,7 @@ def set_chat_span_attributes(
             output_tokens,
             cache_read_tokens=cache_read_tokens,
             cache_creation_tokens=cache_creation_tokens,
+            cache_creation_1h_tokens=get_cache_creation_1h_tokens(usage) or 0,
         )
         set_span_cost(span, cost)
 
@@ -448,6 +450,7 @@ def _calculate_cost(
     output_tokens,
     cache_read_tokens=0,
     cache_creation_tokens=0,
+    cache_creation_1h_tokens=0,
 ):
     """Estimate cost using the shared OpenLIT pricing helper.
 
@@ -466,6 +469,7 @@ def _calculate_cost(
         output_tokens,
         cache_read_tokens=cache_read_tokens or 0,
         cache_creation_tokens=cache_creation_tokens or 0,
+        cache_creation_1h_tokens=cache_creation_1h_tokens or 0,
         prompt_tokens_include_cache=True,
     )
 
