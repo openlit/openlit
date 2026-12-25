@@ -136,6 +136,7 @@ export default function ObservabilitySignalList({
 						services: filter.selectedConfig?.services,
 						environments: filter.selectedConfig?.environments,
 						versionFilter: filter.selectedConfig?.versionFilter,
+						agentScope: filter.selectedConfig?.agentScope,
 						customFilters: filter.selectedConfig?.customFilters,
 					}
 				: null
@@ -225,6 +226,10 @@ export default function ObservabilitySignalList({
 			filter.selectedConfig.serviceNames.length > 0
 		) {
 			updateFilter("selectedConfig.serviceNames", []);
+			return;
+		}
+		if (!isAgentScoped && filter.selectedConfig?.agentScope) {
+			updateFilter("selectedConfig.agentScope", null);
 			return;
 		}
 		if (

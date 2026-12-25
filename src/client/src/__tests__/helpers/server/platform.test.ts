@@ -5,6 +5,8 @@ import {
   getFilterPreviousParams,
   getFilterWhereConditionForGPU,
   dateTruncGroupingLogic,
+  agentScopeSpanWhere,
+  agentScopeTraceIdsSql,
 } from '@/helpers/server/platform';
 import { addDays } from 'date-fns';
 
@@ -611,5 +613,63 @@ describe('dateTruncGroupingLogic', () => {
     const start = new Date('2024-01-01');
     const end = new Date('2024-06-01'); // ~5 months
     expect(dateTruncGroupingLogic(end, start)).toBe('day');
+  });
+});
+
+// ─── named-agent scope ─────────────────────────────────────────────────────────
+
+describe('named-agent scope', () => {
+  const scoped = (selectedConfig: Record<string, unknown>) => ({
+    timeLimit: { start: '2026-12-11 00:00:00', end: '2026-12-11 23:59:59', type: 'CUSTOM' },
+    selectedConfig: {
+      serviceNames: ['support-bot'],
+      agentScope: { agentName: 'triage', environment: 'production', clusterId: 'default' },
+      ...selectedConfig,
+    },
+  });
+
+  it("keeps only the spans of the named agent's traces in its deployment", () => {
+    const where = getFilterWhereCondition(scoped({}) as any, true);
+    expect(where).toContain('TraceId IN (');
+    expect(where).toContain("HAVING has(");
+    expect(where).toContain("'triage')");
+    expect(where).toContain("ResourceAttributes['deployment.environment'] = 'production'");
+    expect(where).toContain("ResourceAttributes['k8s.cluster.name'], 'default') = 'default'");
+  });
+
+  it('reaches an hour before the window for the span that opened a trace', () => {
+    const where = getFilterWhereCondition(scoped({}) as any, true);
+    expect(where).toContain(
+      "Timestamp >= parseDateTimeBestEffort('2026-12-11 00:00:00') - INTERVAL 1 HOUR AND Timestamp <= parseDateTimeBestEffort('2026-12-11 23:59:59')"
+    );
+  });
+
+  it('adds nothing without an agent name or without exactly one service', () => {
+    for (const config of [
+      { agentScope: undefined },
+      { agentScope: { agentName: '  ' } },
+      { serviceNames: [] },
+      { serviceNames: ['a', 'b'] },
+    ]) {
+      expect(getFilterWhereCondition(scoped(config) as any, true)).not.toContain('HAVING has(');
+      expect(agentScopeSpanWhere(scoped(config))).toBe('');
+      expect(agentScopeTraceIdsSql(scoped(config))).toBe('');
+    }
+  });
+
+  it('escapes the agent name, environment and cluster', () => {
+    const where = getFilterWhereCondition(
+      scoped({ agentScope: { agentName: "o'brien", environment: "prod'", clusterId: "c'1" } }) as any,
+      true
+    );
+    expect(where).toContain("'o\\'brien'");
+    expect(where).toContain("'prod\\''");
+    expect(where).toContain("'c\\'1'");
+  });
+
+  it('lists the named agent trace ids for rows that only carry a TraceId', () => {
+    const sql = agentScopeTraceIdsSql(scoped({}));
+    expect(sql.trim().startsWith('SELECT TraceId FROM otel_traces')).toBe(true);
+    expect(sql).toContain("'triage')");
   });
 });

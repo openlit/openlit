@@ -11,11 +11,13 @@ jest.mock("@/lib/platform/common", () => ({
 }));
 
 jest.mock("@/helpers/server/platform", () => ({
+	agentScopeTraceIdsSql: jest.fn(() => ""),
 	dateTruncGroupingLogic: jest.fn(() => "hour"),
 	getFilterWhereCondition: jest.fn(() => "trace_filter = 1"),
 }));
 
 import { dataCollector } from "@/lib/platform/common";
+import { agentScopeTraceIdsSql } from "@/helpers/server/platform";
 import {
 	getLogAttributeKeys,
 	getLogByRowId,
@@ -39,6 +41,7 @@ const params = {
 
 beforeEach(() => {
 	jest.clearAllMocks();
+	(agentScopeTraceIdsSql as jest.Mock).mockReturnValue("");
 	(dataCollector as jest.Mock).mockResolvedValue({ data: [], err: null });
 });
 
@@ -78,6 +81,39 @@ describe("observability platform queries", () => {
 		expect(result.resourceAttributeKeys).toEqual(["resource.key"]);
 		expect(result.scopeAttributeKeys).toEqual(["scope.key"]);
 		expect(dataCollector).toHaveBeenCalledTimes(3);
+	});
+
+	it("keeps only a named agent's logs, the ones linked to its traces", async () => {
+		(agentScopeTraceIdsSql as jest.Mock).mockReturnValue("SELECT TraceId FROM agent_traces");
+		(dataCollector as jest.Mock)
+			.mockResolvedValueOnce({ data: [{ total: 1 }], err: null })
+			.mockResolvedValueOnce({ data: [], err: null });
+
+		const scoped = {
+			...params,
+			selectedConfig: {
+				serviceNames: ["svc"],
+				agentScope: { agentName: "triage" },
+			},
+		};
+		await getLogs(scoped as any);
+
+		expect(agentScopeTraceIdsSql).toHaveBeenCalledWith(expect.objectContaining(scoped));
+		for (const [{ query }] of (dataCollector as jest.Mock).mock.calls) {
+			expect(query).toContain("TraceId IN (SELECT TraceId FROM agent_traces)");
+		}
+	});
+
+	it("leaves metrics scoped to the service under a named agent", async () => {
+		(agentScopeTraceIdsSql as jest.Mock).mockReturnValue("SELECT TraceId FROM agent_traces");
+		await getMetrics({
+			...params,
+			selectedConfig: { serviceNames: ["svc"], agentScope: { agentName: "triage" } },
+		} as any);
+		for (const [{ query }] of (dataCollector as jest.Mock).mock.calls) {
+			expect(query).not.toContain("agent_traces");
+			expect(query).toContain("ServiceName IN ('svc')");
+		}
 	});
 
 	it("returns paginated logs and count", async () => {
