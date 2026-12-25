@@ -4,8 +4,8 @@ import { PromptHubOptions } from '../types';
 
 export default class PromptHub {
   static async getPrompts(options: PromptHubOptions) {
-    const url = process.env.OPENLIT_URL || options.url || OPENLIT_URL;
-    const apiKey = process.env.OPENLIT_API_KEY || options.apiKey || '';
+    const url = options.url || process.env.OPENLIT_URL || OPENLIT_URL;
+    const apiKey = options.apiKey || process.env.OPENLIT_API_KEY || '';
     let metaProperties = {
       applicationName: OpenlitConfig.applicationName,
       environment: OpenlitConfig.environment,

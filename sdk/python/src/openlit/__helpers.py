@@ -26,7 +26,7 @@ from opentelemetry import context as context_api
 from opentelemetry.trace import Status, StatusCode
 from opentelemetry._logs import LogRecord
 from openlit.semcov import SemanticConvention
-from openlit._config import OpenlitConfig
+from openlit._config import OpenlitConfig, normalize_max_content_length
 
 # Shared LangChain/LangGraph message-type → OTel GenAI semantic convention role mapping.
 # Both the LangChain and LangGraph instrumentations use these types; centralising here
@@ -77,6 +77,27 @@ _litellm_span_active: ContextVar[bool] = ContextVar(
 _langgraph_wrapper_active: ContextVar[bool] = ContextVar(
     "openlit_langgraph_wrapper_active", default=False
 )
+
+# Before inspect.markcoroutinefunction (Python 3.12), libraries such as asgiref
+# marked sync callables that return awaitables with this attribute.
+# asyncio.iscoroutinefunction honours it and inspect.iscoroutinefunction does
+# not, so is_coroutine_function checks it too.
+_LEGACY_COROUTINE_MARKER = getattr(asyncio.coroutines, "_is_coroutine", None)
+
+
+def is_coroutine_function(func) -> bool:
+    """
+    Same answer as the deprecated asyncio.iscoroutinefunction, without its
+    DeprecationWarning on Python 3.14+: inspect.iscoroutinefunction, plus the
+    legacy _is_coroutine marker.
+    """
+    if inspect.iscoroutinefunction(func):
+        return True
+    return (
+        _LEGACY_COROUTINE_MARKER is not None
+        and getattr(func, "_is_coroutine", None) is _LEGACY_COROUTINE_MARKER
+    )
+
 
 # User-supplied custom span attributes propagated via context managers,
 # decorators, or the inject_additional_attributes() helper.
@@ -186,6 +207,12 @@ def is_create_agent_active() -> bool:
 # Set up logging
 logger = logging.getLogger(__name__)
 
+# Tracks the last invalid max_content_length value that already produced a
+# warning in truncate_content(), so repeated calls with the same invalid direct
+# assignment do not flood logs.
+_NO_WARNED_LIMIT = object()
+_last_warned_invalid_limit: Any = _NO_WARNED_LIMIT
+
 
 def truncate_content(text):
     """Return *text* as a string, optionally truncated to ``max_content_length``.
@@ -194,20 +221,26 @@ def truncate_content(text):
     When ``OpenlitConfig.max_content_length`` is set to a positive integer,
     the string is truncated to that many characters with ``...`` appended.
     A value of ``0`` or ``-1`` explicitly disables truncation (same as None).
+    Invalid values are ignored with a warning, so content is not truncated.
     """
+
+    global _last_warned_invalid_limit
 
     s = str(text) if text is not None else ""
 
     raw_limit = getattr(OpenlitConfig, "max_content_length", None)
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            return s
-        if limit <= 0:
-            return s
-        if len(s) > limit:
-            return s[:limit] + "..."
+    is_new_invalid = (
+        raw_limit is not None and raw_limit is not _last_warned_invalid_limit
+    )
+    limit = normalize_max_content_length(raw_limit, warn=is_new_invalid)
+    if limit is None:
+        _last_warned_invalid_limit = (
+            raw_limit if raw_limit is not None else _NO_WARNED_LIMIT
+        )
+        return s
+    _last_warned_invalid_limit = _NO_WARNED_LIMIT
+    if 0 < limit < len(s):
+        return s[:limit] + "..."
     return s
 
 
@@ -396,7 +429,7 @@ def get_env_variable(name, arg_value, error_message):
         return arg_value
     value = os.getenv(name)
     if not value:
-        logging.error(error_message)
+        logger.error(error_message)
         raise RuntimeError(error_message)
     return value
 
@@ -478,6 +511,48 @@ def _fallback_chat_pricing(model):
     return model_pricing
 
 
+def _is_finite_pricing_number(value):
+    """Return True for finite, non-boolean int/float values that fit in a float."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _apply_long_context_pricing(model_pricing, total_prompt_tokens):
+    """
+    Overlay a model's optional ``longContext`` rates when a request exceeds its threshold.
+
+    Malformed long-context metadata (missing/boolean/non-numeric/oversized
+    threshold, or negative/non-numeric/oversized rate fields) is ignored so bad
+    pricing data falls back to the base rates instead of raising inside live
+    tracing.
+    """
+
+    long_context = model_pricing.get("longContext")
+    if not isinstance(long_context, dict):
+        return model_pricing
+
+    threshold = long_context.get("threshold")
+    if (
+        not _is_finite_pricing_number(threshold)
+        or threshold <= 0
+        or total_prompt_tokens <= threshold
+    ):
+        return model_pricing
+
+    for key, value in long_context.items():
+        if key == "threshold" or not key.endswith("Price"):
+            continue
+        if not _is_finite_pricing_number(value) or value < 0:
+            return model_pricing
+
+    return {**model_pricing, **long_context}
+
+
 def get_cache_creation_1h_tokens(usage):
     """
     Return the tokens written to the 1-hour prompt cache, or None when unknown.
@@ -529,6 +604,14 @@ def get_chat_model_cost(
     """
     Retrieve the cost of processing for a given model based on prompt and tokens.
 
+    Long-context pricing:
+        When the model's pricing entry defines ``longContext`` with a positive
+        numeric ``threshold`` and numeric rate overrides, requests whose total
+        prompt length exceeds the threshold are billed at those long-context
+        rates. The total prompt length always includes cache read and creation
+        tokens (without double-counting them when ``prompt_tokens_include_cache``
+        is ``True``). Missing or malformed metadata falls back to the base rates.
+
     Cache-aware pricing:
         When the model's pricing entry defines ``cacheReadPrice`` /
         ``cacheCreationPrice``, the matching cache tokens are billed at those
@@ -577,6 +660,13 @@ def get_chat_model_cost(
 
         cache_read_tokens = cache_read_tokens or 0
         cache_creation_tokens = cache_creation_tokens or 0
+
+        total_prompt_tokens = prompt_tokens
+        if not prompt_tokens_include_cache:
+            total_prompt_tokens += cache_read_tokens + cache_creation_tokens
+        model_pricing = _apply_long_context_pricing(
+            model_pricing, total_prompt_tokens
+        )
 
         billable_prompt_tokens = prompt_tokens
         cache_cost = 0.0
@@ -907,6 +997,15 @@ def create_db_metrics_attributes(
     return attributes
 
 
+def _scheme_default_port(scheme: Any, fallback: int) -> int:
+    """
+    Port a URL without an explicit port connects to: 80 for http, 443 for https.
+    Keeps the caller's default when the scheme is missing or unknown.
+    """
+    scheme = scheme.decode() if isinstance(scheme, bytes) else scheme
+    return {"http": 80, "https": 443}.get(str(scheme).lower(), fallback) if scheme else fallback
+
+
 def set_server_address_and_port(
     client_instance: Any, default_server_address: str, default_server_port: int
 ) -> Tuple[str, int]:
@@ -940,7 +1039,17 @@ def set_server_address_and_port(
             if base_url.startswith(("http://", "https://")):
                 url = urlparse(base_url)
                 server_address = url.hostname or default_server_address
-                server_port = url.port if url.port is not None else default_server_port
+                try:
+                    url_port = url.port
+                except ValueError:  # e.g. "http://host:99999"
+                    # An invalid explicit port is not a portless URL, so do not
+                    # infer a scheme port for it.
+                    url_port = default_server_port
+                server_port = (
+                    url_port
+                    if url_port is not None
+                    else _scheme_default_port(url.scheme, default_server_port)
+                )
             else:
                 # If it's just a hostname (like Pinecone's case), use it directly
                 server_address = base_url
@@ -948,7 +1057,13 @@ def set_server_address_and_port(
         else:  # base_url might not be a str; handle as an object.
             server_address = getattr(base_url, "host", None) or default_server_address
             port_attr = getattr(base_url, "port", None)
-            server_port = port_attr if port_attr is not None else default_server_port
+            server_port = (
+                port_attr
+                if port_attr is not None
+                else _scheme_default_port(
+                    getattr(base_url, "scheme", None), default_server_port
+                )
+            )
     else:  # no base_url or endpoint provided; use defaults.
         server_address = default_server_address
         server_port = default_server_port
@@ -1715,11 +1830,20 @@ def _normalize_agent_whitespace(value: str) -> str:
 
 
 def _canonical_for_hash(value: Any) -> Any:
-    """Recursively sort dict keys so JSON output is order-independent."""
+    """Recursively sort dict keys so JSON output is order-independent.
+
+    Integer-valued floats become ints to match JS ``JSON.stringify``.
+    """
     if isinstance(value, dict):
         return {k: _canonical_for_hash(value[k]) for k in sorted(value.keys())}
     if isinstance(value, list):
         return [_canonical_for_hash(v) for v in value]
+    # JSON has one number type: the server parses ``1.0`` from the span
+    # attribute and serializes it back as ``1``. Python would keep ``1.0``
+    # (and ``1e+16``), so write integer-valued floats the way JS does.
+    # From 1e21 up both sides already agree on exponent notation.
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
+        return int(value)
     return value
 
 

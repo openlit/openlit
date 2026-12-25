@@ -2,5 +2,5 @@ export { runEval, runEvalBatch, fetchEvalTypes, formatSummary, formatBatchSummar
 export {
   OfflineEvaluation, OfflineEvalResult, BatchEvalResult, EvalType, ContextInfo,
   EvalOptions, EvalBatchOptions, EvalTypesOptions,
-  isPassed, getFailedEvals, isAllPassed, getPassRate,
+  isPassed, getFailedEvals, getInconclusiveEvals, isInconclusive, isAllPassed, getPassRate,
 } from './types';
