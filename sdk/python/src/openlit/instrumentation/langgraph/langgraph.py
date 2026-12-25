@@ -3,6 +3,7 @@ LangGraph sync wrapper for instrumentation
 """
 
 import time
+from contextlib import contextmanager
 from opentelemetry.trace import SpanKind, Link, set_span_in_context
 from opentelemetry import context as context_api
 from openlit.__helpers import (
@@ -55,6 +56,57 @@ def _set_node_conv_id(span):
         span.set_attribute(SemanticConvention.GEN_AI_CONVERSATION_ID, conv_id)
 
 
+def _is_compiled_graph(obj):
+    try:
+        from langgraph.pregel import Pregel
+    except ImportError:
+        return False
+    return isinstance(obj, Pregel)
+
+
+@contextmanager
+def _subgraph_agent_span(tracer, agent_name, environment, application_name, version):
+    """invoke_agent span for a compiled graph that was added as a node."""
+    from langgraph.errors import GraphBubbleUp
+    from opentelemetry.trace import Status, StatusCode
+
+    with tracer.start_as_current_span(
+        f"invoke_agent {agent_name}",
+        kind=SpanKind.INTERNAL,
+        record_exception=False,
+        set_status_on_exception=False,
+    ) as span:
+        start_time = time.time()
+        span.set_attribute(
+            SemanticConvention.GEN_AI_PROVIDER_NAME,
+            SemanticConvention.GEN_AI_SYSTEM_LANGGRAPH,
+        )
+        span.set_attribute(
+            SemanticConvention.GEN_AI_OPERATION,
+            SemanticConvention.GEN_AI_OPERATION_TYPE_AGENT,
+        )
+        span.set_attribute(SemanticConvention.GEN_AI_AGENT_NAME, agent_name)
+        span.set_attribute(SemanticConvention.GEN_AI_AGENT_ID, agent_name)
+        span.set_attribute(SemanticConvention.GEN_AI_ENVIRONMENT, environment)
+        span.set_attribute(SemanticConvention.GEN_AI_APPLICATION_NAME, application_name)
+        span.set_attribute(SemanticConvention.GEN_AI_SDK_VERSION, version)
+        _set_node_conv_id(span)
+        _apply_custom_span_attributes(span)
+        try:
+            yield
+        except GraphBubbleUp:
+            # Interrupts and Command.PARENT handoffs are control flow, not errors.
+            raise
+        except Exception as e:
+            handle_exception(span, e)
+            raise
+        span.set_attribute(
+            SemanticConvention.GEN_AI_CLIENT_OPERATION_DURATION,
+            time.time() - start_time,
+        )
+        span.set_status(Status(StatusCode.OK))
+
+
 def general_wrap(
     gen_ai_endpoint,
     version,
@@ -89,9 +141,16 @@ def general_wrap(
         Wraps the LangGraph operation with telemetry.
         """
         # Check for OTel-level or LangGraph-level suppression
-        if context_api.get_value(
-            context_api._SUPPRESS_INSTRUMENTATION_KEY
-        ) or context_api.get_value(_LANGGRAPH_SUPPRESS_KEY):
+        if context_api.get_value(context_api._SUPPRESS_INSTRUMENTATION_KEY):
+            return wrapped(*args, **kwargs)
+        if context_api.get_value(_LANGGRAPH_SUPPRESS_KEY):
+            # A compiled graph added as a node runs through its own invoke().
+            agent_name = getattr(instance, "_openlit_agent_name", None)
+            if agent_name and gen_ai_endpoint == "graph_invoke":
+                with _subgraph_agent_span(
+                    tracer, agent_name, environment, application_name, version
+                ):
+                    return wrapped(*args, **kwargs)
             return wrapped(*args, **kwargs)
 
         # Get server address and port
@@ -602,6 +661,9 @@ def wrap_add_node(
             action = kwargs.get("action")
 
         if not action:
+            # add_node(graph): LangGraph names the node after the graph.
+            if _is_compiled_graph(node_key):
+                node_key._openlit_agent_name = node_key.name
             return wrapped(*args, **kwargs)
 
         # Create wrapped node function for instrumentation
@@ -762,6 +824,11 @@ def wrap_add_node(
         node_name = str(node_key) if not isinstance(node_key, str) else node_key
 
         if _is_tool_node(node_name, action):
+            wrapped_action = action
+        elif _is_compiled_graph(action):
+            # Wrapping would hide the sub-graph from LangGraph; its invoke()
+            # opens the agent span instead.
+            action._openlit_agent_name = node_name
             wrapped_action = action
         elif inspect.isroutine(action):
             wrapped_action = create_wrapped_node(action, node_name)
