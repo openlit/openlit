@@ -72,3 +72,31 @@ it('routes Runcrate through the OpenAI-compatible endpoint', async () => {
     apiKey: 'key',
   });
 });
+
+it('runs Cheaper Inference through Chat Completions with the selected Vault key', async () => {
+  const chat = jest.fn().mockReturnValue({ modelId: 'gpt-5.4-mini' });
+  (createOpenAI as jest.Mock).mockReturnValue({ chat });
+  (generateText as jest.Mock).mockResolvedValue({
+    text: 'answer',
+    usage: { inputTokens: 5, outputTokens: 2 },
+    finishReason: 'stop',
+  });
+
+  const result = await AISdkAdapter.generateCompletion({
+    provider: 'cheaperinference',
+    model: 'gpt-5.4-mini',
+    apiKey: 'vault-key',
+    systemPrompt: 'test prompt',
+  });
+
+  expect(createOpenAI).toHaveBeenLastCalledWith({
+    baseURL: 'https://api.cheaperinference.com/v1',
+    apiKey: 'vault-key',
+  });
+  expect(chat).toHaveBeenCalledWith('gpt-5.4-mini');
+  expect(result).toMatchObject({
+    text: 'answer',
+    model: 'cheaperinference/gpt-5.4-mini',
+    usage: { promptTokens: 5, completionTokens: 2, totalTokens: 7 },
+  });
+});

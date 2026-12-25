@@ -51,6 +51,10 @@ const providerFactories: Record<string, ProviderFactory> = {
 	minimax: (apiKey) => createOpenAI({ baseURL: "https://api.minimax.io/v1", apiKey }),
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
 	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
+	cheaperinference: (apiKey) => {
+		const client = createOpenAI({ baseURL: "https://api.cheaperinference.com/v1", apiKey: apiKey || "" });
+		return (model) => client.chat(model);
+	},
 	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
 };
 

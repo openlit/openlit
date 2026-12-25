@@ -32,6 +32,7 @@ const MIGRATION_MODULES = [
   "@/clickhouse/migrations/seed-google-media-models-migration",
   "@/clickhouse/migrations/seed-atlascloud-provider-migration",
   "@/clickhouse/migrations/seed-runcrate-provider-migration",
+  "@/clickhouse/migrations/seed-cheaperinference-provider-migration",
   "@/clickhouse/migrations/encrypt-vault-values-migration",
   "@/clickhouse/migrations/add-chat-conversation-type-migration",
   "@/clickhouse/migrations/add-chat-message-model-attribution-migration",
@@ -180,5 +181,17 @@ describe("ClickHouse migration orchestration", () => {
       'ClickHouse migration "seed-runcrate-provider" failed: seed failed',
     );
     expect(mockMigration).toHaveBeenCalledTimes(31);
+  });
+
+  it("stops if seeding Cheaper Inference fails", async () => {
+    let calls = 0;
+    mockMigration.mockImplementation(async () =>
+      ++calls === 32 ? { err: "seed failed" } : { migrationExist: true }
+    );
+    const { default: migrations } = await import("@/clickhouse/migrations");
+    await expect(migrations("db-1")).rejects.toThrow(
+      'ClickHouse migration "seed-cheaperinference-provider" failed: seed failed',
+    );
+    expect(mockMigration).toHaveBeenCalledTimes(32);
   });
 });
