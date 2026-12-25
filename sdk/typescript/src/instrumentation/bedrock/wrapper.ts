@@ -257,12 +257,17 @@ class BedrockWrapper extends BaseWrapper {
       throw e;
     }
 
-    let llmResponse = '';
     let finishReason = 'stop';
     let inputTokens = 0;
     let outputTokens = 0;
     let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
+    const contentBlocks = new Map<
+      number,
+      { text: string } | { id: string; name: string; args: string; done: boolean }
+    >();
+    let streamErrorType: string | undefined;
+    let stopReasonSeen = false;
     const timestamps: number[] = [];
 
     const originalStream: AsyncIterable<any> = response.stream;
@@ -272,10 +277,37 @@ class BedrockWrapper extends BaseWrapper {
         for await (const event of originalStream) {
           timestamps.push(Date.now());
 
-          if (event.contentBlockDelta?.delta?.text)
-            llmResponse += event.contentBlockDelta.delta.text;
-          if (event.messageStop?.stopReason)
+          const deltaIndex = event.contentBlockDelta?.contentBlockIndex ?? 0;
+          if (event.contentBlockDelta?.delta?.text) {
+            const existing = contentBlocks.get(deltaIndex);
+            if (existing && 'text' in existing) {
+              existing.text += event.contentBlockDelta.delta.text;
+            } else if (!existing) {
+              contentBlocks.set(deltaIndex, { text: event.contentBlockDelta.delta.text });
+            }
+          }
+          const toolStart = event.contentBlockStart?.start?.toolUse;
+          if (toolStart) {
+            contentBlocks.set(event.contentBlockStart.contentBlockIndex ?? 0, {
+              id: toolStart.toolUseId || '',
+              name: toolStart.name || '',
+              args: '',
+              done: false,
+            });
+          }
+          const toolDelta = event.contentBlockDelta?.delta?.toolUse;
+          if (toolDelta?.input) {
+            const block = contentBlocks.get(deltaIndex);
+            if (block && 'args' in block) block.args += toolDelta.input;
+          }
+          if (event.contentBlockStop) {
+            const block = contentBlocks.get(event.contentBlockStop.contentBlockIndex ?? 0);
+            if (block && 'args' in block) block.done = true;
+          }
+          if (event.messageStop?.stopReason) {
             finishReason = mapFinishReason(event.messageStop.stopReason);
+            stopReasonSeen = true;
+          }
           if (event.metadata?.usage) {
             inputTokens = event.metadata.usage.inputTokens || 0;
             outputTokens = event.metadata.usage.outputTokens || 0;
@@ -285,7 +317,14 @@ class BedrockWrapper extends BaseWrapper {
 
           yield event;
         }
+      } catch (e: any) {
+        streamErrorType = e?.constructor?.name || '_OTHER';
+        try {
+          OpenLitHelper.handleException(span, e);
+        } catch { /* ignore telemetry errors */ }
+        throw e;
       } finally {
+        let metricParams: BaseSpanAttributes | undefined;
         try {
           const ttft = timestamps.length > 0 ? (timestamps[0] - startTime) / 1000 : 0;
           let tbt = 0;
@@ -294,9 +333,20 @@ class BedrockWrapper extends BaseWrapper {
             tbt = timeDiffs.reduce((a, b) => a + b, 0) / timeDiffs.length / 1000;
           }
 
+          const content: any[] = [];
+          for (const block of contentBlocks.values()) {
+            if ('text' in block) {
+              content.push({ text: block.text });
+            } else if (block.done) {
+              let parsedInput = {};
+              try { parsedInput = JSON.parse(block.args || '{}'); } catch { parsedInput = {}; }
+              content.push({ toolUse: { toolUseId: block.id, name: block.name, input: parsedInput } });
+            }
+          }
+
           const result = {
-            output: { message: { content: [{ text: llmResponse }] } },
-            stopReason: finishReason,
+            output: { message: { content } },
+            stopReason: streamErrorType && !stopReasonSeen ? 'error' : finishReason,
             usage: {
               inputTokens,
               outputTokens,
@@ -306,7 +356,7 @@ class BedrockWrapper extends BaseWrapper {
             $metadata: response.$metadata,
           };
 
-          const metricParams = BedrockWrapper._converseCommonSetter({
+          metricParams = BedrockWrapper._converseCommonSetter({
             input,
             genAIEndpoint,
             result,
@@ -315,12 +365,25 @@ class BedrockWrapper extends BaseWrapper {
             isStream: true,
             ttft,
             tbt,
+            errorType: streamErrorType,
           });
-
-          BaseWrapper.recordMetrics(span, metricParams);
-        } catch { /* ignore telemetry errors in finally */ } finally {
-          span.end();
-        }
+        } catch { /* ignore telemetry errors in finally */ }
+        span.end();
+        try {
+          if (streamErrorType) {
+            BaseWrapper.recordMetrics(span, {
+              genAIEndpoint,
+              model: modelId,
+              aiSystem: BedrockWrapper.aiSystem,
+              serverAddress: BedrockWrapper.serverAddress,
+              serverPort: BedrockWrapper.serverPort,
+              ...metricParams,
+              errorType: streamErrorType,
+            });
+          } else if (metricParams) {
+            BaseWrapper.recordMetrics(span, metricParams);
+          }
+        } catch { /* ignore telemetry errors */ }
       }
     }
 
@@ -336,6 +399,7 @@ class BedrockWrapper extends BaseWrapper {
     isStream,
     ttft = 0,
     tbt = 0,
+    errorType,
   }: {
     input: any;
     genAIEndpoint: string;
@@ -345,6 +409,7 @@ class BedrockWrapper extends BaseWrapper {
     isStream: boolean;
     ttft?: number;
     tbt?: number;
+    errorType?: string;
   }): BaseSpanAttributes {
     const captureContent = OpenlitConfig.captureMessageContent;
     const inferenceConfig = input.inferenceConfig || {};
@@ -400,6 +465,7 @@ class BedrockWrapper extends BaseWrapper {
       aiSystem: BedrockWrapper.aiSystem,
       serverAddress: BedrockWrapper.serverAddress,
       serverPort: BedrockWrapper.serverPort,
+      errorType,
     });
 
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);
@@ -430,11 +496,6 @@ class BedrockWrapper extends BaseWrapper {
 
     const outputText =
       result.output?.message?.content?.map((c: any) => c.text || '').join('') || '';
-    const outputType = typeof outputText === 'string'
-      ? SemanticConvention.GEN_AI_OUTPUT_TYPE_TEXT
-      : SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON;
-    span.setAttribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, outputType);
-
     const contentBlocks = result.output?.message?.content || [];
     const toolCalls = contentBlocks
       .filter((c: any) => c.toolUse)
@@ -443,6 +504,11 @@ class BedrockWrapper extends BaseWrapper {
         name: c.toolUse.name || '',
         arguments: c.toolUse.input || {},
       }));
+
+    const outputType = toolCalls.length > 0
+      ? SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON
+      : SemanticConvention.GEN_AI_OUTPUT_TYPE_TEXT;
+    span.setAttribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, outputType);
 
     if (toolCalls.length > 0) {
       const toolNames = toolCalls.map((t: any) => t.name).filter(Boolean);

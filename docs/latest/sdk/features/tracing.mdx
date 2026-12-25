@@ -71,7 +71,7 @@ openlit.init(capture_message_content=False)
 
 By default, OpenLIT captures full prompt and completion content without any truncation. If you want to limit the size of captured content (for example, to reduce trace storage costs or avoid excessively large spans), set `max_content_length` to a positive integer. Content exceeding the limit will be truncated with `...` appended.
 
-A value of `None` (the default), `0`, or `-1` disables truncation entirely.
+A value of `None` (the default), `0`, or `-1` disables truncation entirely. Values that are not integers (for example `"10x"`, `10.5`, or `True`) are ignored with a warning, leaving truncation disabled.
 
 Example:
 

@@ -4,6 +4,7 @@ Module for monitoring OpenAI API calls.
 
 import time
 import inspect
+from contextlib import suppress
 from functools import wraps
 from opentelemetry import trace as trace_api, context as context_api
 from opentelemetry.trace import SpanKind
@@ -22,6 +23,7 @@ from openlit.instrumentation.openai.utils import (
     process_streaming_response_response,
     process_response_response,
     process_embedding_response,
+    image_provider,
     process_image_response,
     process_audio_response,
     process_transcription_response,
@@ -201,31 +203,37 @@ def async_chat_completions(
             token = context_api.attach(ctx)
             try:
                 awaited_wrapped = await wrapped(*args, **kwargs)
-            except Exception as e:
-                err_type = set_span_error_type(span, e)
-                set_openai_request_params(span, kwargs)
-                if not disable_metrics and metrics:
-                    record_completion_metrics(
-                        metrics,
-                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
-                        server_address,
-                        server_port,
-                        request_model,
-                        kwargs.get("model", "unknown"),
-                        environment,
-                        application_name,
-                        start_time,
-                        time.time(),
-                        0,
-                        0,
-                        0,
-                        None,
-                        None,
-                        error_type=err_type,
-                    )
-                context_api.detach(token)
-                span.end()
+            except BaseException as e:
+                try:
+                    try:
+                        err_type = set_span_error_type(span, e)
+                        set_openai_request_params(span, kwargs)
+                        if not disable_metrics and metrics:
+                            record_completion_metrics(
+                                metrics,
+                                SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                                SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                                server_address,
+                                server_port,
+                                request_model,
+                                kwargs.get("model", "unknown"),
+                                environment,
+                                application_name,
+                                start_time,
+                                time.time(),
+                                0,
+                                0,
+                                0,
+                                None,
+                                None,
+                                error_type=err_type,
+                            )
+                    except Exception:
+                        # Telemetry errors must not replace the original exception or cancellation.
+                        pass
+                finally:
+                    context_api.detach(token)
+                    span.end()
                 raise
             context_api.detach(token)
 
@@ -331,11 +339,18 @@ def async_chat_completions(
                             finally:
                                 span.end()
 
+                        async def close_cancelled_response():
+                            # Close failures must not mask the original cancellation.
+                            with suppress(BaseException):
+                                await original_close()
+
                         @wraps(original_parse)
                         async def traced_parse(*parse_args, **parse_kwargs):
                             try:
                                 parsed = await original_parse(*parse_args, **parse_kwargs)
                             except BaseException as exc:
+                                if not isinstance(exc, Exception):
+                                    await close_cancelled_response()
                                 finalize(error=exc)
                                 raise
                             if not finalized:
@@ -347,6 +362,8 @@ def async_chat_completions(
                                     )
                                     finalize(parsed=telemetry_response)
                                 except BaseException as exc:
+                                    if not isinstance(exc, Exception):
+                                        await close_cancelled_response()
                                     finalize(error=exc)
                                     if not isinstance(exc, Exception):
                                         raise
@@ -574,31 +591,37 @@ def async_responses(
             token = context_api.attach(ctx)
             try:
                 awaited_wrapped = await wrapped(*args, **kwargs)
-            except Exception as e:
-                err_type = set_span_error_type(span, e)
-                set_openai_request_params(span, kwargs)
-                if not disable_metrics and metrics:
-                    record_completion_metrics(
-                        metrics,
-                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
-                        server_address,
-                        server_port,
-                        request_model,
-                        kwargs.get("model", "unknown"),
-                        environment,
-                        application_name,
-                        start_time,
-                        time.time(),
-                        0,
-                        0,
-                        0,
-                        None,
-                        None,
-                        error_type=err_type,
-                    )
-                context_api.detach(token)
-                span.end()
+            except BaseException as e:
+                try:
+                    try:
+                        err_type = set_span_error_type(span, e)
+                        set_openai_request_params(span, kwargs)
+                        if not disable_metrics and metrics:
+                            record_completion_metrics(
+                                metrics,
+                                SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                                SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                                server_address,
+                                server_port,
+                                request_model,
+                                kwargs.get("model", "unknown"),
+                                environment,
+                                application_name,
+                                start_time,
+                                time.time(),
+                                0,
+                                0,
+                                0,
+                                None,
+                                None,
+                                error_type=err_type,
+                            )
+                    except Exception:
+                        # Telemetry errors must not replace the original exception or cancellation.
+                        pass
+                finally:
+                    context_api.detach(token)
+                    span.end()
                 raise
             context_api.detach(token)
 
@@ -997,7 +1020,7 @@ def async_image_generate(
                     record_completion_metrics(
                         metrics,
                         SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        image_provider(server_address),
                         server_address,
                         server_port,
                         request_model,
@@ -1092,7 +1115,7 @@ def async_image_variations(
                     record_completion_metrics(
                         metrics,
                         SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                        image_provider(server_address),
                         server_address,
                         server_port,
                         request_model,

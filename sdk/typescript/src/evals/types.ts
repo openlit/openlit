@@ -65,7 +65,7 @@ export interface EvalBatchOptions {
   thresholdScore?: number;
   storeResults?: boolean;
   runId?: string;
-  maxConcurrent?: number;
+  maxConcurrent?: number | null;
   openlitApiKey?: string;
   openlitUrl?: string;
   printResults?: boolean;
@@ -76,13 +76,28 @@ export interface EvalTypesOptions {
   openlitUrl?: string;
 }
 
+/**
+ * True only if the evaluation succeeded and every evaluation returned 'no'.
+ * An empty `evaluations` list, or a verdict other than 'yes'/'no' (missing,
+ * 'error', ...), is not a pass: nothing was verified.
+ */
 export function isPassed(result: OfflineEvalResult): boolean {
-  if (!result.success) return false;
-  return result.evaluations.every(e => e.verdict.toLowerCase() !== 'yes');
+  if (!result.success || result.evaluations.length === 0) return false;
+  return result.evaluations.every(e => (e.verdict || '').toLowerCase() === 'no');
 }
 
 export function getFailedEvals(result: OfflineEvalResult): OfflineEvaluation[] {
-  return result.evaluations.filter(e => e.verdict.toLowerCase() === 'yes');
+  return result.evaluations.filter(e => (e.verdict || '').toLowerCase() === 'yes');
+}
+
+/** Evaluations whose verdict is neither 'yes' nor 'no' (nothing was decided). */
+export function getInconclusiveEvals(result: OfflineEvalResult): OfflineEvaluation[] {
+  return result.evaluations.filter(e => !['yes', 'no'].includes((e.verdict || '').toLowerCase()));
+}
+
+/** A result that ran but neither passed nor returned a 'yes' verdict. */
+export function isInconclusive(result: OfflineEvalResult): boolean {
+  return result.success && !isPassed(result) && getFailedEvals(result).length === 0;
 }
 
 export function isAllPassed(batch: BatchEvalResult): boolean {

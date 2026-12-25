@@ -308,7 +308,7 @@ class VertexAIWrapper extends BaseWrapper {
           cacheCreationInputTokens: 0,
           thoughtsTokenCount: 0,
         },
-        functionCall: null as any,
+        functionCalls: [] as any[],
       };
 
       for await (const chunk of stream) {
@@ -328,8 +328,8 @@ class VertexAIWrapper extends BaseWrapper {
                   accumulated.candidates[idx].content.parts[0].text += part.text;
                   accumulated.text += part.text;
                 }
-                if (part.functionCall) {
-                  accumulated.functionCall = part.functionCall;
+                if (part.functionCall && (c.index ?? idx) === 0) {
+                  accumulated.functionCalls.push(part.functionCall);
                 }
               });
             }
@@ -513,12 +513,23 @@ class VertexAIWrapper extends BaseWrapper {
       ? SemanticConvention.GEN_AI_OUTPUT_TYPE_TEXT
       : SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON;
 
-    const functionCall = isStream
-      ? responseData.functionCall
-      : responseData.candidates?.[0]?.content?.parts?.find((p: any) => p.functionCall)?.functionCall;
-    if (functionCall) {
-      if (functionCall.name) span.setAttribute(SemanticConvention.GEN_AI_TOOL_NAME, functionCall.name);
-      if (functionCall.args) span.setAttribute(SemanticConvention.GEN_AI_TOOL_ARGS, JSON.stringify(functionCall.args));
+    // Parallel calls arrive as sibling parts (or across stream chunks)
+    const functionCalls: any[] = isStream
+      ? responseData.functionCalls || []
+      : (responseData.candidates?.[0]?.content?.parts || [])
+          .map((p: any) => p.functionCall)
+          .filter(Boolean);
+    if (functionCalls.length > 0) {
+      const toolNames = functionCalls.map((fc: any) => fc.name).filter(Boolean);
+      const toolArgs = functionCalls
+        .filter((fc: any) => fc.args)
+        .map((fc: any) => JSON.stringify(fc.args));
+      if (toolNames.length > 0) {
+        span.setAttribute(SemanticConvention.GEN_AI_TOOL_NAME, toolNames.join(', '));
+      }
+      if (toolArgs.length > 0) {
+        span.setAttribute(SemanticConvention.GEN_AI_TOOL_ARGS, toolArgs.join(', '));
+      }
     }
 
     const toolDefinitionsJson = OpenLitHelper.buildToolDefinitions(
@@ -590,8 +601,8 @@ class VertexAIWrapper extends BaseWrapper {
       }
 
       const outputContent = completionText || responseData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const toolCallsForOutput = functionCall
-        ? [{ name: functionCall.name || '', arguments: functionCall.args || {} }]
+      const toolCallsForOutput = functionCalls.length > 0
+        ? functionCalls.map((fc: any) => ({ name: fc.name || '', arguments: fc.args || {} }))
         : undefined;
       outputMessagesJson = OpenLitHelper.buildOutputMessages(
         outputContent,
