@@ -3,6 +3,7 @@
 import time
 from unittest.mock import MagicMock
 
+import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
@@ -237,11 +238,20 @@ def test_openai_audio_cost_currency_attribute():
     assert attrs["gen_ai.usage.cost.currency"] == "USD"
 
 
-def test_openai_transcription_cost_currency_attribute():
-    """Verify that OpenAI transcription response emits gen_ai.usage.cost.currency as USD."""
+@pytest.mark.parametrize(
+    "fields, expected_duration",
+    [
+        ({}, None),
+        ({"usage": {"type": "duration", "seconds": 12.5}}, 12.5),
+        ({"duration": 3.75, "usage": {"type": "duration", "seconds": 4}}, 3.75),
+        ({"usage": {"type": "tokens", "input_tokens": 8, "output_tokens": 3}}, None),
+    ],
+)
+def test_openai_transcription_cost_currency_attribute(fields, expected_duration):
+    """Check the duration and USD cost of transcription spans and metrics."""
     tracer, exporter = _tracer_and_exporter()
     metrics = _metrics_dict()
-    response = {"text": "Hello world transcription"}
+    response = {"text": "Hello world transcription", **fields}
     with tracer.start_as_current_span("transcription test") as span:
         now = time.time()
         process_transcription_response(
@@ -266,3 +276,7 @@ def test_openai_transcription_cost_currency_attribute():
     assert SemanticConvention.GEN_AI_USAGE_COST_CURRENCY in attrs
     assert attrs[SemanticConvention.GEN_AI_USAGE_COST_CURRENCY] == "USD"
     assert attrs["gen_ai.usage.cost.currency"] == "USD"
+    assert attrs.get(SemanticConvention.GEN_AI_RESPONSE_AUDIO_DURATION) == expected_duration
+    expected_cost = (expected_duration or 0) * 0.006
+    assert attrs[SemanticConvention.GEN_AI_USAGE_COST] == expected_cost
+    assert metrics["genai_cost"].record.call_args.args[0] == expected_cost
