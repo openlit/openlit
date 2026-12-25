@@ -8,6 +8,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1046,4 +1048,133 @@ func TestChatCompletion_CacheAndReasoningTokenAttributes(t *testing.T) {
 			t.Errorf("%s: want %d, got %d", key, w, v)
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// server.address / server.port
+// ---------------------------------------------------------------------------
+
+// assertServerAttributes checks that span names the given host and port.
+func assertServerAttributes(t *testing.T, span sdktrace.ReadOnlySpan, wantAddr string, wantPort int64) {
+	t.Helper()
+	if got := attrString(span, semconv.ServerAddress); got != wantAddr {
+		t.Errorf("%s: want %q, got %q", semconv.ServerAddress, wantAddr, got)
+	}
+	got, _ := spanAttrValue(span, semconv.ServerPort)
+	if got != wantPort {
+		t.Errorf("%s: want %d, got %v", semconv.ServerPort, wantPort, got)
+	}
+}
+
+// A client created WithBaseURL (a proxy or an OpenAI-compatible server)
+// must report that endpoint, not api.openai.com.
+func TestServerAttributes_FollowBaseURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/v1") {
+		case "/chat/completions":
+			var req ChatCompletionRequest
+			json.NewDecoder(r.Body).Decode(&req) //nolint:errcheck
+			if req.Stream {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, `data: {"id":"c1","object":"chat.completion.chunk","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":"stop"}]}`+"\n\n")
+				fmt.Fprint(w, "data: [DONE]\n\n")
+				return
+			}
+			json.NewEncoder(w).Encode(ChatCompletionResponse{ //nolint:errcheck
+				ID:      "c1",
+				Model:   "gpt-4o-mini",
+				Choices: []ChatCompletionChoice{{Message: ChatMessage{Role: "assistant", Content: "Hi"}, FinishReason: "stop"}},
+			})
+		case "/embeddings":
+			json.NewEncoder(w).Encode(EmbeddingResponse{ //nolint:errcheck
+				Model: "text-embedding-3-small",
+				Data:  []EmbeddingData{{Embedding: []float64{0.1}}},
+			})
+		case "/images/generations":
+			json.NewEncoder(w).Encode(ImageResponse{Data: []ImageData{{URL: "https://example.com/img.png"}}}) //nolint:errcheck
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	srvURL, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAddr := srvURL.Hostname()
+	wantPort, err := strconv.ParseInt(srvURL.Port(), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	calls := map[string]func(*InstrumentedClient) error{
+		"chat": func(c *InstrumentedClient) error {
+			_, err := c.CreateChatCompletion(context.Background(), ChatCompletionRequest{
+				Model:    "gpt-4o-mini",
+				Messages: []ChatMessage{{Role: "user", Content: "Hi"}},
+			})
+			return err
+		},
+		"chat stream": func(c *InstrumentedClient) error {
+			stream, err := c.CreateChatCompletionStream(context.Background(), ChatCompletionRequest{
+				Model:    "gpt-4o-mini",
+				Messages: []ChatMessage{{Role: "user", Content: "Hi"}},
+			})
+			if err != nil {
+				return err
+			}
+			defer stream.Close() //nolint:errcheck
+			for {
+				if _, err := stream.Recv(); err == io.EOF {
+					return nil
+				} else if err != nil {
+					return err
+				}
+			}
+		},
+		"embedding": func(c *InstrumentedClient) error {
+			_, err := c.CreateEmbedding(context.Background(), EmbeddingRequest{Model: "text-embedding-3-small", Input: "Hi"})
+			return err
+		},
+		"image": func(c *InstrumentedClient) error {
+			_, err := c.CreateImage(context.Background(), ImageRequest{Model: "dall-e-3", Prompt: "A lake"})
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			initSDK(t)
+			sr := setupSpanRecorder(t)
+			if err := call(NewClient("sk-test", WithBaseURL(srv.URL+"/v1"))); err != nil {
+				t.Fatalf("call: %v", err)
+			}
+			assertServerAttributes(t, waitForEndedSpan(t, sr), wantAddr, wantPort)
+		})
+	}
+}
+
+// roundTripFunc serves requests without a network connection.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestServerAttributes_DefaultBaseURL(t *testing.T) {
+	initSDK(t)
+	sr := setupSpanRecorder(t)
+	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"id":"c1","model":"gpt-4o-mini","choices":[]}`)),
+			Request:    r,
+		}, nil
+	})}
+	client := NewClient("sk-test", WithHTTPClient(httpClient))
+	if _, err := client.CreateChatCompletion(context.Background(), ChatCompletionRequest{
+		Model:    "gpt-4o-mini",
+		Messages: []ChatMessage{{Role: "user", Content: "Hi"}},
+	}); err != nil {
+		t.Fatalf("CreateChatCompletion: %v", err)
+	}
+	assertServerAttributes(t, waitForEndedSpan(t, sr), "api.openai.com", 443)
 }
