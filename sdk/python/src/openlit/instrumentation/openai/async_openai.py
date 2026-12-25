@@ -201,31 +201,37 @@ def async_chat_completions(
             token = context_api.attach(ctx)
             try:
                 awaited_wrapped = await wrapped(*args, **kwargs)
-            except Exception as e:
-                err_type = set_span_error_type(span, e)
-                set_openai_request_params(span, kwargs)
-                if not disable_metrics and metrics:
-                    record_completion_metrics(
-                        metrics,
-                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
-                        server_address,
-                        server_port,
-                        request_model,
-                        kwargs.get("model", "unknown"),
-                        environment,
-                        application_name,
-                        start_time,
-                        time.time(),
-                        0,
-                        0,
-                        0,
-                        None,
-                        None,
-                        error_type=err_type,
-                    )
-                context_api.detach(token)
-                span.end()
+            except BaseException as e:
+                try:
+                    try:
+                        err_type = set_span_error_type(span, e)
+                        set_openai_request_params(span, kwargs)
+                        if not disable_metrics and metrics:
+                            record_completion_metrics(
+                                metrics,
+                                SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                                SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                                server_address,
+                                server_port,
+                                request_model,
+                                kwargs.get("model", "unknown"),
+                                environment,
+                                application_name,
+                                start_time,
+                                time.time(),
+                                0,
+                                0,
+                                0,
+                                None,
+                                None,
+                                error_type=err_type,
+                            )
+                    except Exception:
+                        # Telemetry errors must not replace the original exception or cancellation.
+                        pass
+                finally:
+                    context_api.detach(token)
+                    span.end()
                 raise
             context_api.detach(token)
 
@@ -574,31 +580,37 @@ def async_responses(
             token = context_api.attach(ctx)
             try:
                 awaited_wrapped = await wrapped(*args, **kwargs)
-            except Exception as e:
-                err_type = set_span_error_type(span, e)
-                set_openai_request_params(span, kwargs)
-                if not disable_metrics and metrics:
-                    record_completion_metrics(
-                        metrics,
-                        SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
-                        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
-                        server_address,
-                        server_port,
-                        request_model,
-                        kwargs.get("model", "unknown"),
-                        environment,
-                        application_name,
-                        start_time,
-                        time.time(),
-                        0,
-                        0,
-                        0,
-                        None,
-                        None,
-                        error_type=err_type,
-                    )
-                context_api.detach(token)
-                span.end()
+            except BaseException as e:
+                try:
+                    try:
+                        err_type = set_span_error_type(span, e)
+                        set_openai_request_params(span, kwargs)
+                        if not disable_metrics and metrics:
+                            record_completion_metrics(
+                                metrics,
+                                SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                                SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+                                server_address,
+                                server_port,
+                                request_model,
+                                kwargs.get("model", "unknown"),
+                                environment,
+                                application_name,
+                                start_time,
+                                time.time(),
+                                0,
+                                0,
+                                0,
+                                None,
+                                None,
+                                error_type=err_type,
+                            )
+                    except Exception:
+                        # Telemetry errors must not replace the original exception or cancellation.
+                        pass
+                finally:
+                    context_api.detach(token)
+                    span.end()
                 raise
             context_api.detach(token)
 
