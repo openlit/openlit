@@ -531,6 +531,36 @@ OpenLIT enables stricter API protections by default, including security response
   `NEXTAUTH_URL` is also treated as an allowed same-site origin for Vault CORS checks. Browser requests from other domains must be listed in `OPENLIT_ALLOWED_CORS_ORIGINS` or `OPENLIT_ALLOWED_ORIGINS`.
 </Note>
 
+## End-to-end test variables
+
+These only apply to the Playwright suite (`npm run test:e2e` in `src/client`). The suite starts its own server, bound to `127.0.0.1`, with a fresh SQLite database and a stand-in Trustabl CLI, and it sets the server's session and cron secrets to random values for each run. See [Local development](/latest/openlit/developer-resources/local-development).
+
+<ResponseField name="E2E_PORT">
+  Port for the e2e server. Defaults to `3011`. Changing it does not allow a second run in the same checkout: the state directory is shared and locked while a run is active.
+
+  **Example**:
+  ```yaml
+  E2E_PORT=3012 npm run test:e2e
+  ```
+</ResponseField>
+
+<ResponseField name="E2E_SCREENSHOTS_DIR">
+  Directory for screenshots taken by the specs. When unset, no screenshots are written.
+
+  **Example**:
+  ```yaml
+  E2E_SCREENSHOTS_DIR=/tmp/openlit-e2e-shots npm run test:e2e
+  ```
+</ResponseField>
+
+<ResponseField name="E2E_STATE_DIR">
+  Set by the test runner to `src/client/.e2e-state`, which holds the e2e database, runtime cache and fake crontab. The directory is deleted at the start of every run. You do not set it yourself.
+</ResponseField>
+
+<ResponseField name="E2E_NEXT_DIST_DIR">
+  Build directory for `next dev`, set by the test runner to `.next-e2e` so an e2e run does not touch the `.next` directory of your own dev server. You do not set it yourself.
+</ResponseField>
+
 ## Environment file placement
 
 Environment variables can be configured in multiple ways depending on your deployment method:

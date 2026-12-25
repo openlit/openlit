@@ -3,6 +3,7 @@ const mockFindMany = jest.fn();
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
 const mockDelete = jest.fn();
+const mockUpdateMany = jest.fn();
 const mockGetCurrentOrganisation = jest.fn();
 const mockGetCurrentProjectForOrganisation = jest.fn();
 const mockHasScannerAdapterFactory = jest.fn();
@@ -18,6 +19,7 @@ jest.mock("@/lib/prisma", () => ({
 			create: (...a: unknown[]) => mockCreate(...a),
 			update: (...a: unknown[]) => mockUpdate(...a),
 			delete: (...a: unknown[]) => mockDelete(...a),
+			updateMany: (...a: unknown[]) => mockUpdateMany(...a),
 		},
 	},
 }));
@@ -63,6 +65,7 @@ jest.mock("@/lib/platform/connectors/datasource/http/secret", () => ({
 	invalidateSourceSecretCache: jest.fn(),
 }));
 
+import { SCANNER_CONNECTOR_NOT_FOUND, SCANNER_JOB_RUNNING } from "@/constants/messages/en";
 import {
 	createScannerConnector,
 	deleteScannerConnector,
@@ -231,5 +234,90 @@ describe("scanner connector CRUD", () => {
 			})
 		);
 		await expect(runScannerJob("scanner:abc")).rejects.toThrow(/already running/);
+	});
+
+	describe("scan job records", () => {
+		let stored: string | null;
+		const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+		const storedJobs = () => JSON.parse(stored || "{}").jobs as { id: string; status: string }[];
+
+		beforeEach(() => {
+			stored = JSON.stringify({ category: "scanner", jobs: [] });
+			// One stored row: reads see the latest metadata, writes only land when it is unchanged.
+			mockFindFirst.mockImplementation(async () => {
+				await pause();
+				return stored === null ? null : row({ metadata: stored });
+			});
+			mockUpdateMany.mockImplementation(
+				async ({ where, data }: { where: { metadata?: string }; data: { metadata: string } }) => {
+					await pause();
+					if (stored === null || where.metadata !== stored) return { count: 0 };
+					stored = data.metadata;
+					return { count: 1 };
+				}
+			);
+		});
+
+		it("runs the adapter once when two scans start together", async () => {
+			const scan = jest.fn(async () => {
+				await pause();
+				return { id: "job:x", status: "succeeded", target: "t", startedAt: new Date().toISOString() };
+			});
+			mockCreateScannerAdapter.mockReturnValue({ scan });
+			const results = await Promise.allSettled([runScannerJob("scanner:abc"), runScannerJob("scanner:abc")]);
+			expect(scan).toHaveBeenCalledTimes(1);
+			const rejected = results.filter((result) => result.status === "rejected") as PromiseRejectedResult[];
+			expect(rejected.map((result) => result.reason.message)).toEqual([SCANNER_JOB_RUNNING]);
+		});
+
+		it("does not run the adapter when the connector is deleted before the scan starts", async () => {
+			const scan = jest.fn();
+			mockCreateScannerAdapter.mockReturnValue({ scan });
+			mockFindFirst.mockImplementationOnce(async () => row({ metadata: stored }));
+			stored = null;
+			await expect(runScannerJob("scanner:abc")).rejects.toThrow(SCANNER_CONNECTOR_NOT_FOUND);
+			expect(scan).not.toHaveBeenCalled();
+		});
+
+		it("returns the scan result when saving it keeps conflicting", async () => {
+			const finished = { id: "job:x", status: "succeeded", target: "t", startedAt: new Date().toISOString() };
+			mockCreateScannerAdapter.mockReturnValue({
+				scan: async () => {
+					// From now on every write conflicts, as if another writer kept changing the row.
+					mockUpdateMany.mockResolvedValue({ count: 0 });
+					return finished;
+				},
+			});
+			const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+			try {
+				await expect(runScannerJob("scanner:abc")).resolves.toMatchObject({ job: finished });
+				expect(logged).toHaveBeenCalledWith(
+					"[scanner] scan history save failed",
+					expect.objectContaining({ connectorId: "scanner:abc", jobId: "job:x", status: "succeeded" })
+				);
+			} finally {
+				logged.mockRestore();
+			}
+		});
+
+		it("rethrows the scan error when saving the failure keeps conflicting", async () => {
+			mockCreateScannerAdapter.mockReturnValue({
+				scan: async () => {
+					mockUpdateMany.mockResolvedValue({ count: 0 });
+					throw new Error("cli exploded");
+				},
+			});
+			await expect(runScannerJob("scanner:abc")).rejects.toThrow("cli exploded");
+		});
+
+		it("starts a scan when the only running job is stale", async () => {
+			const old = new Date(Date.now() - 16 * 60 * 1000).toISOString();
+			stored = JSON.stringify({ jobs: [{ id: "job:stuck", status: "running", target: "t", startedAt: old }] });
+			mockCreateScannerAdapter.mockReturnValue({
+				scan: async () => ({ id: "job:x", status: "succeeded", target: "t", startedAt: new Date().toISOString() }),
+			});
+			await expect(runScannerJob("scanner:abc")).resolves.toMatchObject({ job: { id: "job:x" } });
+			expect(storedJobs().filter((job) => job.status === "running")).toEqual([]);
+		});
 	});
 });

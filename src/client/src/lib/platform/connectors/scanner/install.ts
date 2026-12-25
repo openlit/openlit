@@ -1,15 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
-import { promisify } from "node:util";
+import { join, resolve, sep } from "node:path";
 import {
 	SCANNER_RUNTIME_CHECKSUM_FAILED,
 	SCANNER_RUNTIME_DOWNLOAD_FAILED,
 	SCANNER_RUNTIME_EXTRACT_FAILED,
 	SCANNER_RUNTIME_UNSUPPORTED_PLATFORM,
 } from "@/constants/messages/en";
+import { downloadToBuffer, extractTar } from "./archive";
 import {
 	TRUSTABL_LATEST_RELEASE_URL,
 	normalizeScannerVersion,
@@ -24,7 +23,6 @@ import {
 } from "./runtime";
 import type { ScannerRuntimeInfo } from "./types";
 
-const execFileAsync = promisify(execFile);
 const MAX_DOWNLOAD_BYTES = 80 * 1024 * 1024;
 const TRUSTABL_DOWNLOAD_HOSTS = new Set([
 	"github.com",
@@ -94,14 +92,13 @@ async function defaultReleaseFetcher(url: string): Promise<Buffer> {
 		headers: githubHeaders(),
 		redirect: "follow",
 	});
-	if (!response.ok) {
+	if (!response.ok || !response.body) {
 		throw new Error(SCANNER_RUNTIME_DOWNLOAD_FAILED);
 	}
-	const bytes = Buffer.from(await response.arrayBuffer());
-	if (bytes.length > MAX_DOWNLOAD_BYTES) {
-		throw new Error(SCANNER_RUNTIME_DOWNLOAD_FAILED);
-	}
-	return bytes;
+	return downloadToBuffer(response, {
+		maxBytes: MAX_DOWNLOAD_BYTES,
+		tooLarge: () => new Error(SCANNER_RUNTIME_DOWNLOAD_FAILED),
+	});
 }
 
 function assertChecksum(archive: Buffer, expectedHex: string): void {
@@ -121,15 +118,8 @@ function verifiedReleaseBytes(archive: Buffer, expectedHex: string): Uint8Array 
 
 async function extractArchive(archivePath: string, destDir: string): Promise<void> {
 	const safeArchive = assertPathInside(destDir, archivePath);
-	const safeDest = resolve(destDir);
-	if (!isAbsolute(safeArchive) || !isAbsolute(safeDest)) {
-		throw new Error(SCANNER_RUNTIME_EXTRACT_FAILED);
-	}
 	try {
-		await execFileAsync("tar", ["-xf", safeArchive, "-C", safeDest], {
-			timeout: 60_000,
-			shell: false,
-		});
+		await extractTar(safeArchive, destDir, { timeoutMs: 60_000 });
 	} catch {
 		throw new Error(SCANNER_RUNTIME_EXTRACT_FAILED);
 	}
