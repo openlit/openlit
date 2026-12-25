@@ -11,7 +11,13 @@ import json
 from decimal import Decimal
 from typing import Any, Dict, NoReturn, Optional
 
-from openlit.guard._base import Guard, GuardPhase, GuardResult
+from openlit.guard._base import (
+    Guard,
+    GuardAction,
+    GuardConfigError,
+    GuardPhase,
+    GuardResult,
+)
 
 
 def _reject_json_constant(value: str) -> NoReturn:
@@ -135,6 +141,10 @@ class Schema(Guard):
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
+        if self._action == GuardAction.REDACT:
+            raise GuardConfigError(
+                "Schema does not support action='redact'; use 'deny' or 'warn'."
+            )
         self._json_mode = json_mode
         self._schema = schema
 

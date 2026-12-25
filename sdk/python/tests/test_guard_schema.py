@@ -301,3 +301,11 @@ def test_tuple_items_without_array_type_still_validate():
     result = Schema(schema=schema).evaluate('["x"]')
     assert result.action == GuardAction.DENY
     assert "integer at [0]" in result.explanation
+
+
+def test_redact_action_is_rejected():
+    """Schema cannot transform text, so redact is a config error."""
+    from openlit.guard._base import GuardConfigError
+
+    with pytest.raises(GuardConfigError, match="does not support action='redact'"):
+        Schema(action="redact")

@@ -11,7 +11,13 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Optional, Tuple
 
-from openlit.guard._base import Guard, GuardPhase, GuardResult
+from openlit.guard._base import (
+    Guard,
+    GuardAction,
+    GuardConfigError,
+    GuardPhase,
+    GuardResult,
+)
 
 # (label, pattern, weight)  -- weight contributes to the aggregated score.
 _INJECTION_PATTERNS: List[Tuple[str, re.Pattern, float]] = []
@@ -107,6 +113,10 @@ class PromptInjection(Guard):
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
+        if self._action == GuardAction.REDACT:
+            raise GuardConfigError(
+                "PromptInjection does not support action='redact'; use 'deny' or 'warn'."
+            )
         self._threshold = threshold
         self._classifier = classifier
 
