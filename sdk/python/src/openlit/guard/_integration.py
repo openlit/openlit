@@ -459,38 +459,165 @@ def _apply_preflight(
     return updated_kwargs, _merge_results(combined_result, slot_result)
 
 
+def _apply_postflight_slots(
+    pipeline: Pipeline,
+    slots: List[Tuple[Any, str, str]],
+    aggregate_result: PipelineResult,
+) -> None:
+    """Evaluate every output text field on its own and write redactions back.
+
+    ``slots`` holds ``(target, attribute, text)`` triples. A deny in any slot
+    raises. When the aggregate result redacted text that no single slot
+    matched, the match only exists in the joined text, so it cannot be written
+    back in place; fail closed instead of returning it unredacted.
+    """
+    redacted_any = False
+    for target, attribute, text in slots:
+        slot_result = pipeline.evaluate(text, phase="postflight")
+        if slot_result.action == GuardAction.DENY:
+            raise GuardDeniedError(slot_result)
+        if (
+            slot_result.action == GuardAction.REDACT
+            and slot_result.transformed_text is not None
+        ):
+            try:
+                setattr(target, attribute, slot_result.transformed_text)
+                redacted_any = True
+            except Exception:
+                logger.warning(
+                    "Postflight redaction could not be applied", exc_info=True
+                )
+    if (
+        aggregate_result.action == GuardAction.REDACT
+        and aggregate_result.transformed_text is not None
+        and not redacted_any
+    ):
+        raise GuardDeniedError(
+            PipelineResult(
+                action=GuardAction.DENY, results=aggregate_result.results
+            )
+        )
+
+
 def _apply_postflight(
     pipeline: Pipeline,
     response: Any,
     extract_output: Extractor,
 ) -> Any:
     """Run postflight guards on the response. Applies REDACT to response content."""
+    # Keep aggregate DENY (a guard may match across blocks), then evaluate every
+    # Anthropic text block on its own: the joined text is truncated by the scan
+    # limit, so a long first block could otherwise hide a later one.
     output_text = extract_output(response)
     if not output_text:
         return response
 
     result = pipeline.evaluate(output_text, phase="postflight")
-
     if result.action == GuardAction.DENY:
         raise GuardDeniedError(result)
 
+    output = getattr(response, "output", None)
+    if extract_output is _extract_openai_output and isinstance(output, list):
+        # OpenAI Responses nest their text one level deeper than chat
+        # completions, so the aggregate redaction has no single field to land
+        # in. Evaluate every output block and string item content on its own
+        # and write the redacted text back where it came from.
+        slots: List[Tuple[Any, str, str]] = []
+        for item in output:
+            item_content = getattr(item, "content", None)
+            if isinstance(item_content, str):
+                slots.append((item, "content", item_content))
+            elif isinstance(item_content, list):
+                for block in item_content:
+                    text = getattr(block, "text", None)
+                    if isinstance(text, str):
+                        slots.append((block, "text", text))
+        if slots:
+            _apply_postflight_slots(pipeline, slots, result)
+            return response
+
+    content = getattr(response, "content", None)
+    blocks = (
+        [block for block in content if getattr(block, "text", None) is not None]
+        if isinstance(content, list)
+        else []
+    )
+    if blocks:
+        # Guard errors from evaluate() propagate per the pipeline's fail_open
+        # contract and a per-block DENY always raises; only the in-place
+        # assignment is protected, for response objects that reject it.
+        block_redacted = False
+        for block in blocks:
+            block_result = pipeline.evaluate(block.text, phase="postflight")
+            if block_result.action == GuardAction.DENY:
+                raise GuardDeniedError(block_result)
+            if (
+                block_result.action == GuardAction.REDACT
+                and block_result.transformed_text is not None
+            ):
+                try:
+                    block.text = block_result.transformed_text
+                    block_redacted = True
+                except Exception:
+                    logger.warning(
+                        "Postflight redaction could not be applied", exc_info=True
+                    )
+        if (
+            result.action == GuardAction.REDACT
+            and result.transformed_text is not None
+            and not block_redacted
+        ):
+            # The match exists only in the joined text, so no single block can be
+            # redacted in place and the value would reach the caller intact.
+            # Fail closed rather than return it unredacted.
+            raise GuardDeniedError(
+                PipelineResult(action=GuardAction.DENY, results=result.results)
+            )
+        return response
+
+    choices = getattr(response, "choices", None)
+    if choices:
+        # Each choice is its own output. Writing the joined redaction into every
+        # choice would hand each of them the whole concatenated text, so the
+        # choices are evaluated and redacted one at a time, as the Anthropic
+        # blocks above are.
+        choice_redacted = False
+        for choice in choices:
+            msg = getattr(choice, "message", None)
+            choice_text = getattr(msg, "content", None) if msg is not None else None
+            if not isinstance(choice_text, str):
+                continue
+            choice_result = pipeline.evaluate(choice_text, phase="postflight")
+            if choice_result.action == GuardAction.DENY:
+                raise GuardDeniedError(choice_result)
+            if (
+                choice_result.action == GuardAction.REDACT
+                and choice_result.transformed_text is not None
+            ):
+                try:
+                    msg.content = choice_result.transformed_text
+                    choice_redacted = True
+                except Exception:
+                    logger.warning(
+                        "Postflight redaction could not be applied", exc_info=True
+                    )
+        if (
+            result.action == GuardAction.REDACT
+            and result.transformed_text is not None
+            and not choice_redacted
+        ):
+            # The match exists only in the joined text, so no single choice can be
+            # redacted in place and the value would reach the caller intact.
+            # Fail closed rather than return it unredacted.
+            raise GuardDeniedError(
+                PipelineResult(action=GuardAction.DENY, results=result.results)
+            )
+        return response
+
     if result.action == GuardAction.REDACT and result.transformed_text is not None:
         try:
-            choices = getattr(response, "choices", None)
-            if choices:
-                for choice in choices:
-                    msg = getattr(choice, "message", None)
-                    if msg and hasattr(msg, "content"):
-                        msg.content = result.transformed_text
-            else:
-                content = getattr(response, "content", None)
-                if isinstance(content, list) and content:
-                    for block in content:
-                        if hasattr(block, "text"):
-                            block.text = result.transformed_text
-                            break
-                elif hasattr(response, "text"):
-                    response.text = result.transformed_text
+            if hasattr(response, "text"):
+                response.text = result.transformed_text
         except Exception:
             pass
 

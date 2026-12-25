@@ -5,7 +5,7 @@ Utilities for Browser-Use instrumentation with proper OpenLIT semantic conventio
 import json
 import logging
 from typing import Any, Dict, Optional
-from openlit.__helpers import get_chat_model_cost, truncate_content
+from openlit.__helpers import get_chat_model_cost, truncate_content, set_span_cost
 from openlit.semcov import SemanticConvention
 
 logger = logging.getLogger(__name__)
@@ -335,9 +335,7 @@ def process_response(
                         usage.total_output_tokens,
                     )
                 if hasattr(usage, "total_cost") and usage.total_cost:
-                    span.set_attribute(
-                        SemanticConvention.GEN_AI_USAGE_COST, usage.total_cost
-                    )
+                    set_span_cost(span, usage.total_cost)
 
             # Capture total duration
             if hasattr(history_list, "total_duration_seconds"):
@@ -460,7 +458,7 @@ def capture_token_and_cost_metrics(
                     model_name, pricing_info, input_tokens, output_tokens
                 )
                 if cost > 0:
-                    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+                    set_span_cost(span, cost)
             except (ValueError, TypeError, KeyError) as cost_error:
                 logger.debug("Error calculating cost: %s", cost_error)
 

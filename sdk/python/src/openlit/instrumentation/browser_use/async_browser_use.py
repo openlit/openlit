@@ -3,7 +3,6 @@ Module for monitoring Browser-Use asynchronous operations.
 Creates detailed spans with agent settings, step-by-step execution, and individual actions.
 """
 
-import asyncio
 import json
 import logging
 import time
@@ -12,9 +11,11 @@ from opentelemetry.trace import SpanKind
 from opentelemetry import context as context_api
 
 from openlit.__helpers import (
+    set_span_cost,
     handle_exception,
     common_framework_span_attributes,
     truncate_content,
+    is_coroutine_function,
 )
 from openlit.instrumentation.browser_use.utils import (
     BrowserUseInstrumentationContext,
@@ -403,7 +404,7 @@ def _install_step_hooks(
         try:
             # Call original hook if it exists
             if original_on_step_start:
-                if asyncio.iscoroutinefunction(original_on_step_start):
+                if is_coroutine_function(original_on_step_start):
                     await original_on_step_start(agent)
                 else:
                     original_on_step_start(agent)
@@ -420,7 +421,7 @@ def _install_step_hooks(
 
             # Call original hook if it exists
             if original_on_step_end:
-                if asyncio.iscoroutinefunction(original_on_step_end):
+                if is_coroutine_function(original_on_step_end):
                     await original_on_step_end(agent)
                 else:
                     original_on_step_end(agent)
@@ -831,9 +832,7 @@ def _process_enhanced_response(
                         usage.total_output_tokens,
                     )
                 if hasattr(usage, "total_cost") and usage.total_cost:
-                    span.set_attribute(
-                        SemanticConvention.GEN_AI_USAGE_COST, usage.total_cost
-                    )
+                    set_span_cost(span, usage.total_cost)
 
             # Total duration
             if hasattr(history_list, "total_duration_seconds"):

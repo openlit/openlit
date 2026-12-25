@@ -27,6 +27,7 @@ import { Zap, Settings2, Clock, Play, Info, SettingsIcon } from "lucide-react";
 import { ProviderMetadata } from "@/types/openground";
 import { Badge } from "@/components/ui/badge";
 import { evalSampleRateToPercent } from "@/constants/evaluation-sampling";
+import { isChatModel } from "@/lib/platform/providers/model-type";
 const EvaluationVaultCreate = ({
 	successCallback,
 }: {
@@ -112,7 +113,7 @@ export default function EvaluationConfiguration() {
 		[providers, provider]
 	);
 	const modelOptions = useMemo(
-		() => selectedProviderMeta?.supportedModels || [],
+		() => (selectedProviderMeta?.supportedModels || []).filter(isChatModel),
 		[selectedProviderMeta]
 	);
 	const engine =

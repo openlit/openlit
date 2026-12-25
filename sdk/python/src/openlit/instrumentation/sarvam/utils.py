@@ -10,6 +10,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    set_span_cost,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
     build_tool_definitions,
@@ -415,7 +416,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         input_tokens + output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -621,8 +622,8 @@ def process_chat_response(
         scope._output_tokens = usage.get("completion_tokens", 0)
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
-    prompt_tokens_details = usage.get("prompt_tokens_details", {})
+    usage = response_dict.get("usage") or {}
+    prompt_tokens_details = usage.get("prompt_tokens_details") or {}
     scope._cache_read_input_tokens = prompt_tokens_details.get("cached_tokens", 0)
     scope._cache_creation_input_tokens = (
         usage.get("cache_creation_input_tokens", 0) or 0

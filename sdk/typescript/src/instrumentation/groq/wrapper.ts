@@ -304,7 +304,8 @@ class GroqWrapper extends BaseWrapper {
     const {
       messages,
       frequency_penalty = 0,
-      max_tokens = null,
+      max_tokens: maxTokensParam = null,
+      max_completion_tokens = null,
       n = 1,
       presence_penalty = 0,
       seed = null,
@@ -315,6 +316,7 @@ class GroqWrapper extends BaseWrapper {
       stream = false,
       tools: _tools,
     } = args[0];
+    const max_tokens = maxTokensParam ?? max_completion_tokens;
 
     span.setAttribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p || 1);
     if (max_tokens != null) {

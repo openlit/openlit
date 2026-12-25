@@ -1,4 +1,4 @@
-import { INSTANCE_ENV_FIELDS, type InstanceEnvKey } from "./catalog";
+import { INSTANCE_ENV_FIELDS, hasEnvironmentValue, type InstanceEnvKey } from "./catalog";
 import { loadInstanceEnvOverrides } from "@/lib/instance-env/store";
 
 export type InstanceEnvSource = "instance" | "environment" | "unset";
@@ -19,14 +19,15 @@ export async function describeInstanceEnvironment(
 	return INSTANCE_ENV_FIELDS.map((field) => {
 		const override = resolved[field.key]?.trim() || "";
 		const fromEnv = (process.env[field.key] || "").trim();
-		const source: InstanceEnvSource = override ? "instance" : fromEnv ? "environment" : "unset";
+		const envConfigured = hasEnvironmentValue(field.key);
+		const source: InstanceEnvSource = override ? "instance" : envConfigured ? "environment" : "unset";
 		const effective = override || fromEnv;
 		return {
 			key: field.key,
 			group: field.group,
 			secret: field.secret,
 			source,
-			configured: Boolean(effective),
+			configured: Boolean(override) || envConfigured,
 			value: field.secret ? null : effective || null,
 		};
 	});

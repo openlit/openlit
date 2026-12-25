@@ -34,6 +34,12 @@ export type AgentInstrumentationStatus = "discovered" | "instrumented";
 export interface UnifiedAgent {
 	agent_key: string;
 	service_name: string;
+	/**
+	 * `gen_ai.agent.name` when this row is one of several named agents running
+	 * inside `service_name`. Empty for service-level rows (the default: a
+	 * service with no agent name, or only one, is one row as before).
+	 */
+	agent_name?: string;
 	environment: string;
 	cluster_id: string;
 	/**
@@ -194,6 +200,8 @@ export interface AgentRuntimeConfig {
 export interface AgentSnapshot {
 	agent_key: string;
 	service_name: string;
+	/** Set when the snapshot is scoped to one named agent inside the service. */
+	agent_name?: string;
 	environment: string;
 	cluster_id: string;
 	system_prompt: string;

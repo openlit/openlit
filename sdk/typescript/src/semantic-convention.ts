@@ -112,6 +112,9 @@ export default class SemanticConvention {
   static GEN_AI_USAGE_TOTAL_TOKENS = 'gen_ai.usage.total_tokens';
   static GEN_AI_USAGE_COST = 'gen_ai.usage.cost';
   static GEN_AI_USAGE_REASONING_TOKENS = 'gen_ai.usage.reasoning_tokens';
+  static GEN_AI_USAGE_REASONING_OUTPUT_TOKENS = 'gen_ai.usage.reasoning.output_tokens';
+  static GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED = 'gen_ai.usage.reasoning.output_tokens.reported';
+  static GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS = 'gen_ai.usage.derived.completed_output_tokens';
   
   // Enhanced token details (for prompt caching, audio tokens, etc.)
   static GEN_AI_USAGE_COMPLETION_TOKENS_DETAILS_AUDIO = 'gen_ai.usage.completion_tokens_details.audio';

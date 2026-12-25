@@ -87,7 +87,11 @@ export default function AgentHeader({
 	const title =
 		isCoding && hasCodingAgentVendorIcon(agent.coding_agent_vendor)
 			? codingAgentVendorLabel(agent.coding_agent_vendor)
-			: agent.service_name;
+			: agent.agent_name || agent.service_name;
+	// Named agents share a service with other agents; show which one.
+	const description = !isCoding && agent.agent_name
+		? getMessage().AGENTS_AGENT_IN_SERVICE(agent.service_name)
+		: undefined;
 
 	const icon =
 		isCoding && hasCodingAgentVendorIcon(agent.coding_agent_vendor) ? (
@@ -105,6 +109,7 @@ export default function AgentHeader({
 		<FeaturePageHeader
 			eyebrow={getMessage().SIDEBAR_MONITOR}
 			title={title}
+			description={description}
 			icon={icon}
 			tone={AGENTS_HEADER_TONE}
 			leading={
