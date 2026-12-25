@@ -26,7 +26,7 @@ def _p(label: str, pattern: str, flags: int = 0) -> None:
 _p("openai-api-key", r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}")
 _p("anthropic-api-key", r"sk-ant-[A-Za-z0-9_-]{20,}")
 _p("aws-access-key", r"(?<![A-Za-z0-9/+=])AKIA[0-9A-Z]{16}(?![A-Za-z0-9/+=])")
-_p("gcp-api-key", r"AIza[0-9A-Za-z_-]{35}")
+_p("gcp-api-key", r"AIza[0-9A-Za-z_-]{35}[0-9A-Za-z_-]*")
 _p("github-token", r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,}")
 _p("github-fine-grained", r"github_pat_[A-Za-z0-9_]{22,}")
 _p("stripe-key", r"(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{24,}")
@@ -35,15 +35,24 @@ _p(
     "slack-webhook",
     r"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+",
 )
-_p("twilio-api-key", r"SK[0-9a-fA-F]{32}")
-_p("sendgrid-api-key", r"SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}")
-_p("mailgun-api-key", r"key-[0-9a-zA-Z]{32}")
-_p("azure-key", r"[0-9a-f]{32}")  # very generic; kept short to reduce FPs
+_p("twilio-api-key", r"SK[0-9a-fA-F]{32}[0-9A-Za-z]*")
+_p(
+    "sendgrid-api-key",
+    r"SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}[A-Za-z0-9_-]*",
+)
+_p("mailgun-api-key", r"key-[0-9a-zA-Z]{32}[0-9A-Za-z]*")
+_p(
+    "azure-key", r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9A-Za-z])"
+)  # very generic; exact token only, so a longer hex run is left alone
 _p("heroku-api-key", r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # ---- PII ----
 _p("email", r"[a-zA-Z0-9_.+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}")
-_p("phone-us", r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4}(?!\d)")
+_p(
+    "phone-us",
+    r"(?<![\dA-Za-z])(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?)\d{3}[-.\s]?\d{4}"
+    r"(?:\s?(?:x|ext\.?|extension|#)\s?\d{1,6})?(?![\dA-Za-z])",
+)
 _p("ssn", r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
 _p(
     "credit-card",
@@ -139,12 +148,16 @@ class PII(Guard):
                     spans[-1] = (prev_label, prev_start, max(prev_end, m.end()))
                 else:
                     spans.append((label, m.start(), m.end()))
-            result_text = text
-            for label, start, end in reversed(spans):
-                result_text = (
-                    result_text[:start] + f"[REDACTED:{label}]" + result_text[end:]
-                )
-            transformed = result_text
+            # Spans are sorted and merged, so one pass over the original text
+            # avoids rebuilding the whole string for every match.
+            pieces: List[str] = []
+            cursor = 0
+            for label, start, end in spans:
+                pieces.append(text[cursor:start])
+                pieces.append(f"[REDACTED:{label}]")
+                cursor = end
+            pieces.append(text[cursor:])
+            transformed = "".join(pieces)
 
         return GuardResult(
             action=self._action,

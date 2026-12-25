@@ -34,6 +34,10 @@ import {
 } from "@/lib/platform/observability";
 import { getFilterWhereCondition } from "@/helpers/server/platform";
 import {
+	limitOneBySpanSql,
+	spanCopyOrderSql,
+} from "@/lib/platform/traces/span-copies";
+import {
 	aiSelectorToClickHouse,
 	AI_SELECTOR_MARKERS,
 } from "../ai-selector";
@@ -270,7 +274,8 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 		const query = `SELECT * FROM ${tracesTable}
 			WHERE TraceId = '${escapeCH(traceId)}'
 			${spanTimestamp ? `AND ${traceWindowClause(spanTimestamp)}` : ""}
-			ORDER BY Timestamp ASC
+			ORDER BY Timestamp ASC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 5000`;
 		const result = await queryConnectorTraces(query, this.dbConfigId);
 		assertLegacyReadSucceeded(result);
@@ -289,7 +294,8 @@ export class ClickHouseAdapter implements DataSourceAdapter {
 				OR ResourceAttributes['coding_agent.agent.parent_id'] = '${s}'
 				OR SpanAttributes['coding_agent.agent.parent_id'] = '${s}')
 			${spanTimestamp ? `AND ${traceWindowClause(spanTimestamp)}` : ""}
-			ORDER BY Timestamp ASC
+			ORDER BY Timestamp ASC, ${spanCopyOrderSql()}
+			${limitOneBySpanSql()}
 			LIMIT 5000`;
 		const result = await queryConnectorTraces(query, this.dbConfigId);
 		assertLegacyReadSucceeded(result);

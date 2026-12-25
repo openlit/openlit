@@ -77,8 +77,7 @@ function mergeCustomEventAttributes(eventAttributes: Attributes): void {
 const HEX_RE = /^[0-9a-fA-F]+$/;
 
 function validHexId(value: string, expectedLen: number): boolean {
-  // An all-zero id is OTel's invalid id and cannot be correlated with a span.
-  return value.length === expectedLen && HEX_RE.test(value) && /[1-9a-fA-F]/.test(value);
+  return value.length === expectedLen && HEX_RE.test(value) && !/^0+$/.test(value);
 }
 
 function spanFromIds(traceId: string, spanId: string): Span | undefined {

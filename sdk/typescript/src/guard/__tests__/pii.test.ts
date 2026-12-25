@@ -1,10 +1,25 @@
 import { PII } from '../pii';
-import { GuardAction } from '../base';
+import { GuardAction, GuardPhase } from '../base';
 
 describe('PII Guard', () => {
   const guard = new PII({ action: 'redact' });
   const denyGuard = new PII({ action: 'deny' });
   const warnGuard = new PII({ action: 'warn' });
+
+  it('redacts matches past maxScanLength', () => {
+    const longGuard = new PII({ action: 'redact', maxScanLength: 1000 });
+    const text =
+      'Contact alice@example.com. ' +
+      'lorem ipsum '.repeat(200) +
+      'Contact bob@example.com. Final words to keep.';
+
+    const result = longGuard.run(text, GuardPhase.PREFLIGHT);
+
+    expect(result.action).toBe(GuardAction.REDACT);
+    expect(result.transformedText).not.toContain('alice@example.com');
+    expect(result.transformedText).not.toContain('bob@example.com');
+    expect(result.transformedText?.endsWith('Final words to keep.')).toBe(true);
+  });
 
   it('detects OpenAI API key', () => {
     const result = guard.evaluate('My key is sk-proj-abc123def456ghi789jklmnopqrst');

@@ -681,14 +681,6 @@
       "destination": "/latest/sdk/integrations/overview"
     },
     {
-      "source": "/latest/integrations/:slug",
-      "destination": "/latest/sdk/integrations/:slug"
-    },
-    {
-      "source": "/latest/connections/:slug",
-      "destination": "/latest/sdk/destinations/:slug"
-    },
-    {
       "source": "/latest/openlit/observability/tracing",
       "destination": "/latest/openlit/observability/telemetry/traces"
     },
@@ -747,6 +739,566 @@
     {
       "source": "/latest/sdk/integrations/go-anthropic",
       "destination": "/latest/sdk/integrations/anthropic"
+    },
+    {
+      "source": "/latest/integrations/ag2",
+      "destination": "/latest/sdk/integrations/ag2"
+    },
+    {
+      "source": "/latest/integrations/agent-framework",
+      "destination": "/latest/sdk/integrations/agent-framework"
+    },
+    {
+      "source": "/latest/integrations/agent-governance-toolkit",
+      "destination": "/latest/sdk/integrations/agent-governance-toolkit"
+    },
+    {
+      "source": "/latest/integrations/ai21",
+      "destination": "/latest/sdk/integrations/ai21"
+    },
+    {
+      "source": "/latest/integrations/anthropic",
+      "destination": "/latest/sdk/integrations/anthropic"
+    },
+    {
+      "source": "/latest/integrations/assemblyai",
+      "destination": "/latest/sdk/integrations/assemblyai"
+    },
+    {
+      "source": "/latest/integrations/astradb",
+      "destination": "/latest/sdk/integrations/astradb"
+    },
+    {
+      "source": "/latest/integrations/azure-ai-inference",
+      "destination": "/latest/sdk/integrations/azure-ai-inference"
+    },
+    {
+      "source": "/latest/integrations/azure-openai",
+      "destination": "/latest/sdk/integrations/azure-openai"
+    },
+    {
+      "source": "/latest/integrations/bedrock",
+      "destination": "/latest/sdk/integrations/bedrock"
+    },
+    {
+      "source": "/latest/integrations/browser-use",
+      "destination": "/latest/sdk/integrations/browser-use"
+    },
+    {
+      "source": "/latest/integrations/chromadb",
+      "destination": "/latest/sdk/integrations/chromadb"
+    },
+    {
+      "source": "/latest/integrations/claude-agent-sdk",
+      "destination": "/latest/sdk/integrations/claude-agent-sdk"
+    },
+    {
+      "source": "/latest/integrations/cohere",
+      "destination": "/latest/sdk/integrations/cohere"
+    },
+    {
+      "source": "/latest/integrations/controlflow",
+      "destination": "/latest/sdk/integrations/controlflow"
+    },
+    {
+      "source": "/latest/integrations/crawl4ai",
+      "destination": "/latest/sdk/integrations/crawl4ai"
+    },
+    {
+      "source": "/latest/integrations/crewai",
+      "destination": "/latest/sdk/integrations/crewai"
+    },
+    {
+      "source": "/latest/integrations/deepseek",
+      "destination": "/latest/sdk/integrations/deepseek"
+    },
+    {
+      "source": "/latest/integrations/digitalocean",
+      "destination": "/latest/sdk/integrations/digitalocean"
+    },
+    {
+      "source": "/latest/integrations/digitalocean-gradient",
+      "destination": "/latest/sdk/integrations/digitalocean-gradient"
+    },
+    {
+      "source": "/latest/integrations/dspy",
+      "destination": "/latest/sdk/integrations/dspy"
+    },
+    {
+      "source": "/latest/integrations/dynamiq",
+      "destination": "/latest/sdk/integrations/dynamiq"
+    },
+    {
+      "source": "/latest/integrations/elevenlabs",
+      "destination": "/latest/sdk/integrations/elevenlabs"
+    },
+    {
+      "source": "/latest/integrations/featherless",
+      "destination": "/latest/sdk/integrations/featherless"
+    },
+    {
+      "source": "/latest/integrations/firecrawl",
+      "destination": "/latest/sdk/integrations/firecrawl"
+    },
+    {
+      "source": "/latest/integrations/github-models",
+      "destination": "/latest/sdk/integrations/github-models"
+    },
+    {
+      "source": "/latest/integrations/google-adk",
+      "destination": "/latest/sdk/integrations/google-adk"
+    },
+    {
+      "source": "/latest/integrations/google-ai-studio",
+      "destination": "/latest/sdk/integrations/google-ai-studio"
+    },
+    {
+      "source": "/latest/integrations/gpt4all",
+      "destination": "/latest/sdk/integrations/gpt4all"
+    },
+    {
+      "source": "/latest/integrations/groq",
+      "destination": "/latest/sdk/integrations/groq"
+    },
+    {
+      "source": "/latest/integrations/guardrails",
+      "destination": "/latest/sdk/integrations/guardrails"
+    },
+    {
+      "source": "/latest/integrations/haystack",
+      "destination": "/latest/sdk/integrations/haystack"
+    },
+    {
+      "source": "/latest/integrations/huggingface",
+      "destination": "/latest/sdk/integrations/huggingface"
+    },
+    {
+      "source": "/latest/integrations/julep-ai",
+      "destination": "/latest/sdk/integrations/julep-ai"
+    },
+    {
+      "source": "/latest/integrations/krutrim",
+      "destination": "/latest/sdk/integrations/krutrim"
+    },
+    {
+      "source": "/latest/integrations/langchain",
+      "destination": "/latest/sdk/integrations/langchain"
+    },
+    {
+      "source": "/latest/integrations/langgraph",
+      "destination": "/latest/sdk/integrations/langgraph"
+    },
+    {
+      "source": "/latest/integrations/letta",
+      "destination": "/latest/sdk/integrations/letta"
+    },
+    {
+      "source": "/latest/integrations/litellm",
+      "destination": "/latest/sdk/integrations/litellm"
+    },
+    {
+      "source": "/latest/integrations/llama-index",
+      "destination": "/latest/sdk/integrations/llama-index"
+    },
+    {
+      "source": "/latest/integrations/llmman",
+      "destination": "/latest/sdk/integrations/llmman"
+    },
+    {
+      "source": "/latest/integrations/mcp",
+      "destination": "/latest/sdk/integrations/mcp"
+    },
+    {
+      "source": "/latest/integrations/mem0",
+      "destination": "/latest/sdk/integrations/mem0"
+    },
+    {
+      "source": "/latest/integrations/milvus",
+      "destination": "/latest/sdk/integrations/milvus"
+    },
+    {
+      "source": "/latest/integrations/mistral",
+      "destination": "/latest/sdk/integrations/mistral"
+    },
+    {
+      "source": "/latest/integrations/multion",
+      "destination": "/latest/sdk/integrations/multion"
+    },
+    {
+      "source": "/latest/integrations/nvidia-nim",
+      "destination": "/latest/sdk/integrations/nvidia-nim"
+    },
+    {
+      "source": "/latest/integrations/oci",
+      "destination": "/latest/sdk/integrations/oci"
+    },
+    {
+      "source": "/latest/integrations/ollama",
+      "destination": "/latest/sdk/integrations/ollama"
+    },
+    {
+      "source": "/latest/integrations/openai",
+      "destination": "/latest/sdk/integrations/openai"
+    },
+    {
+      "source": "/latest/integrations/openai-agents",
+      "destination": "/latest/sdk/integrations/openai-agents"
+    },
+    {
+      "source": "/latest/integrations/phidata",
+      "destination": "/latest/sdk/integrations/phidata"
+    },
+    {
+      "source": "/latest/integrations/pinecone",
+      "destination": "/latest/sdk/integrations/pinecone"
+    },
+    {
+      "source": "/latest/integrations/premai",
+      "destination": "/latest/sdk/integrations/premai"
+    },
+    {
+      "source": "/latest/integrations/psycopg",
+      "destination": "/latest/sdk/integrations/psycopg"
+    },
+    {
+      "source": "/latest/integrations/pydantic",
+      "destination": "/latest/sdk/integrations/pydantic"
+    },
+    {
+      "source": "/latest/integrations/qdrant",
+      "destination": "/latest/sdk/integrations/qdrant"
+    },
+    {
+      "source": "/latest/integrations/reka",
+      "destination": "/latest/sdk/integrations/reka"
+    },
+    {
+      "source": "/latest/integrations/replicate",
+      "destination": "/latest/sdk/integrations/replicate"
+    },
+    {
+      "source": "/latest/integrations/sarvam",
+      "destination": "/latest/sdk/integrations/sarvam"
+    },
+    {
+      "source": "/latest/integrations/smolagents",
+      "destination": "/latest/sdk/integrations/smolagents"
+    },
+    {
+      "source": "/latest/integrations/strands",
+      "destination": "/latest/sdk/integrations/strands"
+    },
+    {
+      "source": "/latest/integrations/swarmzero",
+      "destination": "/latest/sdk/integrations/swarmzero"
+    },
+    {
+      "source": "/latest/integrations/titan-ml",
+      "destination": "/latest/sdk/integrations/titan-ml"
+    },
+    {
+      "source": "/latest/integrations/together",
+      "destination": "/latest/sdk/integrations/together"
+    },
+    {
+      "source": "/latest/integrations/typesafe",
+      "destination": "/latest/sdk/integrations/typesafe"
+    },
+    {
+      "source": "/latest/integrations/vercel-ai",
+      "destination": "/latest/sdk/integrations/vercel-ai"
+    },
+    {
+      "source": "/latest/integrations/vertexai",
+      "destination": "/latest/sdk/integrations/vertexai"
+    },
+    {
+      "source": "/latest/integrations/vllm",
+      "destination": "/latest/sdk/integrations/vllm"
+    },
+    {
+      "source": "/latest/integrations/xai",
+      "destination": "/latest/sdk/integrations/xai"
+    },
+    {
+      "source": "/latest/integrations/vertex-ai",
+      "destination": "/latest/sdk/integrations/vertexai"
+    },
+    {
+      "source": "/latest/integrations/overview",
+      "destination": "/latest/sdk/integrations/overview"
+    },
+    {
+      "source": "/latest/connections/dash0",
+      "destination": "/latest/sdk/destinations/dash0"
+    },
+    {
+      "source": "/latest/operator/destinations/dash0",
+      "destination": "/latest/sdk/destinations/dash0"
+    },
+    {
+      "source": "/latest/connections/datadog",
+      "destination": "/latest/sdk/destinations/datadog"
+    },
+    {
+      "source": "/latest/operator/destinations/datadog",
+      "destination": "/latest/sdk/destinations/datadog"
+    },
+    {
+      "source": "/latest/connections/dynatrace",
+      "destination": "/latest/sdk/destinations/dynatrace"
+    },
+    {
+      "source": "/latest/operator/destinations/dynatrace",
+      "destination": "/latest/sdk/destinations/dynatrace"
+    },
+    {
+      "source": "/latest/connections/elastic",
+      "destination": "/latest/sdk/destinations/elastic"
+    },
+    {
+      "source": "/latest/operator/destinations/elastic",
+      "destination": "/latest/sdk/destinations/elastic"
+    },
+    {
+      "source": "/latest/connections/grafanacloud",
+      "destination": "/latest/sdk/destinations/grafanacloud"
+    },
+    {
+      "source": "/latest/operator/destinations/grafanacloud",
+      "destination": "/latest/sdk/destinations/grafanacloud"
+    },
+    {
+      "source": "/latest/connections/highlight",
+      "destination": "/latest/sdk/destinations/highlight"
+    },
+    {
+      "source": "/latest/operator/destinations/highlight",
+      "destination": "/latest/sdk/destinations/highlight"
+    },
+    {
+      "source": "/latest/connections/hyperdx",
+      "destination": "/latest/sdk/destinations/hyperdx"
+    },
+    {
+      "source": "/latest/operator/destinations/hyperdx",
+      "destination": "/latest/sdk/destinations/hyperdx"
+    },
+    {
+      "source": "/latest/connections/langfuse",
+      "destination": "/latest/sdk/destinations/langfuse"
+    },
+    {
+      "source": "/latest/operator/destinations/langfuse",
+      "destination": "/latest/sdk/destinations/langfuse"
+    },
+    {
+      "source": "/latest/connections/middleware",
+      "destination": "/latest/sdk/destinations/middleware"
+    },
+    {
+      "source": "/latest/operator/destinations/middleware",
+      "destination": "/latest/sdk/destinations/middleware"
+    },
+    {
+      "source": "/latest/connections/murnitur",
+      "destination": "/latest/sdk/destinations/murnitur"
+    },
+    {
+      "source": "/latest/operator/destinations/murnitur",
+      "destination": "/latest/sdk/destinations/murnitur"
+    },
+    {
+      "source": "/latest/connections/new-relic",
+      "destination": "/latest/sdk/destinations/new-relic"
+    },
+    {
+      "source": "/latest/operator/destinations/new-relic",
+      "destination": "/latest/sdk/destinations/new-relic"
+    },
+    {
+      "source": "/latest/connections/oneuptime",
+      "destination": "/latest/sdk/destinations/oneuptime"
+    },
+    {
+      "source": "/latest/operator/destinations/oneuptime",
+      "destination": "/latest/sdk/destinations/oneuptime"
+    },
+    {
+      "source": "/latest/connections/oodle",
+      "destination": "/latest/sdk/destinations/oodle"
+    },
+    {
+      "source": "/latest/operator/destinations/oodle",
+      "destination": "/latest/sdk/destinations/oodle"
+    },
+    {
+      "source": "/latest/connections/openlit",
+      "destination": "/latest/sdk/destinations/openlit"
+    },
+    {
+      "source": "/latest/operator/destinations/openlit",
+      "destination": "/latest/sdk/destinations/openlit"
+    },
+    {
+      "source": "/latest/connections/openobserve",
+      "destination": "/latest/sdk/destinations/openobserve"
+    },
+    {
+      "source": "/latest/operator/destinations/openobserve",
+      "destination": "/latest/sdk/destinations/openobserve"
+    },
+    {
+      "source": "/latest/connections/otelcol",
+      "destination": "/latest/sdk/destinations/otelcol"
+    },
+    {
+      "source": "/latest/operator/destinations/otelcol",
+      "destination": "/latest/sdk/destinations/otelcol"
+    },
+    {
+      "source": "/latest/connections/overview",
+      "destination": "/latest/sdk/destinations/overview"
+    },
+    {
+      "source": "/latest/operator/destinations/overview",
+      "destination": "/latest/sdk/destinations/overview"
+    },
+    {
+      "source": "/latest/connections/parseable",
+      "destination": "/latest/sdk/destinations/parseable"
+    },
+    {
+      "source": "/latest/operator/destinations/parseable",
+      "destination": "/latest/sdk/destinations/parseable"
+    },
+    {
+      "source": "/latest/connections/prometheus-jaeger",
+      "destination": "/latest/sdk/destinations/prometheus-jaeger"
+    },
+    {
+      "source": "/latest/operator/destinations/prometheus-jaeger",
+      "destination": "/latest/sdk/destinations/prometheus-jaeger"
+    },
+    {
+      "source": "/latest/connections/prometheus-tempo",
+      "destination": "/latest/sdk/destinations/prometheus-tempo"
+    },
+    {
+      "source": "/latest/operator/destinations/prometheus-tempo",
+      "destination": "/latest/sdk/destinations/prometheus-tempo"
+    },
+    {
+      "source": "/latest/connections/siglens",
+      "destination": "/latest/sdk/destinations/siglens"
+    },
+    {
+      "source": "/latest/operator/destinations/siglens",
+      "destination": "/latest/sdk/destinations/siglens"
+    },
+    {
+      "source": "/latest/connections/signoz",
+      "destination": "/latest/sdk/destinations/signoz"
+    },
+    {
+      "source": "/latest/operator/destinations/signoz",
+      "destination": "/latest/sdk/destinations/signoz"
+    },
+    {
+      "source": "/latest/connections/victoriametrics-stack",
+      "destination": "/latest/sdk/destinations/victoriametrics-stack"
+    },
+    {
+      "source": "/latest/operator/destinations/victoriametrics-stack",
+      "destination": "/latest/sdk/destinations/victoriametrics-stack"
+    },
+    {
+      "source": "/latest/connections/intro",
+      "destination": "/latest/sdk/destinations/overview"
+    },
+    {
+      "source": "/latest/features/metrics",
+      "destination": "/latest/sdk/features/metrics"
+    },
+    {
+      "source": "/latest/features/tracing",
+      "destination": "/latest/sdk/features/tracing"
+    },
+    {
+      "source": "/latest/features/pricing",
+      "destination": "/latest/sdk/features/pricing"
+    },
+    {
+      "source": "/latest/features/custom-attributes",
+      "destination": "/latest/sdk/features/custom-attributes"
+    },
+    {
+      "source": "/latest/features/rule-engine",
+      "destination": "/latest/sdk/features/rule-engine"
+    },
+    {
+      "source": "/latest/installation",
+      "destination": "/latest/openlit/installation"
+    },
+    {
+      "source": "/latest/introduction",
+      "destination": "/latest/overview"
+    },
+    {
+      "source": "/latest/sdk-configuration",
+      "destination": "/latest/sdk/configuration"
+    },
+    {
+      "source": "/latest/ui-configuration",
+      "destination": "/latest/openlit/configuration"
+    },
+    {
+      "source": "/latest/operator/overview",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/operator/quickstart",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/operator/architecture",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/operator/configuration/operator",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/operator/instrumentations/python/openlit",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/operator/instrumentations/python/openinference",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/operator/instrumentations/python/openllmetry",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/controller/overview",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/openlit/observability/fleet-hub",
+      "destination": "/latest/openlit/observability/agents/overview"
+    },
+    {
+      "source": "/api/rule-engine/evaluate",
+      "destination": "/latest/openlit/developer-resources/api-reference/endpoint/rule-engine/evaluate"
+    },
+    {
+      "source": "/api/openground/providers",
+      "destination": "/latest/openlit/developer-resources/api-reference/introduction"
+    },
+    {
+      "source": "/getting-started-with-llm-observability",
+      "destination": "/latest/openlit/quickstart-ai-observability"
     }
   ]
 }

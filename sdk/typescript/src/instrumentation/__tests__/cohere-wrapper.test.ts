@@ -290,6 +290,8 @@ describe('CohereWrapper', () => {
           max_tokens: 10,
           frequencyPenalty: 0,
           frequency_penalty: 0.9,
+          presencePenalty: 0,
+          presence_penalty: 0.7,
         },
       ];
       const mockResult = {
@@ -319,9 +321,13 @@ describe('CohereWrapper', () => {
         SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS,
         10
       );
-      expect(span.setAttribute).not.toHaveBeenCalledWith(
+      expect(span.setAttribute).toHaveBeenCalledWith(
         SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
-        expect.anything()
+        0
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_REQUEST_PRESENCE_PENALTY,
+        0
       );
     });
 
@@ -419,6 +425,61 @@ describe('CohereWrapper', () => {
       expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.4);
       expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 10);
       expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, 0.9);
+    });
+
+    it('should record the response id from responseId', async () => {
+      const mockArgs = [{ model: 'command-r-plus', message: 'test' }];
+      const mockResult = {
+        responseId: 'abc',
+        meta: { billedUnits: { inputTokens: 5, outputTokens: 10 } },
+        text: 'ok',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_ID,
+        'abc'
+      );
+    });
+
+    it('should prefer responseId over response_id', async () => {
+      const mockArgs = [{ model: 'command-r-plus', message: 'test' }];
+      const mockResult = {
+        responseId: 'abc',
+        response_id: 'legacy',
+        meta: { billedUnits: { inputTokens: 5, outputTokens: 10 } },
+        text: 'ok',
+        finishReason: 'stop',
+      };
+
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+
+      await CohereWrapper._chatCommonSetter({
+        args: mockArgs,
+        genAIEndpoint: 'cohere.chat',
+        result: mockResult,
+        span,
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_RESPONSE_ID,
+        'abc'
+      );
     });
 
     it('should handle tool calls properly', async () => {
@@ -522,6 +583,113 @@ describe('CohereWrapper', () => {
 
         expect(BaseWrapper.recordMetrics).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('cache token usage', () => {
+    async function callSetter(result: any) {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.3);
+
+      await CohereWrapper._chatCommonSetter({
+        args: [{ model: 'command-r', message: 'Ping' }],
+        genAIEndpoint: 'cohere.chat',
+        result,
+        span,
+      });
+    }
+
+    it('reports cached tokens from usage.cached_tokens (matches Python)', async () => {
+      await callSetter({
+        text: 'Pong',
+        usage: { billed_units: { input_tokens: 30, output_tokens: 9 }, cached_tokens: 18 },
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 30);
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+        18
+      );
+    });
+
+    it('falls back to meta.cached_tokens', async () => {
+      await callSetter({
+        text: 'Pong',
+        meta: { billedUnits: { inputTokens: 30, outputTokens: 9 }, cached_tokens: 4 },
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+        4
+      );
+    });
+
+    it('falls through a reported zero to a positive later field (matches Python or-chain)', async () => {
+      await callSetter({
+        text: 'Pong',
+        usage: { billed_units: { input_tokens: 30, output_tokens: 9 }, cached_tokens: 0 },
+        meta: { cached_tokens: 4 },
+      });
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+        4
+      );
+    });
+
+    it('passes cached tokens to the cost calculation as part of billed input', async () => {
+      await callSetter({
+        text: 'Pong',
+        usage: { billed_units: { input_tokens: 30, output_tokens: 9 }, cached_tokens: 18 },
+      });
+
+      expect(OpenLitHelper.getChatModelCost).toHaveBeenCalledWith(
+        'command-r',
+        expect.anything(),
+        30,
+        9,
+        18,
+        0,
+        true
+      );
+    });
+
+    it('adds cached tokens to the inference event', async () => {
+      jest.restoreAllMocks();
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = false;
+      (OpenlitConfig as any).captureMessageContent = false;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0.3);
+      const emit = jest.spyOn(OpenLitHelper, 'emitInferenceEvent').mockImplementation(() => {});
+
+      await CohereWrapper._chatCommonSetter({
+        args: [{ model: 'command-r', message: 'Ping' }],
+        genAIEndpoint: 'cohere.chat',
+        result: {
+          text: 'Pong',
+          usage: { billed_units: { input_tokens: 30, output_tokens: 9 }, cached_tokens: 18 },
+        },
+        span,
+      });
+
+      expect(emit).toHaveBeenCalledWith(
+        span,
+        expect.objectContaining({
+          [SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: 18,
+        })
+      );
+    });
+
+    it('sets nothing when the provider reports no cached tokens', async () => {
+      await callSetter({
+        text: 'Pong',
+        usage: { billed_units: { input_tokens: 30, output_tokens: 9 } },
+      });
+
+      const attrKeys = (span.setAttribute as jest.Mock).mock.calls.map((c: any[]) => c[0]);
+      expect(attrKeys).not.toContain(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS);
     });
   });
 });

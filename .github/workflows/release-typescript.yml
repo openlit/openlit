@@ -65,10 +65,16 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache-dependency-path: sdk/typescript/package-lock.json
 
+      # npm trusted publishing (OIDC) needs npm 11.5.1 or later; Node 20 ships npm 10.
+      - name: Install npm with trusted publishing support
+        run: |
+          npm install -g npm@11.6.2
+          npm --version
+
       - run: npm ci
       - run: npm run build
 
+      # Authenticates with the job's GitHub OIDC token (id-token: write) through
+      # the trusted publisher configured on npmjs.com. No NPM_TOKEN is used.
       - name: Publish package
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

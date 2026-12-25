@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     apply_agent_version_attributes,
     build_tool_definitions,
     calculate_tbt,
@@ -59,6 +60,19 @@ def _plain(value):
     if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
         return [_plain(v) for v in value]
     return str(value)
+
+
+def _generation_config(kwargs):
+    """
+    Return the call's ``generation_config`` as a dict. The SDK accepts a dict,
+    a ``GenerationConfig`` or the gapic proto. Neither object has ``get()``;
+    both have ``to_dict``, which the proto defines only on its class.
+    """
+    config = kwargs.get("generation_config") or {}
+    if isinstance(config, Mapping):
+        return config
+    to_dict = getattr(type(config), "to_dict", None)
+    return to_dict(config) if callable(to_dict) else {}
 
 
 def _is_content(item):
@@ -421,7 +435,7 @@ def common_chat_logic(
     )
 
     # Span Attributes for Request parameters
-    inference_config = scope._kwargs.get("generation_config", {}) or {}
+    inference_config = _generation_config(scope._kwargs)
     attributes = [
         (SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY, "frequency_penalty"),
         (SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, "max_output_tokens"),
@@ -487,7 +501,7 @@ def common_chat_logic(
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Reasoning tokens
     if (
@@ -515,7 +529,7 @@ def common_chat_logic(
     # gen_ai.system_instructions (Vertex/Gemini: from system_instruction kwarg
     # or generation_config). Computed unconditionally so the agent version
     # hash is stable across content-capture toggles.
-    gen_config_for_system = scope._kwargs.get("generation_config", {}) or {}
+    gen_config_for_system = _generation_config(scope._kwargs)
     system_instruction = scope._kwargs.get("system_instruction") or (
         gen_config_for_system.get("system_instruction")
         if isinstance(gen_config_for_system, dict)
@@ -544,7 +558,7 @@ def common_chat_logic(
             system_instr = [{"type": "text", "content": system_text}]
 
     tool_defs = build_tool_definitions(scope._kwargs.get("tools"))
-    gen_config = scope._kwargs.get("generation_config", {}) or {}
+    gen_config = _generation_config(scope._kwargs)
 
     version_extras = apply_agent_version_attributes(
         scope._span,

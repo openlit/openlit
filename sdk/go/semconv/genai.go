@@ -122,14 +122,23 @@ const (
 const (
 	// GenAIUsageCacheReadInputTokens is the cumulative count of input
 	// tokens that hit the provider's prompt cache for the request.
-	GenAIUsageCacheReadInputTokens = "gen_ai.usage.cache.read_input_tokens"
+	GenAIUsageCacheReadInputTokens = "gen_ai.usage.cache_read.input_tokens"
 	// GenAIUsageCacheCreationInputTokens is the count of input tokens
 	// the provider stored into a fresh cache entry on this request.
-	GenAIUsageCacheCreationInputTokens = "gen_ai.usage.cache.creation_input_tokens"
+	GenAIUsageCacheCreationInputTokens = "gen_ai.usage.cache_creation.input_tokens"
 	// GenAIUsageReasoningTokens is the count of reasoning / thinking
 	// tokens the model spent on the response (Anthropic's "thinking"
 	// budget, OpenAI's o*-series reasoning).
 	GenAIUsageReasoningTokens = "gen_ai.usage.reasoning_tokens"
+)
+
+const (
+	// GenAIUsageReasoningOutputTokens is the OTel GenAI name for reasoning
+	// output tokens (a subset of gen_ai.usage.output_tokens).
+	GenAIUsageReasoningOutputTokens = "gen_ai.usage.reasoning.output_tokens"
+	// GenAIUsageCompletionTokensDetailsReasoningTokens is the reasoning token
+	// key the OpenLIT trace detail view reads.
+	GenAIUsageCompletionTokensDetailsReasoningTokens = "gen_ai.usage.completion_tokens_details.reasoning_tokens"
 )
 
 // Message Attributes

@@ -51,15 +51,24 @@ class OfflineEvalResult(BaseModel):
 
     @property
     def passed(self) -> bool:
-        """True if the evaluation succeeded and no eval type returned 'yes'."""
-        if not self.success:
+        """True only if the evaluation succeeded and every eval type returned 'no'.
+
+        An empty ``evaluations`` list, or a verdict other than 'yes'/'no' (a missing
+        verdict, 'error', ...), is not a pass: nothing was verified, so ``passed`` is False.
+        """
+        if not self.success or not self.evaluations:
             return False
-        return all(e.verdict.lower() != "yes" for e in self.evaluations)
+        return all(e.verdict.lower() == "no" for e in self.evaluations)
 
     @property
     def failed_evals(self) -> List[OfflineEvaluation]:
         """Evaluations that returned a 'yes' verdict (i.e. detected an issue)."""
         return [e for e in self.evaluations if e.verdict.lower() == "yes"]
+
+    @property
+    def inconclusive_evals(self) -> List[OfflineEvaluation]:
+        """Evaluations whose verdict is neither 'yes' nor 'no' (nothing was decided)."""
+        return [e for e in self.evaluations if e.verdict.lower() not in ("yes", "no")]
 
     def summary(self) -> str:
         """Formatted terminal summary of the evaluation result."""
@@ -70,12 +79,26 @@ class OfflineEvalResult(BaseModel):
             )
             return "\n".join(lines)
 
-        status = _c("32", "PASSED") if self.passed else _c("31", "FAILED")
+        if self.failed_evals:
+            status = _c("31", "FAILED")
+        elif self.passed:
+            status = _c("32", "PASSED")
+        else:
+            status = _c("33", "INCONCLUSIVE")
         lines.append(f"\n{_c('1', 'OpenLIT Offline Evaluation')} — {status}")
         lines.append(_c("2", "─" * 50))
 
+        if not self.evaluations:
+            lines.append(_c("33", "  No evaluations were returned."))
+
         for e in self.evaluations:
-            flag = _c("32", "✓") if e.verdict.lower() != "yes" else _c("31", "✗")
+            verdict = e.verdict.lower()
+            if verdict == "no":
+                flag = _c("32", "✓")
+            elif verdict == "yes":
+                flag = _c("31", "✗")
+            else:
+                flag = _c("33", "?")
             lines.append(
                 f"  {flag} {_c('1', e.type)}: score={e.score:.2f}  "
                 f"verdict={e.verdict}  class={e.classification}"
@@ -116,6 +139,11 @@ class EvalType(BaseModel):
     threshold_score: Optional[float] = None
 
 
+def _is_inconclusive(result: OfflineEvalResult) -> bool:
+    """A result that ran but neither passed nor returned a 'yes' verdict."""
+    return result.success and not result.passed and not result.failed_evals
+
+
 class BatchEvalResult(BaseModel):
     """Aggregated result of evaluating a batch of prompt/response pairs."""
 
@@ -139,24 +167,40 @@ class BatchEvalResult(BaseModel):
         lines: List[str] = []
         total = len(self.results)
         passed = sum(1 for r in self.results if r.passed)
-        failed = total - passed
+        # An item that ran and returned no "yes" but did not pass (no evaluations, or a
+        # verdict other than yes/no) is undecided, not a detected failure.
+        inconclusive = sum(1 for r in self.results if _is_inconclusive(r))
+        failed = total - passed - inconclusive
 
-        status = (
-            _c("32", "ALL PASSED") if self.all_passed else _c("31", f"{failed} FAILED")
-        )
+        if self.all_passed:
+            status = _c("32", "ALL PASSED")
+        else:
+            parts = []
+            if failed:
+                parts.append(_c("31", f"{failed} FAILED"))
+            if inconclusive:
+                parts.append(_c("33", f"{inconclusive} INCONCLUSIVE"))
+            status = ", ".join(parts) if parts else _c("31", f"{failed} FAILED")
         lines.append(f"\n{_c('1', 'OpenLIT Batch Evaluation')} — {status}")
         lines.append(_c("2", "═" * 50))
-        lines.append(
+        counts = (
             f"  Total: {total}  Passed: {_c('32', str(passed))}  "
             f"Failed: {_c('31', str(failed))}  "
-            f"Rate: {self.pass_rate:.0%}"
         )
+        if inconclusive:
+            counts += f"Inconclusive: {_c('33', str(inconclusive))}  "
+        lines.append(counts + f"Rate: {self.pass_rate:.0%}")
         if self.run_id:
             lines.append(f"  Run ID: {self.run_id}")
         lines.append(_c("2", "─" * 50))
 
         for i, r in enumerate(self.results):
-            flag = _c("32", "✓") if r.passed else _c("31", "✗")
+            if r.passed:
+                flag = _c("32", "✓")
+            elif _is_inconclusive(r):
+                flag = _c("33", "?")
+            else:
+                flag = _c("31", "✗")
             if r.success:
                 types_str = ", ".join(e.type for e in r.evaluations)
                 lines.append(f"  {flag} [{i + 1}/{total}] {types_str}")

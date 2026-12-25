@@ -13,6 +13,8 @@ The integration is compatible with:
 - OpenAI Typescript SDK client `>=1.13.0`
 - OpenAI Go SDK, via OpenLIT's `InstrumentedClient` wrapper
 
+For completed Chat Completions and Responses calls, the Python SDK records token counts from provider usage and calculates cost when both the input and output counts are available. To request usage for a streaming Chat Completion, pass `stream_options={"include_usage": True}` and read the stream through its final chunk. If the provider omits usage, the trace still records request duration and response details.
+
 ## Get started
 
 <Tabs>

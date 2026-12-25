@@ -46,6 +46,7 @@ func (c *InstrumentedClient) createChatCompletion(ctx context.Context, req ChatC
 			if errType == "" {
 				errType = fmt.Sprintf("%T", retErr)
 			}
+			span.SetAttributes(attribute.String(semconv.ErrorType, errType))
 			operationDurationHistogram.Record(ctx, time.Since(startTime).Seconds(), metric.WithAttributes(
 				attribute.String(semconv.GenAISystem, semconv.GenAISystemOpenAI),
 				attribute.String(semconv.GenAIOperationName, semconv.GenAIOperationTypeChat),
@@ -55,7 +56,7 @@ func (c *InstrumentedClient) createChatCompletion(ctx context.Context, req ChatC
 		}
 	}()
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
@@ -141,6 +142,7 @@ func (c *InstrumentedClient) createEmbedding(ctx context.Context, req EmbeddingR
 			if errType == "" {
 				errType = fmt.Sprintf("%T", retErr)
 			}
+			span.SetAttributes(attribute.String(semconv.ErrorType, errType))
 			operationDurationHistogram.Record(ctx, time.Since(startTime).Seconds(), metric.WithAttributes(
 				attribute.String(semconv.GenAISystem, semconv.GenAISystemOpenAI),
 				attribute.String(semconv.GenAIOperationName, semconv.GenAIOperationTypeEmbedding),
@@ -153,8 +155,7 @@ func (c *InstrumentedClient) createEmbedding(ctx context.Context, req EmbeddingR
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeEmbedding)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemOpenAI)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	setServerAttributes(span, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
@@ -236,6 +237,7 @@ func (c *InstrumentedClient) createImage(ctx context.Context, req ImageRequest) 
 			if errType == "" {
 				errType = fmt.Sprintf("%T", retErr)
 			}
+			span.SetAttributes(attribute.String(semconv.ErrorType, errType))
 			operationDurationHistogram.Record(ctx, time.Since(startTime).Seconds(), metric.WithAttributes(
 				attribute.String(semconv.GenAISystem, semconv.GenAISystemOpenAI),
 				attribute.String(semconv.GenAIOperationName, semconv.GenAIOperationTypeImage),
@@ -248,8 +250,7 @@ func (c *InstrumentedClient) createImage(ctx context.Context, req ImageRequest) 
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeImage)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemOpenAI)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	setServerAttributes(span, c.baseURL)
 
 	if helpers.GetCaptureMessageContent() && req.Prompt != "" {
 		semconv.SetStringAttribute(span, semconv.GenAIPrompt, req.Prompt)
@@ -303,13 +304,20 @@ func (c *InstrumentedClient) createImage(ctx context.Context, req ImageRequest) 
 	return &resp, nil
 }
 
+// setServerAttributes records the host and port of the client's base URL, so
+// spans for an OpenAI-compatible endpoint name that endpoint.
+func setServerAttributes(span trace.Span, baseURL string) {
+	addr, port := helpers.SetServerAddressAndPort(baseURL, defaultServerAddress, defaultServerPort)
+	semconv.SetStringAttribute(span, semconv.ServerAddress, addr)
+	semconv.SetIntAttribute(span, semconv.ServerPort, port)
+}
+
 // setRequestAttributes sets common request attributes on a span
-func setRequestAttributes(span trace.Span, req ChatCompletionRequest) {
+func setRequestAttributes(span trace.Span, req ChatCompletionRequest, baseURL string) {
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeChat)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemOpenAI)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	setServerAttributes(span, baseURL)
 	semconv.SetBoolAttribute(span, semconv.GenAIRequestIsStream, req.Stream)
 
 	if req.User != "" {
@@ -429,6 +437,9 @@ func setResponseAttributes(span trace.Span, resp *ChatCompletionResponse, reques
 		if resp.Usage.CompletionTokensDetails != nil {
 			if resp.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
 				semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoning, resp.Usage.CompletionTokensDetails.ReasoningTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningOutputTokens, resp.Usage.CompletionTokensDetails.ReasoningTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningTokens, resp.Usage.CompletionTokensDetails.ReasoningTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoningTokens, resp.Usage.CompletionTokensDetails.ReasoningTokens)
 			}
 			if resp.Usage.CompletionTokensDetails.AudioTokens > 0 {
 				semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsAudio, resp.Usage.CompletionTokensDetails.AudioTokens)
@@ -438,6 +449,7 @@ func setResponseAttributes(span trace.Span, resp *ChatCompletionResponse, reques
 		if resp.Usage.PromptTokensDetails != nil {
 			if resp.Usage.PromptTokensDetails.CachedTokens > 0 {
 				semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, resp.Usage.PromptTokensDetails.CachedTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, resp.Usage.PromptTokensDetails.CachedTokens)
 			}
 		}
 	}
