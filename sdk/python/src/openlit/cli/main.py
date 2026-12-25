@@ -101,7 +101,7 @@ Environment Variables (take precedence over CLI arguments):
                     *cli_args, action="store_true", default=None, help=cli_help
                 )
         else:
-            parser.add_argument(*cli_args, help=cli_help)
+            parser.add_argument(*cli_args, type=cli_type, help=cli_help)
 
     parser.add_argument("--version", action="version", version="%(prog)s 1.0.0")
 
