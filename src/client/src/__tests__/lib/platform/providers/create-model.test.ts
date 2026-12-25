@@ -76,6 +76,10 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    createModel('atlara', 'atlara_test_key', 'DeepSeek-V4.1-Flash');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.atlara.ai/v1' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {

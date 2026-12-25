@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'atlara',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -129,6 +129,32 @@ describe('default-models', () => {
       inputPricePerMToken: 0.3,
       outputPricePerMToken: 2.5,
     });
+  });
+
+  it('seeds Atlara with open and proprietary chat models', () => {
+    const atlaraProvider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'atlara');
+    expect(atlaraProvider).toEqual(
+      expect.objectContaining({
+        displayName: 'Atlara',
+        requiresVault: true,
+      })
+    );
+
+    const atlaraModels = DEFAULT_MODELS_BY_PROVIDER.atlara;
+    expect(atlaraModels.map((m) => m.id)).toEqual([
+      'DeepSeek-V4.1-Flash',
+      'GLM-5.3',
+      'qwen/qwen3.8-27b',
+      'sonnet-5.5',
+    ]);
+    expect(atlaraModels.find((m) => m.id === 'DeepSeek-V4.1-Flash')).toMatchObject({
+      contextWindow: 1000000,
+      inputPricePerMToken: 0.1575,
+      outputPricePerMToken: 0.4725,
+    });
+    for (const model of atlaraModels) {
+      expect(model.capabilities).toContain('streaming');
+    }
   });
 
   it('seeds Runcrate with open-weight chat models', () => {

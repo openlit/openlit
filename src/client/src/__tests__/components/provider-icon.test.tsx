@@ -31,6 +31,17 @@ describe("ProviderIcon", () => {
 		).toBe(true);
 	});
 
+	it("renders the Atlara mark for the atlara provider", () => {
+		const { container } = render(<ProviderIcon provider="atlara" className="w-5 h-5" />);
+		expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe("Atlara");
+		expect(container.querySelector("image")?.getAttribute("href")).toBe(
+			"/images/provider/atlara.png"
+		);
+		expect(
+			existsSync(join(__dirname, "../../../public/images/provider/atlara.png"))
+		).toBe(true);
+	});
+
 	it("still renders nothing for unknown providers", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();
