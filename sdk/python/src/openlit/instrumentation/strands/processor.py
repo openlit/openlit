@@ -675,7 +675,7 @@ class StrandsSpanProcessor(SpanProcessor):
             if response_id:
                 extra["response_id"] = response_id
 
-            if system_instr:
+            if system_instr and self._capture_message_content:
                 extra["system_instructions"] = system_instr
 
             if tool_defs:
