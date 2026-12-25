@@ -40,6 +40,13 @@ from openlit._config import OpenlitConfig
 logger = logging.getLogger(__name__)
 
 
+def image_provider(server_address):
+    """Identify the provider from the image service host."""
+    if server_address in ("api.minimax.io", "api.minimax.cn"):
+        return "minimax"
+    return SemanticConvention.GEN_AI_SYSTEM_OPENAI
+
+
 def set_openai_request_span_attributes(
     span,
     operation_name,
@@ -58,7 +65,11 @@ def set_openai_request_span_attributes(
     attributes = {
         TELEMETRY_SDK_NAME: "openlit",
         SemanticConvention.GEN_AI_OPERATION: operation_name,
-        SemanticConvention.GEN_AI_PROVIDER_NAME: SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+        SemanticConvention.GEN_AI_PROVIDER_NAME: (
+            image_provider(server_address)
+            if operation_name == SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE
+            else SemanticConvention.GEN_AI_SYSTEM_OPENAI
+        ),
         SemanticConvention.SERVER_ADDRESS: server_address,
         SemanticConvention.SERVER_PORT: server_port,
         DEPLOYMENT_ENVIRONMENT: environment,
@@ -98,6 +109,15 @@ def handle_not_given(value, default=None):
     return value
 
 
+def request_max_tokens(kwargs):
+    """Return the caller-supplied output-token limit, whichever alias they used."""
+    for key in ("max_tokens", "max_output_tokens", "max_completion_tokens"):
+        value = handle_not_given(kwargs.get(key))
+        if value is not None:
+            return value
+    return None
+
+
 def set_openai_request_params(span, kwargs):
     """
     Set the request parameters the caller sent, so a failed call keeps them.
@@ -105,11 +125,7 @@ def set_openai_request_params(span, kwargs):
     Provider defaults are not written: they are not facts about the request.
     """
 
-    max_tokens = handle_not_given(kwargs.get("max_tokens"))
-    if max_tokens is None:
-        max_tokens = handle_not_given(kwargs.get("max_output_tokens"))
-    if max_tokens is None:
-        max_tokens = handle_not_given(kwargs.get("max_completion_tokens"))
+    max_tokens = request_max_tokens(kwargs)
 
     seed = handle_not_given(kwargs.get("seed"))
     if seed is not None:
@@ -234,6 +250,39 @@ def format_content(messages):
     return "\n".join(formatted_messages)
 
 
+def _tool_arguments(arguments):
+    """Keep structured arguments and preserve malformed JSON for inspection."""
+    if isinstance(arguments, str):
+        try:
+            return json.loads(arguments)
+        except (ValueError, RecursionError):
+            return {"raw": arguments}
+    return arguments
+
+
+def _assistant_function_calls(message):
+    """Yield the Chat Completions function calls carried alongside content."""
+    calls = (
+        message.get("tool_calls")
+        if isinstance(message, dict)
+        else getattr(message, "tool_calls", None)
+    )
+    if not isinstance(calls, (list, tuple)):
+        return
+    for tool_call in calls:
+        call = response_as_dict(tool_call)
+        if not isinstance(call, dict) or call.get("type") != "function":
+            continue
+        function = response_as_dict(call.get("function"))
+        if isinstance(function, dict):
+            yield {
+                "type": "tool_call",
+                "id": call.get("id", ""),
+                "name": function.get("name", ""),
+                "arguments": _tool_arguments(function.get("arguments", {})),
+            }
+
+
 def build_input_messages(messages):
     """
     Convert OpenAI request messages to OTel input message structure.
@@ -289,7 +338,7 @@ def build_input_messages(messages):
                             if isinstance(item, dict)
                             else getattr(item, "text", "")
                         )
-                        if text_content:
+                        if text_content or role == "tool":
                             parts.append({"type": "text", "content": text_content})
 
                     elif item_type == "image_url":
@@ -354,6 +403,9 @@ def build_input_messages(messages):
                 # Simple string content
                 parts.append({"type": "text", "content": content})
 
+            if role == "assistant":
+                parts.extend(_assistant_function_calls(message))
+
             # Handle tool_call_id for tool role messages
             if role == "tool":
                 tool_call_id = (
@@ -361,7 +413,7 @@ def build_input_messages(messages):
                     if isinstance(message, dict)
                     else getattr(message, "tool_call_id", "")
                 )
-                tool_content = content if isinstance(content, str) else str(content)
+                tool_content = parts if isinstance(content, list) else str(content)
                 # For tool responses, use tool_call_response part type
                 parts = [
                     {
@@ -443,19 +495,12 @@ def build_output_messages(response_text, finish_reason, tool_calls=None):
                                 else getattr(tool_call, "arguments", {})
                             )
 
-                        # Parse arguments if it's a string
-                        if isinstance(tool_args, str):
-                            try:
-                                tool_args = json.loads(tool_args)
-                            except Exception:
-                                tool_args = {"raw": tool_args}
-
                         parts.append(
                             {
                                 "type": "tool_call",
                                 "id": tool_id,
                                 "name": tool_name,
-                                "arguments": tool_args,
+                                "arguments": _tool_arguments(tool_args),
                             }
                         )
                     except Exception as e:
@@ -1183,7 +1228,7 @@ def common_response_logic(
                 "finish_reasons": [scope._finish_reason],
                 "output_type": "text",
                 "temperature": handle_not_given(scope._kwargs.get("temperature")),
-                "max_tokens": handle_not_given(scope._kwargs.get("max_output_tokens")),
+                "max_tokens": request_max_tokens(scope._kwargs),
                 "top_p": handle_not_given(scope._kwargs.get("top_p")),
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
@@ -1639,7 +1684,7 @@ def common_chat_logic(
                 if isinstance(scope._llmresponse, str)
                 else "json",
                 "temperature": handle_not_given(scope._kwargs.get("temperature")),
-                "max_tokens": handle_not_given(scope._kwargs.get("max_tokens")),
+                "max_tokens": request_max_tokens(scope._kwargs),
                 "top_p": handle_not_given(scope._kwargs.get("top_p")),
                 "frequency_penalty": handle_not_given(
                     scope._kwargs.get("frequency_penalty")
@@ -1963,10 +2008,16 @@ def common_image_logic(
     """
 
     # Calculate cost
-    images = scope._response_dict.get("data")
+    response_dict = scope._response_dict
+    images_data = response_dict.get("data")
+    provider = image_provider(scope._server_address)
+    if images_data is not None and provider == "minimax":
+        images_data = [
+            image for image in images_data if image.get("url") or image.get("b64_json")
+        ]
     image_count = (
-        len(images)
-        if images is not None
+        len(images_data)
+        if images_data is not None
         else handle_not_given(scope._kwargs.get("n"), 1)
     )
     cost = image_count * get_image_model_cost(
@@ -1980,7 +2031,7 @@ def common_image_logic(
     common_span_attributes(
         scope,
         SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-        SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+        provider,
         scope._server_address,
         scope._server_port,
         request_model,
@@ -2009,8 +2060,6 @@ def common_image_logic(
         scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_USER, request_user)
 
     # Extract response data
-    response_dict = scope._response_dict
-    images_data = response_dict.get("data", [])
     response_created = response_dict.get("created")
     response_size = response_dict.get("size")
     response_quality = response_dict.get("quality")
@@ -2129,7 +2178,7 @@ def common_image_logic(
         record_image_metrics(
             metrics,
             SemanticConvention.GEN_AI_OPERATION_TYPE_IMAGE,
-            SemanticConvention.GEN_AI_SYSTEM_OPENAI,
+            provider,
             scope._server_address,
             scope._server_port,
             request_model,
@@ -2573,7 +2622,13 @@ def process_transcription_response(
 
     scope._transcription_text = response_dict.get("text", "")
     scope._language = response_dict.get("language", "")
-    scope._duration = response_dict.get("duration", 0)
+    scope._duration = response_dict.get("duration")
+    if scope._duration is None:
+        scope._duration = (
+            usage.get("seconds", 0)
+            if isinstance(usage, dict) and usage.get("type") == "duration"
+            else 0
+        )
 
     common_transcription_logic(
         scope,

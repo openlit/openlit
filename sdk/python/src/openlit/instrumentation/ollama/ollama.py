@@ -61,7 +61,7 @@ def chat(
             self._tools = []
             self._input_tokens = 0
             self._output_tokens = 0
-            self._cache_read_input_tokens = 0
+            self._cache_read_input_tokens = None
             self._cache_creation_input_tokens = 0
             self._response_role = ""
             self._span_name = span_name
@@ -314,7 +314,7 @@ def generate(
             self._tools = []
             self._input_tokens = 0
             self._output_tokens = 0
-            self._cache_read_input_tokens = 0
+            self._cache_read_input_tokens = None
             self._cache_creation_input_tokens = 0
             self._response_role = ""
             self._span_name = span_name
@@ -551,7 +551,8 @@ def embeddings(
         server_address, server_port = set_server_address_and_port(
             instance, "127.0.0.1", 11434
         )
-        request_model = kwargs.get("model")
+        json_body = kwargs.get("json", {}) or {}
+        request_model = json_body.get("model") or kwargs.get("model")
 
         span_name = (
             f"{SemanticConvention.GEN_AI_OPERATION_TYPE_EMBEDDING} {request_model}"

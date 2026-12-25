@@ -1,4 +1,5 @@
 import Openlit from './index';
+import { decodePercentEscapes } from './helpers';
 import type { OpenlitOptions } from './types';
 
 const GLOBAL_SENTINEL = '__openlit_register_initialized__';
@@ -23,8 +24,8 @@ function parseResourceAttributes(value?: string): Record<string, string> | null 
   const attrs: Record<string, string> = {};
   for (const item of value.split(',')) {
     const [rawKey, ...rawValue] = item.split('=');
-    const key = rawKey?.trim();
-    const attrValue = rawValue.join('=').trim();
+    const key = rawKey ? decodePercentEscapes(rawKey.trim()) : rawKey;
+    const attrValue = decodePercentEscapes(rawValue.join('=').trim());
     if (key && attrValue) attrs[key] = attrValue;
   }
   return Object.keys(attrs).length > 0 ? attrs : null;

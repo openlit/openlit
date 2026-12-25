@@ -11,7 +11,13 @@ import json
 from decimal import Decimal
 from typing import Any, Dict, NoReturn, Optional
 
-from openlit.guard._base import Guard, GuardPhase, GuardResult
+from openlit.guard._base import (
+    Guard,
+    GuardAction,
+    GuardConfigError,
+    GuardPhase,
+    GuardResult,
+)
 
 
 def _reject_json_constant(value: str) -> NoReturn:
@@ -78,11 +84,30 @@ def _validate_json_schema(
                 if err:
                     return err
 
-    if (
-        "array" in types or (schema_type is None and "items" in schema)
-    ) and isinstance(data, list):
+    if isinstance(data, list) and ("array" in types or "items" in schema):
         items_schema = schema.get("items")
-        if items_schema:
+        if isinstance(items_schema, list):
+            additional_items = schema.get("additionalItems", True)
+            for i, item in enumerate(data):
+                if i < len(items_schema):
+                    item_schema = items_schema[i]
+                    if item_schema is False:
+                        return f"Value not allowed at {path}[{i}]"
+                    if not isinstance(item_schema, dict):
+                        continue
+                elif additional_items is False:
+                    return f"Additional item not allowed at {path}[{i}]"
+                elif isinstance(additional_items, dict):
+                    item_schema = additional_items
+                else:
+                    continue
+                err = _validate_json_schema(item, item_schema, f"{path}[{i}]")
+                if err:
+                    return err
+        elif items_schema is False:
+            if data:
+                return f"Value not allowed at {path}[0]"
+        elif isinstance(items_schema, dict) and items_schema:
             for i, item in enumerate(data):
                 err = _validate_json_schema(item, items_schema, f"{path}[{i}]")
                 if err:
@@ -119,6 +144,10 @@ class Schema(Guard):
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
+        if self._action == GuardAction.REDACT:
+            raise GuardConfigError(
+                "Schema does not support action='redact'; use 'deny' or 'warn'."
+            )
         self._json_mode = json_mode
         self._schema = schema
 
