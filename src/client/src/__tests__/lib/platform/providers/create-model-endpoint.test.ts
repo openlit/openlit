@@ -340,3 +340,46 @@ describe('OpenAI-compatible endpoint', () => {
     });
   });
 });
+
+describe('GMI Cloud endpoint', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeAll(async () => {
+    (globalThis as any).Response = (await fetch('data:,')).constructor;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('calls /chat/completions on api.gmi-serving.com with the stored key', async () => {
+    const seen: { url: string; authorization: string | null }[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({
+        url: String(input),
+        authorization: new Headers(init?.headers).get('authorization'),
+      });
+      return new Response(
+        JSON.stringify({
+          id: 'cmpl-1',
+          object: 'chat.completion',
+          created: 1,
+          model: 'deepseek-ai/DeepSeek-V4-Flash',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'hello' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { headers: { 'content-type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    const result = await generateText({
+      model: createModel('gmicloud', 'gmi-key', 'deepseek-ai/DeepSeek-V4-Flash'),
+      prompt: 'hi',
+      maxRetries: 0,
+    }).catch((error: unknown) => error);
+
+    expect(seen.map((s) => s.url)).toEqual(['https://api.gmi-serving.com/v1/chat/completions']);
+    expect(seen[0].authorization).toBe('Bearer gmi-key');
+    expect(result).toMatchObject({ text: 'hello' });
+  });
+});

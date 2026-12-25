@@ -76,6 +76,15 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    createModel('gmicloud', 'gmi_test', 'deepseek-ai/DeepSeek-V4-Flash');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.gmi-serving.com/v1' })
+    );
+  });
+
+  it('uses the chat API for GMI Cloud', () => {
+    const model = createModel('gmicloud', 'gmi_test', 'deepseek-ai/DeepSeek-V4-Flash');
+    expect(model).toMatchObject({ api: 'chat', model: 'deepseek-ai/DeepSeek-V4-Flash' });
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {

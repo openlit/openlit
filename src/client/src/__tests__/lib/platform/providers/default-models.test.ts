@@ -13,7 +13,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'gmicloud',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -155,6 +155,37 @@ describe('default-models', () => {
     for (const model of runcrateModels) {
       expect(model.capabilities).toContain('streaming');
     }
+  });
+
+  it('seeds GMI Cloud with open-weight chat models', () => {
+    const gmiProvider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'gmicloud');
+    expect(gmiProvider).toEqual(
+      expect.objectContaining({
+        displayName: 'GMI Cloud',
+        requiresVault: true,
+      })
+    );
+
+    const gmiModels = DEFAULT_MODELS_BY_PROVIDER.gmicloud;
+    expect(gmiModels.map((m) => m.id)).toEqual([
+      'deepseek-ai/DeepSeek-V4-Flash',
+      'deepseek-ai/DeepSeek-V4-Pro',
+      'Qwen/Qwen3.8-Flash',
+      'zai-org/GLM-5.2-FP8',
+      'MiniMaxAI/MiniMax-M3',
+    ]);
+    expect(gmiModels.find((m) => m.id === 'deepseek-ai/DeepSeek-V4-Flash')).toMatchObject({
+      contextWindow: 1048575,
+      inputPricePerMToken: 0.091,
+      outputPricePerMToken: 0.182,
+      cacheReadPricePerMToken: 0.0182,
+    });
+    for (const model of gmiModels) {
+      expect(model.capabilities).toContain('streaming');
+    }
+    expect(gmiModels.filter((m) => m.capabilities?.includes('vision')).map((m) => m.id)).toEqual([
+      'MiniMaxAI/MiniMax-M3',
+    ]);
   });
 
   it('seeds TypeSafe Jev evaluation models', () => {

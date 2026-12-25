@@ -151,6 +151,14 @@ describe('runEvaluation — provider routing', () => {
     expect(createOpenAI).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' }));
   });
 
+  it('creates OpenAI-compatible chat model for provider=gmicloud', async () => {
+    const chat = jest.fn().mockReturnValue(mockModelInstance);
+    (createOpenAI as jest.Mock).mockReturnValue({ chat });
+    await runEvaluation({ ...BASE_PARAMS, provider: 'gmicloud' });
+    expect(createOpenAI).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.gmi-serving.com/v1' }));
+    expect(chat).toHaveBeenCalledWith('gpt-4');
+  });
+
   it('maps gemini provider alias to google', async () => {
     await runEvaluation({ ...BASE_PARAMS, provider: 'gemini' });
     expect(createGoogleGenerativeAI).toHaveBeenCalled();

@@ -31,6 +31,17 @@ describe("ProviderIcon", () => {
 		).toBe(true);
 	});
 
+	it("renders the GMI Cloud mark for the gmicloud provider", () => {
+		const { container } = render(<ProviderIcon provider="gmicloud" className="w-5 h-5" />);
+		expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe("GMI Cloud");
+		expect(container.querySelector("image")?.getAttribute("href")).toBe(
+			"/images/provider/gmicloud.png"
+		);
+		expect(
+			existsSync(join(__dirname, "../../../public/images/provider/gmicloud.png"))
+		).toBe(true);
+	});
+
 	it("still renders nothing for unknown providers", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();
