@@ -85,7 +85,7 @@ jobs:
       fail-fast: false
       matrix:
         # Some libraries pin versions that cannot be installed together.
-        requirements: [requirements, requirements-agents, requirements-pinned]
+        requirements: [requirements, requirements-agents, requirements-crawl4ai, requirements-pinned]
         python: ["3.12"]
         include:
           - requirements: requirements-base

@@ -1,7 +1,7 @@
 """LiteLLM against a local server, with the provider instrumentations active too."""
 
 from importlib import import_module
-from importlib.metadata import version
+from importlib.metadata import packages_distributions, version
 
 import pytest
 from opentelemetry.instrumentation.genai.anthropic import AnthropicInstrumentor
@@ -11,6 +11,8 @@ from packaging.version import Version
 from openlit.instrumentation.litellm import LiteLLMInstrumentor
 
 litellm = pytest.importorskip("litellm")
+if "litellm" not in packages_distributions()["litellm"]:
+    pytest.skip("this is Crawl4AI's fork of litellm", allow_module_level=True)
 if Version(version("litellm")) < Version("1.110"):
     # Some agent frameworks pin one that fails some of this without OpenLIT too.
     pytest.skip("needs a newer litellm", allow_module_level=True)

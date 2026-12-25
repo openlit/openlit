@@ -10,15 +10,14 @@ genai = pytest.importorskip("google.genai")
 @pytest.fixture(name="client")
 def _client(telemetry, server):
     telemetry.instrument(GoogleGenAIExtrasInstrumentor)
-    return genai.Client(api_key="test", http_options={"base_url": server.url})
-
-
-def test_images(client, telemetry, server):  # pylint: disable=unused-argument
-    """An image model is recorded with what it was asked for."""
-    # The Gemini API no longer has a method of its own for images.
-    client = genai.Client(
+    # The library only makes images and videos on Vertex AI.
+    return genai.Client(
         vertexai=True, api_key="test", http_options={"base_url": server.url}
     )
+
+
+def test_images(client, telemetry, server):
+    """An image model is recorded with what it was asked for."""
     server.reply = lambda path, body: {"predictions": [{"bytesBase64Encoded": "AAAA"}]}
     client.models.generate_images(model="imagen-4", prompt="a cat")
     (span,) = telemetry.spans()

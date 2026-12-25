@@ -34,7 +34,6 @@ agno>=3.3
 agent-framework-core>=1.29
 agent-framework-openai>=1.19
 claude-agent-sdk>=0.2
-crawl4ai>=0.9
 firecrawl-py>=4.63
 haystack-ai>=3.6
 julep>=2.21
