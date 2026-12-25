@@ -42,6 +42,7 @@ import SeedTypeSafeProviderMigration from "./seed-typesafe-provider-migration";
 import SeedGoogleMediaModelsMigration from "./seed-google-media-models-migration";
 import SeedAtlasCloudProviderMigration from "./seed-atlascloud-provider-migration";
 import SeedRuncrateProviderMigration from "./seed-runcrate-provider-migration";
+import SeedNodecodeProviderMigration from "./seed-nodecode-provider-migration";
 import CreateTelemetryRollupsMigration from "./create-telemetry-rollups-migration";
 import AlterTelemetryRollupsDimensionsMigration from "./alter-telemetry-rollups-dimensions-migration";
 
@@ -158,6 +159,7 @@ export default async function migrations(databaseConfigId?: string) {
 		"backfill-otel-tenant-environment",
 		() => BackfillOtelTenantEnvironmentMigration(databaseConfigId)
 	);
+	await runMigration("seed-nodecode-provider", () => SeedNodecodeProviderMigration(databaseConfigId));
 
 	// Built-in dashboard seeding (LLM / Vector DB / GPU / Coding
 	// Agents / future) lives inside `create-custom-dashboards-migration`

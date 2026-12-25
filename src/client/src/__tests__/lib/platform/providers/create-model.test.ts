@@ -103,4 +103,11 @@ describe('createModel', () => {
       getMessage().OPENAI_COMPATIBLE_BASE_URL_REQUIRED
     );
   });
+
+  it('routes nodecode through https://api.nodecode.ai/v1', () => {
+    createModel('nodecode', 'sk-nc-test', 'nodecode-cyber-v1');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.nodecode.ai/v1', apiKey: 'sk-nc-test' })
+    );
+  });
 });
