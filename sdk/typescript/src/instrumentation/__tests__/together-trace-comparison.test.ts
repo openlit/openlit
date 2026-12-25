@@ -328,4 +328,63 @@ describe('Together AI Cross-Language Trace Comparison', () => {
       });
     });
   });
+
+  describe('Responses without usage', () => {
+    // together-ai types ChatCompletion.usage as optional and nullable.
+    const responseWithUsage = (usage: any) => ({
+      id: 'together-no-usage',
+      model: 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
+      choices: [
+        {
+          index: 0,
+          finish_reason: 'stop',
+          message: { role: 'assistant', content: 'Hello' },
+        },
+      ],
+      ...(usage === undefined ? {} : { usage }),
+    });
+    const args = [
+      {
+        model: 'meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo',
+        messages: [{ role: 'user', content: 'Hi' }],
+      },
+    ];
+    // Without usage, token and cost attributes are left unset, as the typesafe wrapper does.
+    const expectUsageUnset = () => {
+      expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, expect.anything());
+      expect(span.setAttribute).not.toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, expect.anything());
+      expect(OpenLitHelper.getChatModelCost).not.toHaveBeenCalled();
+      const eventAttrs = (OpenLitHelper.emitInferenceEvent as jest.Mock).mock.calls[0][1];
+      expect(Object.keys(eventAttrs)).not.toContain(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS);
+      expect(Object.keys(eventAttrs)).not.toContain(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS);
+    };
+
+    it('returns the response and leaves usage unset when usage is null', async () => {
+      const response = responseWithUsage(null);
+
+      await expect(
+        TogetherWrapper._chatCompletion({
+          args,
+          genAIEndpoint: 'together.chat.completions',
+          response,
+          span,
+        })
+      ).resolves.toBe(response);
+      expectUsageUnset();
+    });
+
+    it('returns the response and leaves usage unset when usage is missing', async () => {
+      const response = responseWithUsage(undefined);
+
+      await expect(
+        TogetherWrapper._chatCompletion({
+          args,
+          genAIEndpoint: 'together.chat.completions',
+          response,
+          span,
+        })
+      ).resolves.toBe(response);
+      expectUsageUnset();
+    });
+  });
 });

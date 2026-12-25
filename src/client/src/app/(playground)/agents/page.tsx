@@ -11,6 +11,8 @@ import {
 	getAgentIntents,
 	getClearAgentIntent,
 	getPruneExpiredAgentIntents,
+	agentIntentKeys,
+	WORKLOAD_INTENT_PREFIX,
 } from "@/selectors/agents-instrumentation";
 import type { Feature } from "@/types/store/agents-instrumentation";
 import { getObservabilityView } from "@/lib/platform/agents/observability-view";
@@ -251,6 +253,9 @@ export default function AgentsPage() {
 			}
 		}
 		for (const agentKey of Object.keys(agentIntents)) {
+			// Workload-wide intents mirror a row's own intent; there is no
+			// agent to fetch under that key.
+			if (agentKey.startsWith(WORKLOAD_INTENT_PREFIX)) continue;
 			if (Object.keys(agentIntents[agentKey] || {}).length > 0) {
 				keys.add(agentKey);
 			}
@@ -323,7 +328,7 @@ export default function AgentsPage() {
 						intent.direction === "starting" ||
 						intent.direction === "restarting";
 					if (serverView.enabled === intentTargetEnabled) {
-						clearIntent(agentKey, feature);
+						agentIntentKeys(agent).forEach((key) => clearIntent(key, feature));
 					}
 				}
 			});

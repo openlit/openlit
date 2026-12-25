@@ -11,6 +11,7 @@ from typing import Callable, List, Optional, Set
 
 from openlit.guard._base import (
     Guard,
+    GuardAction,
     GuardConfigError,
     GuardPhase,
     GuardResult,
@@ -45,6 +46,10 @@ class TopicRestriction(Guard):
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
+        if self._action == GuardAction.REDACT:
+            raise GuardConfigError(
+                "TopicRestriction does not support action='redact'; use 'deny' or 'warn'."
+            )
         if not callable(classifier):
             raise GuardConfigError("TopicRestriction requires a callable 'classifier'")
         if allowed and denied:

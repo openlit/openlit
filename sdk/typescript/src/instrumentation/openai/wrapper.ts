@@ -191,7 +191,6 @@ class OpenAIWrapper extends BaseWrapper {
           completion_tokens: 0,
           total_tokens: 0,
           completion_tokens_details: {
-            reasoning_tokens: 0,
             audio_tokens: 0,
           },
           prompt_tokens_details: {
@@ -410,17 +409,19 @@ class OpenAIWrapper extends BaseWrapper {
     // flag the prompt tokens as cache-inclusive to avoid billing cached tokens
     // twice once a model defines cacheReadPrice. GPT-5.6+ also reports
     // cache_write_tokens (creation) under prompt_tokens_details.
-    const promptDetails = result.usage.prompt_tokens_details || {};
+    const promptDetails = result.usage?.prompt_tokens_details || {};
     const cacheReadTokens = Number(promptDetails.cached_tokens) || 0;
     const cacheCreationTokens =
       Number(promptDetails.cache_creation_tokens) ||
       Number(promptDetails.cache_write_tokens) ||
       0;
+    const inputTokens = result.usage?.prompt_tokens ?? 0;
+    const outputTokens = result.usage?.completion_tokens ?? 0;
     const cost = OpenLitHelper.getChatModelCost(
       requestModel,
       pricingInfo,
-      result.usage.prompt_tokens,
-      result.usage.completion_tokens,
+      inputTokens,
+      outputTokens,
       cacheReadTokens,
       cacheCreationTokens,
       true
@@ -446,10 +447,22 @@ class OpenAIWrapper extends BaseWrapper {
       span.setAttribute(SemanticConvention.OPENAI_RESPONSE_SERVICE_TIER, result.service_tier);
     }
 
-    const inputTokens = result.usage.prompt_tokens;
-    const outputTokens = result.usage.completion_tokens;
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
     span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    const reasoningTokens = result.usage?.completion_tokens_details?.reasoning_tokens;
+    if (typeof reasoningTokens === 'number') {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, true);
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS, reasoningTokens);
+      span.setAttribute(
+        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+        Math.max(outputTokens - reasoningTokens, 0)
+      );
+      if (reasoningTokens > 0) {
+        span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, reasoningTokens);
+      }
+    } else {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS_REPORTED, false);
+    }
     
     if (cacheReadTokens) {
       span.setAttribute(
@@ -588,10 +601,11 @@ class OpenAIWrapper extends BaseWrapper {
 
             const _responseModel = response.model || requestModel;
             const pricingInfo = OpenlitConfig.pricingInfo || {};
+            const promptTokens = response.usage?.prompt_tokens ?? 0;
             const cost = OpenLitHelper.getEmbedModelCost(
               requestModel,
               pricingInfo,
-              response.usage.prompt_tokens
+              promptTokens
             );
 
             const { dimensions, encoding_format = 'float', input, user } = args[0];
@@ -617,7 +631,7 @@ class OpenAIWrapper extends BaseWrapper {
 
             span.setAttribute(
               SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS,
-              response.usage.prompt_tokens
+              promptTokens
             );
 
             metricParams = {
@@ -697,7 +711,7 @@ class OpenAIWrapper extends BaseWrapper {
             span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_ID, response.id);
             span.setAttribute(
               SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS,
-              response.usage.prompt_tokens
+              response.usage?.prompt_tokens ?? 0
             );
             span.setAttribute(SemanticConvention.GEN_AI_REQUEST_FINETUNE_STATUS, response.status);
 
@@ -1131,6 +1145,18 @@ class OpenAIWrapper extends BaseWrapper {
           };
           result.usage.output_tokens_details.reasoning_tokens = 
             usage.output_tokens_details?.reasoning_tokens || 0;
+
+          if (chunk.type === 'response.failed') {
+            const failure = responseData.error;
+            const error = new Error(
+              failure?.message || 'OpenAI Responses stream failed'
+            );
+            OpenLitHelper.handleException(span, error);
+            const errorType = failure?.code || failure?.type;
+            if (errorType) {
+              span.setAttribute(SemanticConvention.ERROR_TYPE, errorType);
+            }
+          }
         }
 
         yield chunk;

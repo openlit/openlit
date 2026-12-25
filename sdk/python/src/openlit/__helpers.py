@@ -26,7 +26,7 @@ from opentelemetry import context as context_api
 from opentelemetry.trace import Status, StatusCode
 from opentelemetry._logs import LogRecord
 from openlit.semcov import SemanticConvention
-from openlit._config import OpenlitConfig
+from openlit._config import OpenlitConfig, normalize_max_content_length
 
 # Shared LangChain/LangGraph message-type → OTel GenAI semantic convention role mapping.
 # Both the LangChain and LangGraph instrumentations use these types; centralising here
@@ -77,6 +77,27 @@ _litellm_span_active: ContextVar[bool] = ContextVar(
 _langgraph_wrapper_active: ContextVar[bool] = ContextVar(
     "openlit_langgraph_wrapper_active", default=False
 )
+
+# Before inspect.markcoroutinefunction (Python 3.12), libraries such as asgiref
+# marked sync callables that return awaitables with this attribute.
+# asyncio.iscoroutinefunction honours it and inspect.iscoroutinefunction does
+# not, so is_coroutine_function checks it too.
+_LEGACY_COROUTINE_MARKER = getattr(asyncio.coroutines, "_is_coroutine", None)
+
+
+def is_coroutine_function(func) -> bool:
+    """
+    Same answer as the deprecated asyncio.iscoroutinefunction, without its
+    DeprecationWarning on Python 3.14+: inspect.iscoroutinefunction, plus the
+    legacy _is_coroutine marker.
+    """
+    if inspect.iscoroutinefunction(func):
+        return True
+    return (
+        _LEGACY_COROUTINE_MARKER is not None
+        and getattr(func, "_is_coroutine", None) is _LEGACY_COROUTINE_MARKER
+    )
+
 
 # User-supplied custom span attributes propagated via context managers,
 # decorators, or the inject_additional_attributes() helper.
@@ -186,6 +207,12 @@ def is_create_agent_active() -> bool:
 # Set up logging
 logger = logging.getLogger(__name__)
 
+# Tracks the last invalid max_content_length value that already produced a
+# warning in truncate_content(), so repeated calls with the same invalid direct
+# assignment do not flood logs.
+_NO_WARNED_LIMIT = object()
+_last_warned_invalid_limit: Any = _NO_WARNED_LIMIT
+
 
 def truncate_content(text):
     """Return *text* as a string, optionally truncated to ``max_content_length``.
@@ -194,20 +221,26 @@ def truncate_content(text):
     When ``OpenlitConfig.max_content_length`` is set to a positive integer,
     the string is truncated to that many characters with ``...`` appended.
     A value of ``0`` or ``-1`` explicitly disables truncation (same as None).
+    Invalid values are ignored with a warning, so content is not truncated.
     """
+
+    global _last_warned_invalid_limit
 
     s = str(text) if text is not None else ""
 
     raw_limit = getattr(OpenlitConfig, "max_content_length", None)
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            return s
-        if limit <= 0:
-            return s
-        if len(s) > limit:
-            return s[:limit] + "..."
+    is_new_invalid = (
+        raw_limit is not None and raw_limit is not _last_warned_invalid_limit
+    )
+    limit = normalize_max_content_length(raw_limit, warn=is_new_invalid)
+    if limit is None:
+        _last_warned_invalid_limit = (
+            raw_limit if raw_limit is not None else _NO_WARNED_LIMIT
+        )
+        return s
+    _last_warned_invalid_limit = _NO_WARNED_LIMIT
+    if 0 < limit < len(s):
+        return s[:limit] + "..."
     return s
 
 
@@ -277,8 +310,8 @@ def set_reasoning_subset_attributes(span, output_tokens, reasoning_tokens):
     never an addend. Three states stay distinguishable:
 
     * provider reported a value (including an explicit 0): the facet is
-      emitted, ``...output_tokens.reported`` is true, and the derived
-      completed figure is available;
+      emitted, ``...output_tokens.reported`` is true, and the completed
+      figure can be derived when the output total is available;
     * provider sent no details object: no facet value, marker false
       (unknown, not a guessed 0);
     * no usage at all (stream without include_usage): nothing emitted.
@@ -308,10 +341,11 @@ def set_reasoning_subset_attributes(span, output_tokens, reasoning_tokens):
             SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
             reasoning_tokens,
         )
-    span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
-        max(output_tokens - reasoning_tokens, 0),
-    )
+    if output_tokens is not None:
+        span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_DERIVED_COMPLETED_OUTPUT_TOKENS,
+            max(output_tokens - reasoning_tokens, 0),
+        )
 
 
 def truncate_message_content(messages):
@@ -395,7 +429,7 @@ def get_env_variable(name, arg_value, error_message):
         return arg_value
     value = os.getenv(name)
     if not value:
-        logging.error(error_message)
+        logger.error(error_message)
         raise RuntimeError(error_message)
     return value
 
@@ -471,7 +505,90 @@ def _fallback_chat_pricing(model):
     cache_write = price.cache_write.get("5m")
     if cache_write is not None:
         model_pricing["cacheCreationPrice"] = cache_write / 1000
+    cache_write_1h = price.cache_write.get("1h")
+    if cache_write_1h is not None:
+        model_pricing["cacheCreation1hPrice"] = cache_write_1h / 1000
     return model_pricing
+
+
+def _is_finite_pricing_number(value):
+    """Return True for finite, non-boolean int/float values that fit in a float."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _apply_long_context_pricing(model_pricing, total_prompt_tokens):
+    """
+    Overlay a model's optional ``longContext`` rates when a request exceeds its threshold.
+
+    Malformed long-context metadata (missing/boolean/non-numeric/oversized
+    threshold, or negative/non-numeric/oversized rate fields) is ignored so bad
+    pricing data falls back to the base rates instead of raising inside live
+    tracing.
+    """
+
+    long_context = model_pricing.get("longContext")
+    if not isinstance(long_context, dict):
+        return model_pricing
+
+    threshold = long_context.get("threshold")
+    if (
+        not _is_finite_pricing_number(threshold)
+        or threshold <= 0
+        or total_prompt_tokens <= threshold
+    ):
+        return model_pricing
+
+    for key, value in long_context.items():
+        if key == "threshold" or not key.endswith("Price"):
+            continue
+        if not _is_finite_pricing_number(value) or value < 0:
+            return model_pricing
+
+    return {**model_pricing, **long_context}
+
+
+def get_cache_creation_1h_tokens(usage):
+    """
+    Return the tokens written to the 1-hour prompt cache, or None when unknown.
+
+    Reads the TTL split that sits next to the cache-write total:
+        * Anthropic Messages API (also the Claude Agent SDK):
+          ``usage.cache_creation.ephemeral_1h_input_tokens``.
+        * Bedrock Converse: ``usage.cacheDetails``, a list of
+          ``{"ttl": "1h" | "5m", "inputTokens": n}``.
+
+    None means the usage carries no 1-hour count, so a caller can keep a count
+    it already has instead of replacing it with zero.
+    """
+
+    def _get(obj, key):
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    try:
+        if usage is None:
+            return None
+        split = _get(usage, "cache_creation")
+        if split is not None:
+            value = _get(split, "ephemeral_1h_input_tokens")
+            return None if value is None else int(value or 0)
+        details = _get(usage, "cacheDetails")
+        if isinstance(details, (list, tuple)):
+            return sum(
+                int(_get(detail, "inputTokens") or 0)
+                for detail in details
+                if _get(detail, "ttl") == "1h"
+            )
+    except (TypeError, ValueError):
+        pass
+    return None
 
 
 def get_chat_model_cost(
@@ -482,14 +599,31 @@ def get_chat_model_cost(
     cache_read_tokens=0,
     cache_creation_tokens=0,
     prompt_tokens_include_cache=False,
+    cache_creation_1h_tokens=0,
 ):
     """
     Retrieve the cost of processing for a given model based on prompt and tokens.
+
+    Long-context pricing:
+        When the model's pricing entry defines ``longContext`` with a positive
+        numeric ``threshold`` and numeric rate overrides, requests whose total
+        prompt length exceeds the threshold are billed at those long-context
+        rates. The total prompt length always includes cache read and creation
+        tokens (without double-counting them when ``prompt_tokens_include_cache``
+        is ``True``). Missing or malformed metadata falls back to the base rates.
 
     Cache-aware pricing:
         When the model's pricing entry defines ``cacheReadPrice`` /
         ``cacheCreationPrice``, the matching cache tokens are billed at those
         rates instead of the regular prompt price.
+
+    Cache write TTL:
+        ``cache_creation_tokens`` is the total written to the cache.
+        ``cache_creation_1h_tokens`` is the part of it written with a 1-hour
+        TTL (Anthropic bills it at 2x input, a 5-minute write at 1.25x). That
+        part is billed at ``cacheCreation1hPrice``, or at ``cacheCreationPrice``
+        when the model has no 1-hour price, and the rest at
+        ``cacheCreationPrice``.
 
     Token accounting differs across providers:
         * Some providers (e.g. the Anthropic native API) report
@@ -527,6 +661,13 @@ def get_chat_model_cost(
         cache_read_tokens = cache_read_tokens or 0
         cache_creation_tokens = cache_creation_tokens or 0
 
+        total_prompt_tokens = prompt_tokens
+        if not prompt_tokens_include_cache:
+            total_prompt_tokens += cache_read_tokens + cache_creation_tokens
+        model_pricing = _apply_long_context_pricing(
+            model_pricing, total_prompt_tokens
+        )
+
         billable_prompt_tokens = prompt_tokens
         cache_cost = 0.0
 
@@ -537,12 +678,28 @@ def get_chat_model_cost(
             if prompt_tokens_include_cache:
                 billable_prompt_tokens -= cache_read_tokens
 
+        write_1h_tokens = max(
+            0, min(cache_creation_1h_tokens or 0, cache_creation_tokens)
+        )
+        write_5m_tokens = cache_creation_tokens - write_1h_tokens
+
         if "cacheCreationPrice" in model_pricing:
-            cache_cost += (cache_creation_tokens / 1000) * (
+            cache_cost += (write_5m_tokens / 1000) * (
                 model_pricing["cacheCreationPrice"] or 0
             )
             if prompt_tokens_include_cache:
-                billable_prompt_tokens -= cache_creation_tokens
+                billable_prompt_tokens -= write_5m_tokens
+
+        # A 1-hour write uses cacheCreation1hPrice. When that is missing or
+        # null it falls back to cacheCreationPrice; with neither, the tokens
+        # are left as before (no cache price, no re-pricing).
+        write_1h_price = model_pricing.get("cacheCreation1hPrice")
+        if write_1h_price is None and "cacheCreationPrice" in model_pricing:
+            write_1h_price = model_pricing["cacheCreationPrice"] or 0
+        if write_1h_price is not None:
+            cache_cost += (write_1h_tokens / 1000) * write_1h_price
+            if prompt_tokens_include_cache:
+                billable_prompt_tokens -= write_1h_tokens
 
         billable_prompt_tokens = max(billable_prompt_tokens, 0)
 
@@ -840,6 +997,15 @@ def create_db_metrics_attributes(
     return attributes
 
 
+def _scheme_default_port(scheme: Any, fallback: int) -> int:
+    """
+    Port a URL without an explicit port connects to: 80 for http, 443 for https.
+    Keeps the caller's default when the scheme is missing or unknown.
+    """
+    scheme = scheme.decode() if isinstance(scheme, bytes) else scheme
+    return {"http": 80, "https": 443}.get(str(scheme).lower(), fallback) if scheme else fallback
+
+
 def set_server_address_and_port(
     client_instance: Any, default_server_address: str, default_server_port: int
 ) -> Tuple[str, int]:
@@ -873,7 +1039,17 @@ def set_server_address_and_port(
             if base_url.startswith(("http://", "https://")):
                 url = urlparse(base_url)
                 server_address = url.hostname or default_server_address
-                server_port = url.port if url.port is not None else default_server_port
+                try:
+                    url_port = url.port
+                except ValueError:  # e.g. "http://host:99999"
+                    # An invalid explicit port is not a portless URL, so do not
+                    # infer a scheme port for it.
+                    url_port = default_server_port
+                server_port = (
+                    url_port
+                    if url_port is not None
+                    else _scheme_default_port(url.scheme, default_server_port)
+                )
             else:
                 # If it's just a hostname (like Pinecone's case), use it directly
                 server_address = base_url
@@ -881,7 +1057,13 @@ def set_server_address_and_port(
         else:  # base_url might not be a str; handle as an object.
             server_address = getattr(base_url, "host", None) or default_server_address
             port_attr = getattr(base_url, "port", None)
-            server_port = port_attr if port_attr is not None else default_server_port
+            server_port = (
+                port_attr
+                if port_attr is not None
+                else _scheme_default_port(
+                    getattr(base_url, "scheme", None), default_server_port
+                )
+            )
     else:  # no base_url or endpoint provided; use defaults.
         server_address = default_server_address
         server_port = default_server_port
@@ -1056,6 +1238,19 @@ def format_and_concatenate(messages):
     )
 
 
+def set_span_cost(span, cost, currency="USD"):
+    """
+    Set gen_ai.usage.cost and gen_ai.usage.cost.currency on a span.
+
+    OpenLIT prices every model in USD (assets/pricing.json), so the currency
+    defaults to USD. A cost of None records neither attribute.
+    """
+    if cost is None or span is None:
+        return
+    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST_CURRENCY, currency)
+
+
 def common_span_attributes(
     scope,
     gen_ai_operation,
@@ -1119,6 +1314,7 @@ def record_completion_metrics(
     error_type=None,
     is_stream=False,
     time_per_chunk_observations=None,
+    record_zero_tokens=False,
 ):
     """
     Record completion metrics for the operation with proper OTel token type attributes.
@@ -1126,6 +1322,9 @@ def record_completion_metrics(
     For gen_ai.client.token.usage, only gen_ai.token.type "input" and "output" are
     used per OTel GenAI semantic conventions; reasoning/total must not be recorded
     on this metric.
+
+    Set record_zero_tokens when the caller distinguishes a provider's zero from
+    missing usage (None). Other callers may use zero as their missing value.
 
     When the operation ended in an error, pass error_type so that
     gen_ai.client.operation.duration is recorded with error.type (OTel semconv
@@ -1153,14 +1352,14 @@ def record_completion_metrics(
     )
 
     # Record token usage with proper token type (OTel compliant)
-    if input_tokens:
+    if input_tokens or (record_zero_tokens and input_tokens == 0):
         input_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_INPUT,
         }
         metrics["genai_client_usage_tokens"].record(input_tokens, input_attributes)
 
-    if output_tokens:
+    if output_tokens or (record_zero_tokens and output_tokens == 0):
         output_attributes = {
             **base_attributes,
             SemanticConvention.GEN_AI_TOKEN_TYPE: SemanticConvention.GEN_AI_TOKEN_TYPE_OUTPUT,
@@ -1631,11 +1830,20 @@ def _normalize_agent_whitespace(value: str) -> str:
 
 
 def _canonical_for_hash(value: Any) -> Any:
-    """Recursively sort dict keys so JSON output is order-independent."""
+    """Recursively sort dict keys so JSON output is order-independent.
+
+    Integer-valued floats become ints to match JS ``JSON.stringify``.
+    """
     if isinstance(value, dict):
         return {k: _canonical_for_hash(value[k]) for k in sorted(value.keys())}
     if isinstance(value, list):
         return [_canonical_for_hash(v) for v in value]
+    # JSON has one number type: the server parses ``1.0`` from the span
+    # attribute and serializes it back as ``1``. Python would keep ``1.0``
+    # (and ``1e+16``), so write integer-valued floats the way JS does.
+    # From 1e21 up both sides already agree on exponent notation.
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
+        return int(value)
     return value
 
 

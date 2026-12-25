@@ -20,6 +20,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// sseScannerBufferSize is the largest SSE line the stream reader accepts.
+const sseScannerBufferSize = 1024 * 1024 // 1 MiB
+
 // createMessageStream handles streaming message requests
 func (c *InstrumentedClient) createMessageStream(ctx context.Context, req MessageRequest) (*MessageStream, error) {
 	tracer := otel.Tracer("openlit.anthropic")
@@ -29,20 +32,24 @@ func (c *InstrumentedClient) createMessageStream(ctx context.Context, req Messag
 
 	req.Stream = true
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to marshal request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/messages", bytes.NewReader(reqBody))
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to create request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -52,17 +59,20 @@ func (c *InstrumentedClient) createMessageStream(ctx context.Context, req Messag
 
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to execute request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to execute request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
-		span.End()
 		err := fmt.Errorf("API error: %s - %s", httpResp.Status, string(body))
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%d", httpResp.StatusCode)))
 		helpers.RecordError(span, err)
+		span.End()
 		return nil, err
 	}
 
@@ -107,6 +117,7 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 		metric.WithUnit("s"))
 
 	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 0, 64*1024), sseScannerBufferSize)
 	startTime := time.Now()
 	firstTokenTime := time.Duration(0)
 	var tokenTimestamps []time.Time
@@ -221,9 +232,11 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 		semconv.SetIntAttribute(span, semconv.GenAIUsageTotalTokens, inputTokens+outputTokens)
 		if cacheCreationInputTokens > 0 {
 			semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheWrite, cacheCreationInputTokens)
+			semconv.SetIntAttribute(span, semconv.GenAIUsageCacheCreationInputTokens, cacheCreationInputTokens)
 		}
 		if cacheReadInputTokens > 0 {
 			semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, cacheReadInputTokens)
+			semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, cacheReadInputTokens)
 		}
 
 		cost := helpers.CalculateGlobalCost(messageModel, inputTokens, outputTokens)

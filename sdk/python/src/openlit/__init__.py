@@ -122,6 +122,7 @@ def is_opentelemetry_instrumentor(instrumentor_name):
         "tornado",
         "aiohttp-client",
         "httpx",
+        "httpx2",
         "requests",
         "urllib",
         "urllib3",
@@ -133,7 +134,10 @@ def instrument_if_available(
     instrumentor_name, instrumentor_instance, config, disabled_instrumentors
 ):
     """Instruments the specified instrumentor if its library is available."""
-    if instrumentor_name in disabled_instrumentors:
+    # Preserve the HTTPX opt-out when a provider switches to the HTTPX2 transport.
+    if instrumentor_name in disabled_instrumentors or (
+        instrumentor_name == "httpx2" and "httpx" in disabled_instrumentors
+    ):
         logger.info("Instrumentor %s is disabled", instrumentor_name)
         return
 
@@ -529,7 +533,7 @@ def get_prompt(
     # Prepare the payload
     payload = {
         "name": name,
-        "promptId": prompt_id,
+        "id": prompt_id,
         "version": version,
         "shouldCompile": should_compile,
         "variables": variables,
@@ -810,6 +814,8 @@ def eval_batch(
 def get_eval_types(openlit_api_key=None, openlit_url=None):
     """
     Fetch available evaluation types from the OpenLIT server.
+
+    Raises TimeoutError when connecting or reading the response times out.
     """
     from openlit.evals.offline import fetch_eval_types
 
@@ -1019,7 +1025,7 @@ def trace(wrapped):
         __trace = t.get_tracer_provider()
         tracer = __trace.get_tracer(__name__)
     except Exception as tracer_exception:
-        logging.error(
+        logger.error(
             "Failed to initialize tracer: %s", tracer_exception, exc_info=True
         )
         raise
@@ -1036,7 +1042,7 @@ def trace(wrapped):
             except (Exception, CancelledError) as e:
                 span.record_exception(e)
                 span.set_status(status=Status(StatusCode.ERROR), description=str(e))
-                logging.error("Error in %s: %s", wrapped.__name__, e, exc_info=True)
+                logger.error("Error in %s: %s", wrapped.__name__, e, exc_info=True)
                 raise
 
             finally:
@@ -1050,7 +1056,7 @@ def trace(wrapped):
                     )
                     span.set_attribute(DEPLOYMENT_ENVIRONMENT, OpenlitConfig.environment)
                 except Exception as meta_exception:
-                    logging.error(
+                    logger.error(
                         "Failed to set metadata for %s: %s",
                         wrapped.__name__,
                         meta_exception,

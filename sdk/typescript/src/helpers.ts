@@ -1,5 +1,6 @@
 import { encodingForModel, TiktokenModel } from 'js-tiktoken';
 import { createHash } from 'crypto';
+import { readFile } from 'fs/promises';
 import { Attributes, Context, Span, SpanStatusCode, context as otelContext, trace } from '@opentelemetry/api';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import { AsyncLocalStorage } from 'async_hooks';
@@ -237,6 +238,22 @@ export const LANGCHAIN_ROLE_MAP: Record<string, string> = {
 
 export const OTEL_ASSISTANT_ROLE = LANGCHAIN_ROLE_MAP.ai;
 
+/**
+ * Decode percent-escapes in an OTEL_RESOURCE_ATTRIBUTES key or value, as the
+ * OTel spec requires for `,` and `=`. Matches Python's urllib.parse.unquote:
+ * each run of %XX escapes is decoded as UTF-8, an invalid byte sequence
+ * becomes U+FFFD, and text that is not an escape (such as `%ZZ`) is kept.
+ */
+export function decodePercentEscapes(value: string): string {
+  return value.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    const bytes = new Uint8Array(run.length / 3);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(run.slice(i * 3 + 1, i * 3 + 3), 16);
+    }
+    return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  });
+}
+
 /** Map a raw LangChain message type/role to the OTel GenAI convention value. */
 export function mapLangChainRole(rawRole: string | undefined | null): string {
   if (!rawRole) {
@@ -355,7 +372,7 @@ export default class OpenLitHelper {
       if (!chatPricing) return 0;
       let modelPricing = chatPricing[model];
       if (modelPricing == null && model.includes('/')) {
-        modelPricing = chatPricing[model.split('/', 2)[1]];
+        modelPricing = chatPricing[model.slice(model.indexOf('/') + 1)];
       }
       if (modelPricing == null) return 0;
 
@@ -398,7 +415,7 @@ export default class OpenLitHelper {
       if (!embedPricing) return 0;
       let unitCost = embedPricing[model];
       if (unitCost == null && model.includes('/')) {
-        unitCost = embedPricing[model.split('/', 2)[1]];
+        unitCost = embedPricing[model.slice(model.indexOf('/') + 1)];
       }
       if (unitCost == null) return 0;
       const cost = (promptTokens / OpenLitHelper.PROMPT_TOKEN_FACTOR) * unitCost;
@@ -448,7 +465,8 @@ export default class OpenLitHelper {
     if (pricingJson) {
       let isUrl = false;
       try {
-        isUrl = !!new URL(pricingJson);
+        // new URL() reads the drive letter of a Windows path as a scheme.
+        isUrl = !/^[a-z]:/i.test(pricingJson) && !!new URL(pricingJson);
       } catch {
         isUrl = false;
       }
@@ -457,14 +475,13 @@ export default class OpenLitHelper {
         pricingUrl = pricingJson;
       } else {
         try {
-          if (typeof pricingJson === 'string') {
-            const json = JSON.parse(pricingJson);
-            return json;
-          } else {
-            const json = JSON.parse(JSON.stringify(pricingJson));
-            return json;
+          if (typeof pricingJson !== 'string') {
+            return JSON.parse(JSON.stringify(pricingJson));
           }
-        } catch {
+          const isInlineJson = pricingJson.trimStart().startsWith('{');
+          return JSON.parse(isInlineJson ? pricingJson : await readFile(pricingJson, 'utf8'));
+        } catch (error) {
+          console.error(`Unexpected error occurred while reading pricing info: ${error}`);
           return {};
         }
       }
@@ -473,7 +490,7 @@ export default class OpenLitHelper {
     try {
       const response = await fetch(pricingUrl);
       if (response.ok) {
-        return response.json();
+        return await response.json();
       } else {
         throw new Error(`HTTP error occurred while fetching pricing info: ${response.status}`);
       }
@@ -537,7 +554,17 @@ export default class OpenLitHelper {
           }
         }
 
-        if (parts.length > 0) {
+        if (
+          role === 'tool' &&
+          typeof msg.tool_call_id === 'string' &&
+          (typeof content === 'string' || Array.isArray(content))
+        ) {
+          const response = typeof content === 'string' ? content : parts;
+          otelMessages.push({
+            role,
+            parts: [{ type: 'tool_call_response', id: msg.tool_call_id, response }],
+          });
+        } else if (parts.length > 0) {
           otelMessages.push({ role, parts });
         }
       }

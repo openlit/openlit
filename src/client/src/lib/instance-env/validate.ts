@@ -1,12 +1,15 @@
 import { getInstanceEnvField, isInstanceEnvKey, type InstanceEnvKey } from "./catalog";
 import { normalizeAzureTenant, normalizeClientId, normalizeOktaIssuer, normalizeSecret } from "./values";
+import { normalizeCertificatePem, normalizePrivateKeyPem } from "@/lib/auth/entra-certificate";
 
 export type InstanceEnvParseError =
 	| "malformed"
 	| "unknown_key"
 	| "invalid_value"
 	| "invalid_issuer"
-	| "invalid_tenant";
+	| "invalid_tenant"
+	| "invalid_certificate"
+	| "invalid_private_key";
 
 export type InstanceEnvChange =
 	| { key: InstanceEnvKey; action: "set"; value: string }
@@ -24,6 +27,14 @@ function normalizeField(key: InstanceEnvKey, raw: string): { value: string } | {
 	if (key === "AZURE_AD_TENANT_ID") {
 		const tenant = normalizeAzureTenant(raw);
 		return tenant ? { value: tenant } : { error: "invalid_tenant" };
+	}
+	if (key === "AZURE_AD_CLIENT_CERTIFICATE") {
+		const pem = normalizeCertificatePem(raw);
+		return pem ? { value: pem } : { error: "invalid_certificate" };
+	}
+	if (key === "AZURE_AD_CLIENT_PRIVATE_KEY") {
+		const pem = normalizePrivateKeyPem(raw);
+		return pem ? { value: pem } : { error: "invalid_private_key" };
 	}
 	const field = getInstanceEnvField(key);
 	const value = field?.secret ? normalizeSecret(raw) : normalizeClientId(raw);
