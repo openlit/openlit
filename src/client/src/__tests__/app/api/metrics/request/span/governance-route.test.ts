@@ -63,7 +63,7 @@ describe("GET /api/metrics/request/span/[id]/governance", () => {
 	});
 
 	it("rejects missing span id", async () => {
-		const response = await GET(makeRequest(), { params: {} });
+		const response = await GET(makeRequest(), { params: Promise.resolve({}) });
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(GOVERNANCE_MISSING_SPAN_ID);
 		expect(buildTraceGovernanceReport).not.toHaveBeenCalled();
@@ -74,7 +74,7 @@ describe("GET /api/metrics/request/span/[id]/governance", () => {
 
 	it("rejects invalid span id before querying", async () => {
 		const response = await GET(makeRequest("bad span"), {
-			params: { id: "bad span" },
+			params: Promise.resolve({ id: "bad span" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(GOVERNANCE_INVALID_SPAN_ID);
@@ -112,7 +112,7 @@ describe("GET /api/metrics/request/span/[id]/governance", () => {
 		});
 
 		const response = await GET(makeRequest("span-1", { traceId: "trace-1" }), {
-			params: { id: "span-1" },
+			params: Promise.resolve({ id: "span-1" }),
 		});
 		expect(response.status).toBe(200);
 		const body = await response.json();
@@ -168,7 +168,7 @@ describe("GET /api/metrics/request/span/[id]/governance", () => {
 				traceId: "trace-1",
 				environment: "staging",
 			}),
-			{ params: { id: "span-1" } }
+			{ params: Promise.resolve({ id: "span-1" }) }
 		);
 
 		expect(buildTraceGovernanceReport).toHaveBeenCalledWith(
@@ -213,7 +213,7 @@ describe("GET /api/metrics/request/span/[id]/governance", () => {
 
 		await GET(
 			makeRequest("span-1", { headerEnvironment: "production" }),
-			{ params: { id: "span-1" } }
+			{ params: Promise.resolve({ id: "span-1" }) }
 		);
 
 		expect(buildTraceGovernanceReport).toHaveBeenCalledWith(
@@ -230,7 +230,7 @@ describe("GET /api/metrics/request/span/[id]/governance", () => {
 		);
 
 		const response = await GET(makeRequest("span-1"), {
-			params: { id: "span-1" },
+			params: Promise.resolve({ id: "span-1" }),
 		});
 		expect(response.status).toBe(500);
 		expect(buildTraceGovernanceReport).not.toHaveBeenCalled();

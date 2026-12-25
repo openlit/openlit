@@ -7,7 +7,7 @@ import { resolveRuleEngineDatabaseConfigId } from "@/lib/platform/rule-engine/so
 
 export async function GET(request: Request, context: any) {
 	const startTimestamp = Date.now();
-	const { id } = context.params;
+	const { id } = (await context.params);
 	const databaseConfigId = await resolveRuleEngineDatabaseConfigId(request);
 	const { err, data }: any = await getRuleById(id, databaseConfigId);
 	if (err) {
@@ -27,7 +27,7 @@ export async function GET(request: Request, context: any) {
 
 export async function PUT(request: Request, context: any) {
 	const startTimestamp = Date.now();
-	const { id } = context.params;
+	const { id } = (await context.params);
 	const formData = await request.json();
 	const databaseConfigId = await resolveRuleEngineDatabaseConfigId(request);
 
@@ -58,7 +58,7 @@ export async function PUT(request: Request, context: any) {
 
 export async function DELETE(request: Request, context: any) {
 	const startTimestamp = Date.now();
-	const { id } = context.params;
+	const { id } = (await context.params);
 	const databaseConfigId = await resolveRuleEngineDatabaseConfigId(request);
 	const [err, res] = await deleteRule(id, { databaseConfigId });
 	if (err) {

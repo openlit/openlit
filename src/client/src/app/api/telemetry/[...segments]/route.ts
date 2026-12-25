@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { withRouteAccess } from "@/lib/access/route-access";
 
-type RouteContext = { params: { segments: string[] } };
+type RouteContext = { params: Promise<{ segments: string[] }> };
 type RouteHandler = (request: Request, context?: any) => Promise<Response>;
 
 async function post(request: Request, context: RouteContext, path: string): Promise<Response> {
@@ -48,18 +48,18 @@ async function post(request: Request, context: RouteContext, path: string): Prom
 }
 
 async function POSTHandler(request: NextRequest, context: RouteContext) {
-	return post(request, context, context.params.segments.join("/"));
+	return post(request, context, (await context.params).segments.join("/"));
 }
 
 async function GETHandler(request: NextRequest, context: RouteContext) {
-	const segments = context.params.segments;
+	const { segments } = await context.params;
 	if (segments.length === 4 && segments[0] === "request" && segments[1] === "span" && segments[3] === "heirarchy") {
 		const handler = (await import("@/app/api/metrics/request/span/[id]/heirarchy/route")).GET;
-		return handler(request, { params: { id: segments[2] } });
+		return handler(request, { params: Promise.resolve({ id: segments[2] }) });
 	}
 	if (segments.length === 4 && segments[0] === "request" && segments[1] === "span" && segments[3] === "governance") {
 		const handler = (await import("@/app/api/metrics/request/span/[id]/governance/route")).GET;
-		return handler(request, { params: { id: segments[2] } });
+		return handler(request, { params: Promise.resolve({ id: segments[2] }) });
 	}
 	if (
 		segments.length === 5 &&
@@ -71,15 +71,15 @@ async function GETHandler(request: NextRequest, context: RouteContext) {
 		const handler = (
 			await import("@/app/api/metrics/request/span/[id]/governance/export/route")
 		).GET;
-		return handler(request, { params: { id: segments[2] } });
+		return handler(request, { params: Promise.resolve({ id: segments[2] }) });
 	}
 	if (segments.length === 3 && segments[0] === "request" && segments[1] === "span") {
 		const handler = (await import("@/app/api/metrics/request/span/[id]/route")).GET;
-		return handler(request, { params: { id: segments[2] } });
+		return handler(request, { params: Promise.resolve({ id: segments[2] }) });
 	}
 	if (segments.length === 3 && segments[0] === "request" && segments[1] === "trace") {
 		const handler = (await import("@/app/api/metrics/request/trace/[id]/route")).GET;
-		return handler(request, { params: { id: segments[2] } });
+		return handler(request, { params: Promise.resolve({ id: segments[2] }) });
 	}
 	return Response.json({ err: `Unknown telemetry route: ${segments.join("/")}` }, { status: 404 });
 }

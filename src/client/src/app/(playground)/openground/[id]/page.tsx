@@ -13,16 +13,16 @@ import PerformanceWaterfall from "@/components/(playground)/openground/performan
 import CostBreakdown from "@/components/(playground)/openground/cost-breakdown";
 import ProviderResultCard from "@/components/(playground)/openground/provider-result-card";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { ArrowLeft, Component } from "lucide-react";
 import getMessage from "@/constants/messages";
 import IntermediateState from "@/components/(playground)/intermediate-state";
 import { Button } from "@/components/ui/button";
 
-export default function OpengroundRequest({
-	params,
-}: {
-	params: { id: string };
-}) {
+export default function OpengroundRequest() {
+	// Next.js 15 passes `params` to a page as a promise; a client page reads
+	// the route params from the hook instead.
+	const params = useParams<{ id: string }>();
 	const posthog = usePostHog();
 	const { data, fireRequest, isFetched, isLoading, error } =
 		useFetchWrapper<OpengroundRecord>();

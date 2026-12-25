@@ -22,8 +22,9 @@ export type {
 
 async function GETHandler(
 	_: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const typeId = params.id;
 	const [err, config] = await asaw(getEvaluationConfig(undefined, true, false));
 	if (err || !config?.id) {
@@ -45,8 +46,9 @@ async function GETHandler(
 
 async function PATCHHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const startTimestamp = Date.now();
 	const typeId = params.id;
 	let body: any;
@@ -119,8 +121,9 @@ async function PATCHHandler(
 
 async function DELETEHandler(
 	_: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const startTimestamp = Date.now();
 	const typeId = params.id;
 	const [err, config] = await asaw(getEvaluationConfig(undefined, true, false));

@@ -31,8 +31,9 @@ function summaryForSignal(signal: string, params: MetricParams, aggregateTraces 
 
 async function POSTHandler(
 	request: Request,
-	{ params }: { params: { signal: string } }
+	{ params: paramsPromise }: { params: Promise<{ signal: string }> }
 ) {
+	const params = await paramsPromise;
 	if (!VALID_SIGNALS.has(params.signal)) {
 		return Response.json({ err: "Invalid signal" }, { status: 400 });
 	}

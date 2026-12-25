@@ -35,8 +35,9 @@ function summaryForSignal(signal: string, params: MetricParams) {
  */
 async function POSTHandler(
 	request: Request,
-	{ params }: { params: { signal: string } }
+	{ params: paramsPromise }: { params: Promise<{ signal: string }> }
 ) {
+	const params = await paramsPromise;
 	if (!VALID_SIGNALS.has(params.signal)) {
 		return jsonWithObservabilityDeprecation(
 			{ err: "Invalid signal" },
