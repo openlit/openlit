@@ -70,7 +70,7 @@ result = openlit.eval(
 </Tab>
 <Tab title="TypeScript / JavaScript">
 ```typescript
-import openlit, { isPassed, getFailedEvals } from 'openlit';
+import openlit, { isPassed, getFailedEvals, getInconclusiveEvals } from 'openlit';
 
 // Option 1: Configure once via init()
 openlit.init({
@@ -89,7 +89,10 @@ const result = await openlit.eval({
 console.log(result.success);       // true
 console.log(isPassed(result));     // false - hallucination detected
 console.log(getFailedEvals(result)); // [{ type: 'hallucination', ... }]
+console.log(getInconclusiveEvals(result)); // [] - evaluations with no "yes"/"no" verdict
 ```
+
+`isPassed(result)` is `true` only when the evaluation succeeded and every evaluation returned "no". A successful response with no evaluations, or with a verdict other than "yes"/"no", is not a pass: `isInconclusive(result)` is `true` for it, `getInconclusiveEvals(result)` lists the undecided evaluations, and the printed summary shows INCONCLUSIVE.
 
 ```typescript
 // Option 2: Pass credentials directly (overrides init/env vars)
@@ -154,9 +157,10 @@ export OPENLIT_API_KEY="openlit-xxxxx"
 | Property | Type | Description |
 |----------|------|-------------|
 | `success` | `bool` | Whether the evaluation completed without errors. |
-| `passed` | `bool` | `True` if no evaluation types returned a "yes" verdict. |
+| `passed` | `bool` | `True` if the evaluation succeeded and every evaluation type returned a "no" verdict. An empty `evaluations` list or a verdict other than "yes"/"no" is not a pass. |
 | `evaluations` | `list[OfflineEvaluation]` | Individual evaluation results per type. |
 | `failed_evals` | `list[OfflineEvaluation]` | Evaluations that returned a "yes" verdict. |
+| `inconclusive_evals` | `list[OfflineEvaluation]` | Evaluations whose verdict is neither "yes" nor "no". |
 | `context_applied` | `ContextInfo` | Information about rule-matched context. |
 | `metadata` | `dict` | Model, run ID, token usage, and cost metadata. |
 | `error` | `str` | Error message if `success` is `False`. |
@@ -167,7 +171,7 @@ Each `OfflineEvaluation` contains:
 |-------|------|-------------|
 | `type` | `str` | The evaluation type (e.g. "hallucination"). |
 | `score` | `float` | The evaluation score (0.0 to 1.0). |
-| `verdict` | `str` | "yes" if detected, "no" otherwise. |
+| `verdict` | `str` | "yes" if the issue was detected, "no" if it was checked and not found. Any other value (empty or unexpected) means no decision was made; such evaluations are listed in `inconclusive_evals`. |
 | `classification` | `str` | Category of the detection or "none". |
 | `explanation` | `str` | Brief explanation of the evaluation result. |
 

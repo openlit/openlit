@@ -190,6 +190,20 @@
             "cacheCreationPrice": 0.00125,
             "cacheCreation1hPrice": 0.002
         },
+        "claude-sonnet-4-0": {
+            "promptPrice": 0.003,
+            "completionPrice": 0.015,
+            "cacheReadPrice": 0.0003,
+            "cacheCreationPrice": 0.00375,
+            "cacheCreation1hPrice": 0.006
+        },
+        "claude-opus-4-0": {
+            "promptPrice": 0.015,
+            "completionPrice": 0.075,
+            "cacheReadPrice": 0.0015,
+            "cacheCreationPrice": 0.01875,
+            "cacheCreation1hPrice": 0.03
+        },
         "claude-sonnet-4-5": {
             "promptPrice": 0.003,
             "completionPrice": 0.015,
