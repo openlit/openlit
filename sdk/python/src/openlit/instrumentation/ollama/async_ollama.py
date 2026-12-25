@@ -563,7 +563,8 @@ def async_embeddings(
         server_address, server_port = set_server_address_and_port(
             instance, "127.0.0.1", 11434
         )
-        request_model = kwargs.get("model")
+        json_body = kwargs.get("json", {}) or {}
+        request_model = json_body.get("model") or kwargs.get("model")
 
         span_name = (
             f"{SemanticConvention.GEN_AI_OPERATION_TYPE_EMBEDDING} {request_model}"
