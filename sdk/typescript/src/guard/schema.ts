@@ -31,7 +31,7 @@ function validateJsonSchema(
     }
   }
 
-  if (schemaType === 'object' && typeof data === 'object' && data !== null && !Array.isArray(data)) {
+  if ((!schemaType || schemaType === 'object') && typeof data === 'object' && data !== null && !Array.isArray(data)) {
     const dataObj = data as Record<string, unknown>;
     const required = (schema.required as string[]) || [];
     for (const fieldName of required) {
