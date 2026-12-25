@@ -85,6 +85,12 @@ describe("getPricingExport", () => {
 					inputPrice: 40,
 					outputPrice: 0,
 				},
+				{
+					model_id: "veo-3.1-generate-001",
+					model_type: "videos",
+					inputPrice: 400,
+					outputPrice: 0,
+				},
 			],
 		} as any);
 
@@ -116,6 +122,9 @@ describe("getPricingExport", () => {
 							"1024x1024": 0.04,
 						},
 					},
+				},
+				videos: {
+					"veo-3.1-generate-001": 0.4,
 				},
 			},
 		});

@@ -10,6 +10,8 @@ import {
 } from "@/types/store/openground";
 import { ProviderResult } from "@/lib/platform/openground-clickhouse";
 import { isChatProvider } from "@/constants/chat-providers";
+import { isChatModel } from "@/lib/platform/providers/model-type";
+import { ProviderMetadata } from "@/types/openground";
 
 export const opengroundStoreSlice: OpengroundStore = lens(
 	(setStore, getStore) => ({
@@ -129,9 +131,13 @@ export const opengroundStoreSlice: OpengroundStore = lens(
 					const providers = await response.json();
 					setStore(() => ({
 						...getStore(),
-						availableProviders: (Array.isArray(providers) ? providers : []).filter(
-							(p: { providerId: string }) => isChatProvider(p.providerId)
-						),
+						availableProviders: (Array.isArray(providers) ? providers : [])
+							.filter((p: { providerId: string }) => isChatProvider(p.providerId))
+							.map((p: ProviderMetadata) =>
+								Array.isArray(p.supportedModels)
+									? { ...p, supportedModels: p.supportedModels.filter(isChatModel) }
+									: p
+							),
 					}));
 				}
 			} catch (error) {

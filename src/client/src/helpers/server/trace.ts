@@ -35,9 +35,12 @@ function sortChildren(node: any) {
 export const buildHierarchy = (data: any[]) => {
 	if (!Array.isArray(data) || data.length === 0) return null;
 
+	// Exporter retries and collector fan-out can store a span more than once.
+	// Keep the first row per SpanId and link each span once; linking every raw
+	// row attached duplicates twice and made a duplicated root its own child.
 	const nodeMap = new Map<string, any>();
 	data.forEach((item) => {
-		if (!item?.SpanId) return;
+		if (!item?.SpanId || nodeMap.has(item.SpanId)) return;
 		nodeMap.set(item.SpanId, { ...item, children: [] });
 	});
 	if (nodeMap.size === 0) return null;
@@ -45,15 +48,13 @@ export const buildHierarchy = (data: any[]) => {
 	const explicitRoots: any[] = [];
 	const orphans: any[] = [];
 
-	data.forEach((item) => {
-		const node = nodeMap.get(item.SpanId);
-		if (!node) return;
-		if (isEmptyParent(item.ParentSpanId)) {
+	nodeMap.forEach((node) => {
+		if (isEmptyParent(node.ParentSpanId)) {
 			explicitRoots.push(node);
 			return;
 		}
-		if (nodeMap.has(item.ParentSpanId)) {
-			nodeMap.get(item.ParentSpanId).children.push(node);
+		if (nodeMap.has(node.ParentSpanId)) {
+			nodeMap.get(node.ParentSpanId).children.push(node);
 			return;
 		}
 		orphans.push(node);

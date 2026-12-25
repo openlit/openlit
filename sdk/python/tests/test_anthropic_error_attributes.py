@@ -1,9 +1,11 @@
 # pylint: disable=missing-function-docstring, not-callable
 """Tests for Anthropic span attributes and metrics on provider call failures."""
 
+from importlib import import_module
+
 import anthropic
-import httpx
 import pytest
+from packaging.version import Version
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -12,6 +14,14 @@ from openlit.instrumentation.anthropic.anthropic import messages
 from openlit.instrumentation.anthropic.async_anthropic import async_messages
 from openlit._config import OpenlitConfig
 from openlit.semcov import SemanticConvention
+
+# Anthropic 1.0 moved to httpx2 and removed the three sampling parameters.
+if Version(anthropic.__version__).major == 0:
+    httpx = import_module("httpx")
+    SAMPLING_PARAMS = {"temperature": 0.3, "top_p": 0.8, "top_k": 5}
+else:
+    httpx = import_module("httpx2")
+    SAMPLING_PARAMS = {}
 
 ANTHROPIC_ERROR = {
     "type": "error",
@@ -65,9 +75,7 @@ def _messages_kwargs(stream=False):
         "stream": stream,
         "model": "claude-3-5-sonnet-latest",
         "messages": [{"role": "user", "content": "ping"}],
-        "temperature": 0.3,
-        "top_p": 0.8,
-        "top_k": 5,
+        **SAMPLING_PARAMS,
         "max_tokens": 64,
         "stop_sequences": ["END"],
     }
@@ -94,9 +102,15 @@ def _assert_failed_messages_span(exporter, metrics, *, is_stream=False):
     assert attrs[SemanticConvention.GEN_AI_REQUEST_MODEL] == "claude-3-5-sonnet-latest"
     assert attrs[SemanticConvention.GEN_AI_REQUEST_IS_STREAM] is is_stream
     assert attrs[SemanticConvention.ERROR_TYPE] == "BadRequestError"
-    assert attrs[SemanticConvention.GEN_AI_REQUEST_TEMPERATURE] == 0.3
-    assert attrs[SemanticConvention.GEN_AI_REQUEST_TOP_P] == 0.8
-    assert attrs[SemanticConvention.GEN_AI_REQUEST_TOP_K] == 5
+    assert attrs.get(
+        SemanticConvention.GEN_AI_REQUEST_TEMPERATURE
+    ) == SAMPLING_PARAMS.get("temperature")
+    assert attrs.get(SemanticConvention.GEN_AI_REQUEST_TOP_P) == SAMPLING_PARAMS.get(
+        "top_p"
+    )
+    assert attrs.get(SemanticConvention.GEN_AI_REQUEST_TOP_K) == SAMPLING_PARAMS.get(
+        "top_k"
+    )
     assert attrs[SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS] == 64
     assert tuple(attrs[SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES]) == ("END",)
     assert sum(event.name == "exception" for event in span.events) == 1

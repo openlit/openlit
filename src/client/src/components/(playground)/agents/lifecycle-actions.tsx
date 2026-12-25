@@ -47,6 +47,7 @@ import { useRootStore } from "@/store";
 import {
 	getClearAgentIntent,
 	getSetAgentIntent,
+	agentIntentKeys,
 	useAgentIntent,
 } from "@/selectors/agents-instrumentation";
 import type { UnifiedAgent } from "@/types/agents";
@@ -96,7 +97,7 @@ export default function LifecycleActions({
 	const { fireRequest, isLoading } = useFetchWrapper();
 	const setIntent = useRootStore(getSetAgentIntent);
 	const clearIntent = useRootStore(getClearAgentIntent);
-	const intent = useAgentIntent(agent.agent_key, "lifecycle");
+	const intent = useAgentIntent(agent.agent_key, "lifecycle", agent.controller_service_id);
 	// Symmetric to useObservabilityBlock in service-table.tsx: while
 	// LLM or Agent observability is mid-instrument, we don't want the
 	// user racing a Stop / Restart against that operation. The cheapest
@@ -104,8 +105,8 @@ export default function LifecycleActions({
 	// tooltip. Both reads go through getObservabilityView so the
 	// optimistic-intent / pending-action / desired-mismatch precedence
 	// is the same one used everywhere else.
-	const llmIntent = useAgentIntent(agent.agent_key, "llm");
-	const agentIntent = useAgentIntent(agent.agent_key, "agent");
+	const llmIntent = useAgentIntent(agent.agent_key, "llm", agent.controller_service_id);
+	const agentIntent = useAgentIntent(agent.agent_key, "agent", agent.controller_service_id);
 	const [confirmStopOpen, setConfirmStopOpen] = useState(false);
 
 	const controllerServiceId = agent.controller_service_id;
@@ -126,7 +127,9 @@ export default function LifecycleActions({
 		direction: "starting" | "stopping" | "restarting"
 	) {
 		if (view.transitioning) return;
-		setIntent(agent.agent_key, "lifecycle", direction);
+		agentIntentKeys(agent).forEach((key) =>
+			setIntent(key, "lifecycle", direction)
+		);
 		await fireRequest({
 			requestType: "POST",
 			url: `/api/controller/catalog/${controllerServiceId}/${action}`,
@@ -141,7 +144,7 @@ export default function LifecycleActions({
 				onRefresh();
 			},
 			failureCb: (err: any) => {
-				clearIntent(agent.agent_key, "lifecycle");
+				agentIntentKeys(agent).forEach((key) => clearIntent(key, "lifecycle"));
 				toast.error(getMessage().AGENTS_LIFECYCLE_FAILED(err));
 			},
 		});

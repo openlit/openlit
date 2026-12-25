@@ -556,6 +556,27 @@ class ReleaseTests(unittest.TestCase):
                     {1},
                 )
 
+    def test_summary_rejects_url_forms(self):
+        for summary in ("See http://bad.test", "See HTTPS://bad.test/x", "Visit www.bad.test"):
+            with self.subTest(summary=summary), self.assertRaisesRegex(release.ReleaseError, "contains a URL"):
+                release.validate_summaries(
+                    {"items": [{"number": 1, "category": "Fixes", "summary": summary}]},
+                    {1},
+                )
+
+    def test_summary_allows_http_as_a_word(self):
+        for summary in (
+            "Reads Windows pricing paths as local files instead of HTTP URLs",
+            "Supports the OTLP HTTP exporter",
+            "Works with current httpx clients",
+        ):
+            with self.subTest(summary=summary):
+                result = release.validate_summaries(
+                    {"items": [{"number": 1, "category": "Fixes", "summary": summary}]},
+                    {1},
+                )
+                self.assertEqual(result[0]["summary"], summary)
+
     def test_summary_validation_explains_forbidden_dependency_constraint(self):
         with self.assertRaisesRegex(release.ReleaseError, "forbidden character '<'"):
             release.validate_summaries(

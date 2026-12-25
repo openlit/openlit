@@ -32,6 +32,7 @@ async function POSTHandler(
 	const scope = agent
 		? {
 				serviceName: agent.service_name,
+				agentName: agent.agent_name,
 				environment: agent.environment,
 				clusterId: agent.cluster_id,
 			}

@@ -50,6 +50,8 @@ const providerFactories: Record<string, ProviderFactory> = {
 	replicate: (apiKey) => createOpenAI({ baseURL: "https://openai-proxy.replicate.com/v1", apiKey }),
 	minimax: (apiKey) => createOpenAI({ baseURL: "https://api.minimax.io/v1", apiKey }),
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
+	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
+	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
 };
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
@@ -150,9 +152,12 @@ function requestModelEndpoint(url: URL, init: RequestInit = {}): Promise<Respons
 			}
 		);
 		// Fail a body that is mid-read with the same error, so the SDK reports
-		// the timeout rather than a bare "aborted".
+		// the timeout rather than a bare "aborted". The name makes the SDK pass
+		// it through as-is; any other mid-body error is wrapped in a generic
+		// "Failed to process successful response".
 		req.on("timeout", () => {
 			const error = new Error(getMessage().MODEL_ENDPOINT_TIMED_OUT);
+			error.name = "TimeoutError";
 			response?.destroy(error);
 			req.destroy(error);
 		});
