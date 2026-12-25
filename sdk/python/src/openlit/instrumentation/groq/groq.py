@@ -60,10 +60,10 @@ def chat(
             self._finish_reason = ""
             self._tools = None
             self._system_fingerprint = ""
-            self._input_tokens = 0
-            self._output_tokens = 0
-            self._cache_read_input_tokens = 0
-            self._cache_creation_input_tokens = 0
+            self._input_tokens = None
+            self._output_tokens = None
+            self._cache_read_input_tokens = None
+            self._cache_creation_input_tokens = None
             self._args = args
             self._kwargs = kwargs
             self._start_time = time.time()
