@@ -306,6 +306,14 @@ def process_chunk(self, chunk):
         self._finish_reason = chunked.get("done_reason", "")
 
 
+def _get_max_tokens(options):
+    """
+    Return the requested output limit. Ollama names this option ``num_predict``.
+    """
+    num_predict = options.get("num_predict")
+    return num_predict if num_predict is not None else options.get("max_tokens")
+
+
 def common_chat_logic(
     scope,
     pricing_info,
@@ -334,7 +342,7 @@ def common_chat_logic(
         pricing_info,
         scope._input_tokens,
         scope._output_tokens,
-        scope._cache_read_input_tokens or 0,
+        getattr(scope, "_cache_read_input_tokens", None) or 0,
         0,
         True,
     )
@@ -367,7 +375,7 @@ def common_chat_logic(
         (SemanticConvention.GEN_AI_REQUEST_TOP_K, "top_k"),
     ]
     for attribute, key in request_attrs:
-        value = options.get(key)
+        value = _get_max_tokens(options) if key == "max_tokens" else options.get(key)
         if value is not None:
             scope._span.set_attribute(attribute, value)
 
@@ -439,7 +447,7 @@ def common_chat_logic(
         runtime_config={
             "temperature": options.get("temperature"),
             "top_p": options.get("top_p"),
-            "max_tokens": options.get("max_tokens"),
+            "max_tokens": _get_max_tokens(options),
             "provider": SemanticConvention.GEN_AI_SYSTEM_OLLAMA,
         },
         providers=[SemanticConvention.GEN_AI_SYSTEM_OLLAMA],
@@ -468,7 +476,7 @@ def common_chat_logic(
                 if isinstance(scope._llmresponse, str)
                 else "json",
                 "temperature": options.get("temperature"),
-                "max_tokens": options.get("max_tokens"),
+                "max_tokens": _get_max_tokens(options),
                 "top_p": options.get("top_p"),
                 "top_k": options.get("top_k"),
                 "repeat_penalty": options.get("repeat_penalty"),
@@ -564,7 +572,7 @@ def common_generate_logic(
         pricing_info,
         scope._input_tokens,
         scope._output_tokens,
-        scope._cache_read_input_tokens or 0,
+        getattr(scope, "_cache_read_input_tokens", None) or 0,
         0,
         True,
     )
@@ -597,7 +605,7 @@ def common_generate_logic(
         (SemanticConvention.GEN_AI_REQUEST_TOP_K, "top_k"),
     ]
     for attribute, key in request_attrs:
-        value = options.get(key)
+        value = _get_max_tokens(options) if key == "max_tokens" else options.get(key)
         if value is not None:
             scope._span.set_attribute(attribute, value)
 
@@ -678,7 +686,7 @@ def common_generate_logic(
                     if isinstance(scope._llmresponse, str)
                     else "json",
                     "temperature": options.get("temperature"),
-                    "max_tokens": options.get("max_tokens"),
+                    "max_tokens": _get_max_tokens(options),
                     "top_p": options.get("top_p"),
                     "top_k": options.get("top_k"),
                     "repeat_penalty": options.get("repeat_penalty"),

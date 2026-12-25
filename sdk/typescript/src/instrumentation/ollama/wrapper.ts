@@ -10,7 +10,7 @@ import BaseWrapper, { BaseSpanAttributes } from '../base-wrapper';
 
 // Ollama's generation limit is options.num_predict; -1 (the default) and -2 mean no fixed limit.
 function requestMaxTokens(options: any): number | undefined {
-  const value = options?.num_predict;
+  const value = options?.num_predict ?? options?.max_tokens;
   return typeof value === 'number' && value >= 0 ? value : undefined;
 }
 
