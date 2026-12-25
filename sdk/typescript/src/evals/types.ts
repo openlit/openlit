@@ -65,7 +65,7 @@ export interface EvalBatchOptions {
   thresholdScore?: number;
   storeResults?: boolean;
   runId?: string;
-  maxConcurrent?: number;
+  maxConcurrent?: number | null;
   openlitApiKey?: string;
   openlitUrl?: string;
   printResults?: boolean;
