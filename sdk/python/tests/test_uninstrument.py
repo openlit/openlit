@@ -5,6 +5,10 @@
 being traced, and instrumenting again stacked a second wrapper on every
 method: two nested spans per OpenAI call, and Bedrock `converse_stream`
 returning a response whose `stream` the app could no longer read.
+
+LangChain did call `unwrap`, but as `("module", "Class.method")`, which
+`unwrap` silently ignores, so its callback handler was added twice after a
+second `instrument()`.
 """
 
 import pytest
@@ -13,6 +17,7 @@ from wrapt import BaseObjectProxy
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.anthropic import AnthropicInstrumentor
 from openlit.instrumentation.bedrock import BedrockInstrumentor
+from openlit.instrumentation.langchain import LangChainInstrumentor
 from openlit.instrumentation.openai import OpenAIInstrumentor
 
 
@@ -68,3 +73,32 @@ def test_uninstrument_removes_wrappers(instrumentor_cls, target, layers):
         assert _wrapper_depth(getattr(owner, name)) == layers
         instrumentor.uninstrument()
         assert _wrapper_depth(getattr(owner, name)) == 0
+
+
+def test_langchain_uninstrument_removes_wrappers():
+    import langchain.agents
+    from langchain_core.callbacks.manager import BaseCallbackManager
+    from langchain_core.embeddings import Embeddings
+
+    targets = [(BaseCallbackManager, "__init__"), (langchain.agents, "create_agent")]
+    targets += [
+        (Embeddings, name)
+        for name in ("embed_documents", "embed_query", "aembed_documents", "aembed_query")
+    ]
+
+    def depths():
+        return {name: _wrapper_depth(getattr(owner, name)) for owner, name in targets}
+
+    unwrapped = {name: 0 for _, name in targets}
+    wrapped_once = {name: 1 for _, name in targets}
+
+    instrumentor = LangChainInstrumentor()
+    if instrumentor.is_instrumented_by_opentelemetry:
+        instrumentor.uninstrument()
+    assert depths() == unwrapped
+
+    for _ in range(2):
+        instrumentor.instrument()
+        assert depths() == wrapped_once
+        instrumentor.uninstrument()
+        assert depths() == unwrapped
