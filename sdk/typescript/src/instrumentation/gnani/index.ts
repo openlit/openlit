@@ -5,6 +5,7 @@ import { suppressTracing } from '@opentelemetry/core';
 import Config from '../../config';
 import S from '../../semantic-convention';
 import { SpeechSpan, observeStream } from './speech';
+import { instrumentTimbre } from './tts';
 
 const localBatch = createContextKey('openlit.gnani.local-batch');
 
@@ -159,6 +160,7 @@ export default class GnaniInstrumentation extends InstrumentationBase {
           } catch (error) { span.finish(error); throw error; }
         });
       }
+      instrumentTimbre(client, wrap, start);
       return client;
     };
     instrument(exports.gnani);
