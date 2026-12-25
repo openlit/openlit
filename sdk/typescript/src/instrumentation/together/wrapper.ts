@@ -368,12 +368,13 @@ class TogetherWrapper extends BaseWrapper {
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};
 
-    const cost = OpenLitHelper.getChatModelCost(
-      requestModel,
-      pricingInfo,
-      result.usage.prompt_tokens,
-      result.usage.completion_tokens
-    );
+    // together-ai types usage as optional and nullable: without it, leave the usage and cost attributes unset.
+    const inputTokens = result.usage?.prompt_tokens;
+    const outputTokens = result.usage?.completion_tokens;
+    const hasTokens = inputTokens != null || outputTokens != null;
+    const cost = hasTokens
+      ? OpenLitHelper.getChatModelCost(requestModel, pricingInfo, inputTokens ?? 0, outputTokens ?? 0)
+      : undefined;
 
     TogetherWrapper.setBaseSpanAttributes(span, {
       genAIEndpoint,
@@ -387,10 +388,12 @@ class TogetherWrapper extends BaseWrapper {
 
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);
 
-    const inputTokens = result.usage.prompt_tokens;
-    const outputTokens = result.usage.completion_tokens;
-    span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
-    span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    if (inputTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
+    }
+    if (outputTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    }
 
     if (ttft > 0) {
       span.setAttribute(SemanticConvention.GEN_AI_SERVER_TTFT, ttft);
@@ -471,10 +474,10 @@ class TogetherWrapper extends BaseWrapper {
         [SemanticConvention.GEN_AI_RESPONSE_ID]: result.id,
         [SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON]: [result.choices[0].finish_reason],
         [SemanticConvention.GEN_AI_OUTPUT_TYPE]: outputType,
-        [SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS]: inputTokens,
-        [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: outputTokens,
         ...versionExtras,
       };
+      if (inputTokens != null) eventAttrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] = inputTokens;
+      if (outputTokens != null) eventAttrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] = outputTokens;
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (outputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES] = outputMessagesJson;
