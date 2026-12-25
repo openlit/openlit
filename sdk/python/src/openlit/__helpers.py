@@ -429,7 +429,7 @@ def get_env_variable(name, arg_value, error_message):
         return arg_value
     value = os.getenv(name)
     if not value:
-        logging.error(error_message)
+        logger.error(error_message)
         raise RuntimeError(error_message)
     return value
 
