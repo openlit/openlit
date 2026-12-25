@@ -735,6 +735,8 @@ def process_agno_response(
     capture_message_content,
     disable_metrics,
     version,
+    *,
+    set_success_status=True,
 ):
     """Set OTel-compliant span attributes, capture content, and record metrics."""
     end_time = time.time()
@@ -862,7 +864,7 @@ def process_agno_response(
 
     if tool_errored:
         span.set_status(Status(StatusCode.ERROR, "Tool execution failed"))
-    else:
+    elif set_success_status:
         span.set_status(Status(StatusCode.OK))
     return response
 
