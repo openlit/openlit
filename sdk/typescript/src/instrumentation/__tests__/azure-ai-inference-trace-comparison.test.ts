@@ -2,6 +2,7 @@
  * Cross-Language Trace Comparison Tests for Azure AI Inference Integration
  */
 
+import { EventEmitter } from 'events';
 import { Span, trace } from '@opentelemetry/api';
 import AzureAIInferenceWrapper from '../azure-ai-inference/wrapper';
 import OpenlitConfig from '../../config';
@@ -91,6 +92,53 @@ describe('Azure AI Inference Cross-Language Trace Comparison', () => {
         SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS,
         expect.anything()
       );
+    });
+  });
+
+  describe('streamed body decoding', () => {
+    // Feeds one SSE event to _wrapSseStream as two Buffers cut inside `char`, and returns
+    // the message the wrapper hands to _chatCompletionCommonSetter.
+    function recordSplitEvent(event: object, char: string) {
+      const setter = jest.spyOn(AzureAIInferenceWrapper, '_chatCompletionCommonSetter');
+      try {
+        const body = new EventEmitter();
+        AzureAIInferenceWrapper._wrapSseStream(
+          body,
+          { model: 'gpt-4o', messages: [{ role: 'user', content: 'Hi' }] },
+          'azure.ai.inference.chat.completions',
+          span,
+          'test.services.ai.azure.com',
+          443
+        );
+
+        const bytes = Buffer.from(`data: ${JSON.stringify(event)}\n\n`);
+        // Cut inside the UTF-8 bytes of `char`.
+        const cut = bytes.indexOf(Buffer.from(char)) + 1;
+        body.emit('data', bytes.subarray(0, cut));
+        body.emit('data', bytes.subarray(cut));
+        body.emit('end');
+
+        expect(setter).toHaveBeenCalledTimes(1);
+        return setter.mock.calls[0][0].result.choices[0].message;
+      } finally {
+        setter.mockRestore();
+      }
+    }
+
+    it('keeps a character split across chunks whole in streamed content', () => {
+      const message = recordSplitEvent({ choices: [{ delta: { content: '你好' } }] }, '你');
+      expect(message.content).toBe('你好');
+    });
+
+    it('keeps a character split across chunks whole in streamed tool-call arguments', () => {
+      const toolCall = {
+        index: 0,
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'get_weather', arguments: '{"city":"東京"}' },
+      };
+      const message = recordSplitEvent({ choices: [{ delta: { tool_calls: [toolCall] } }] }, '東');
+      expect(message.tool_calls[0].function.arguments).toBe('{"city":"東京"}');
     });
   });
 });

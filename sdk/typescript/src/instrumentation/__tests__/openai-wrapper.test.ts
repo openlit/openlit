@@ -749,6 +749,79 @@ describe('OpenAIWrapper', () => {
     });
   });
 
+  describe('null or missing usage handling', () => {
+    it('handles null usage in _chatCompletionCommonSetter without throwing', async () => {
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+      jest.spyOn(OpenLitHelper, 'buildInputMessages').mockReturnValue('[]');
+      jest.spyOn(OpenLitHelper, 'buildOutputMessages').mockReturnValue('[]');
+      jest.spyOn(OpenLitHelper, 'buildToolDefinitions').mockReturnValue(undefined as any);
+      jest.spyOn(OpenLitHelper, 'openaiTokens').mockReturnValue(0);
+
+      const metricParams = await OpenAIWrapper._chatCompletionCommonSetter({
+        args: [{ model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] }],
+        genAIEndpoint: 'openai.resources.chat.completions',
+        result: {
+          id: 'chatcmpl-null-usage',
+          model: 'gpt-4o',
+          usage: null,
+          choices: [
+            {
+              message: { role: 'assistant', content: 'hello' },
+              finish_reason: 'stop',
+            },
+          ],
+        },
+        span,
+      });
+
+      expect(metricParams.model).toBe('gpt-4o');
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS,
+        0
+      );
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS,
+        0
+      );
+    });
+
+    it('handles null usage in _patchEmbedding without throwing', async () => {
+      (OpenlitConfig as any).pricingInfo = {};
+      jest.spyOn(OpenLitHelper, 'getEmbedModelCost').mockReturnValue(0);
+
+      const originalCreate = jest.fn().mockResolvedValue({
+        model: 'text-embedding-3-small',
+        data: [{ embedding: [0.1, 0.2], index: 0 }],
+        usage: null,
+      });
+      const wrapped = OpenAIWrapper._patchEmbedding(mockTracer)(originalCreate);
+      const response = await wrapped({ model: 'text-embedding-3-small', input: 'hello' });
+
+      expect(response.model).toBe('text-embedding-3-small');
+      expect(OpenLitHelper.getEmbedModelCost).toHaveBeenCalledWith(
+        'text-embedding-3-small',
+        {},
+        0
+      );
+    });
+
+    it('handles missing usage in _patchFineTune without throwing', async () => {
+      const originalCreate = jest.fn().mockResolvedValue({
+        id: 'ftjob-123',
+        status: 'validating_files',
+        model: 'gpt-3.5-turbo',
+      });
+      const wrapped = OpenAIWrapper._patchFineTune(mockTracer)(originalCreate);
+      const response = await wrapped({
+        model: 'gpt-3.5-turbo',
+        training_file: 'file-123',
+      });
+
+      expect(response.id).toBe('ftjob-123');
+    });
+  });
+
   describe('_responsesGenerator', () => {
     it('leaves reasoning usage unknown when the stream reports no details', async () => {
       const setter = jest

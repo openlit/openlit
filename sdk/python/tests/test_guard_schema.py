@@ -219,3 +219,197 @@ def test_default_mode_still_denies_schema_mismatch():
 
     assert result.action == GuardAction.DENY
     assert result.classification == "schema_mismatch"
+
+
+TUPLE_SCHEMA = {
+    "type": "array",
+    "items": [{"type": "integer"}, {"type": "string"}],
+}
+
+
+def test_tuple_items_validates_each_position():
+    """Draft-07 list-form items validates each element positionally."""
+    assert Schema(schema=TUPLE_SCHEMA).evaluate('[1, "a"]').action == GuardAction.ALLOW
+
+    first = Schema(schema=TUPLE_SCHEMA).evaluate('["x", "a"]')
+    assert first.action == GuardAction.DENY
+    assert first.classification == "schema_mismatch"
+    assert "integer at [0]" in first.explanation
+
+    second = Schema(schema=TUPLE_SCHEMA).evaluate("[1, 2]")
+    assert second.action == GuardAction.DENY
+    assert "string at [1]" in second.explanation
+
+
+def test_tuple_items_allows_fewer_items_than_schemas():
+    """A tuple schema does not require every positional schema to be present."""
+    assert Schema(schema=TUPLE_SCHEMA).evaluate("[1]").action == GuardAction.ALLOW
+
+
+def test_tuple_items_allows_additional_items_by_default():
+    """additionalItems defaults to true, so extra elements pass."""
+    assert Schema(schema=TUPLE_SCHEMA).evaluate('[1, "a", true]').action == GuardAction.ALLOW
+
+
+def test_tuple_items_rejects_additional_items_when_disabled():
+    """additionalItems: false rejects elements past the tuple schema."""
+    schema = {**TUPLE_SCHEMA, "additionalItems": False}
+    result = Schema(schema=schema).evaluate('[1, "a", true]')
+
+    assert result.action == GuardAction.DENY
+    assert "Additional item not allowed at [2]" in result.explanation
+
+
+def test_tuple_items_validates_additional_items_against_schema():
+    """additionalItems as a schema validates every element past the tuple."""
+    schema = {
+        "type": "array",
+        "items": [{"type": "integer"}],
+        "additionalItems": {"type": "boolean"},
+    }
+
+    assert Schema(schema=schema).evaluate("[1, true, false]").action == GuardAction.ALLOW
+    result = Schema(schema=schema).evaluate("[1, true, 3]")
+    assert result.action == GuardAction.DENY
+    assert "boolean at [2]" in result.explanation
+
+
+def test_tuple_items_mismatch_is_denied_by_pipeline():
+    """A tuple mismatch must deny instead of raising and failing open."""
+    result = Pipeline(guards=[Schema(schema=TUPLE_SCHEMA)]).evaluate(
+        '["x", "a"]', phase="postflight"
+    )
+
+    assert result.action == GuardAction.DENY
+
+
+def test_tuple_items_false_schema_rejects_that_position():
+    """A false tuple schema forbids a value at its position."""
+    schema = {"type": "array", "items": [{"type": "integer"}, False]}
+
+    assert Schema(schema=schema).evaluate("[1]").action == GuardAction.ALLOW
+    result = Schema(schema=schema).evaluate("[1, 2]")
+    assert result.action == GuardAction.DENY
+    assert "Value not allowed at [1]" in result.explanation
+
+
+def test_tuple_items_without_array_type_still_validate():
+    """The items keyword applies to arrays even when type is omitted."""
+    schema = {"items": [{"type": "integer"}]}
+
+    assert Schema(schema=schema).evaluate("[1]").action == GuardAction.ALLOW
+    result = Schema(schema=schema).evaluate('["x"]')
+    assert result.action == GuardAction.DENY
+    assert "integer at [0]" in result.explanation
+
+
+def test_redact_action_is_rejected():
+    """Schema cannot transform text, so redact is a config error."""
+    from openlit.guard._base import GuardConfigError
+
+    with pytest.raises(GuardConfigError, match="does not support action='redact'"):
+        Schema(action="redact")
+
+
+def test_untyped_object_schema_enforces_required_and_properties():
+    """Object keywords apply when the schema omits an explicit type."""
+    schema = {
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    }
+    guard = Schema(schema=schema)
+
+    assert guard.evaluate("{}").action == GuardAction.DENY
+    assert guard.evaluate('{"name": 1}').action == GuardAction.DENY
+    assert guard.evaluate('{"name": "ok"}').action == GuardAction.ALLOW
+
+
+def test_untyped_array_schema_enforces_items():
+    """Array item keywords apply when the schema omits an explicit type."""
+    guard = Schema(schema={"items": {"type": "integer"}})
+
+    assert guard.evaluate('[1, "x"]').action == GuardAction.DENY
+    assert guard.evaluate("[1, 2]").action == GuardAction.ALLOW
+
+
+# JSON Schema applies object and array keywords by shape, so a schema that leaves out
+# "type" still validates the object and array it describes.
+UNTYPED_OBJECT_SCHEMA = {
+    "properties": {"name": {"type": "string"}},
+    "required": ["name"],
+}
+
+
+def test_untyped_schema_checks_required_fields():
+    """A schema with properties and required but no "type" still enforces them."""
+    result = Schema(schema=UNTYPED_OBJECT_SCHEMA).evaluate("{}")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+    assert "name" in result.explanation
+
+
+def test_untyped_schema_checks_property_types():
+    """Property types are checked without a declared object type."""
+    result = Schema(schema=UNTYPED_OBJECT_SCHEMA).evaluate('{"name": 42}')
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+
+
+def test_untyped_schema_accepts_a_matching_object():
+    """The untyped object schema still accepts a document that matches it."""
+    result = Schema(schema=UNTYPED_OBJECT_SCHEMA).evaluate('{"name": "Ada"}')
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_untyped_schema_checks_array_items():
+    """An items schema is applied to arrays without a declared array type."""
+    schema = {"items": {"type": "integer"}}
+    denied = Schema(schema=schema).evaluate('[1, "x"]')
+    allowed = Schema(schema=schema).evaluate("[1, 2]")
+
+    assert denied.action == GuardAction.DENY
+    assert denied.classification == "schema_mismatch"
+    assert allowed.action == GuardAction.ALLOW
+
+
+# Malformed or tuple-form keywords must not raise out of the guard: it reports on the
+# model's output, so a schema the validator cannot read is skipped, not fatal.
+def test_untyped_schema_tolerates_malformed_keywords():
+    """A non-mapping properties value and a non-list required value do not raise."""
+    result = Schema(schema={"properties": None, "required": ["name"]}).evaluate("{}")
+
+    assert result.action == GuardAction.DENY
+    assert result.classification == "schema_mismatch"
+
+
+def test_untyped_schema_skips_non_mapping_property_schema():
+    """A property whose schema is not a mapping is skipped instead of raising."""
+    schema = {"properties": {"name": None}, "required": ["name"]}
+    result = Schema(schema=schema).evaluate('{"name": "Ada"}')
+
+    assert result.action == GuardAction.ALLOW
+
+
+def test_tuple_form_items_validates_positions():
+    """A list of item schemas validates positionally and does not raise."""
+    schema = {"items": [{"type": "integer"}, {"type": "string"}]}
+    allowed = Schema(schema=schema).evaluate('[1, "a"]')
+    denied = Schema(schema=schema).evaluate('["a", 1]')
+
+    assert allowed.action == GuardAction.ALLOW
+    assert denied.action == GuardAction.DENY
+    assert denied.classification == "schema_mismatch"
+
+
+def test_items_false_rejects_any_item():
+    """items: false allows an empty array and denies one with items."""
+    schema = {"items": False}
+    allowed = Schema(schema=schema).evaluate("[]")
+    denied = Schema(schema=schema).evaluate("[1]")
+
+    assert allowed.action == GuardAction.ALLOW
+    assert denied.action == GuardAction.DENY
+    assert denied.classification == "schema_mismatch"
