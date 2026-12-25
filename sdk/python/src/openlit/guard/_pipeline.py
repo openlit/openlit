@@ -42,6 +42,11 @@ class Pipeline:
         """Return a shallow copy of the configured guards in pipeline order."""
         return list(self._guards)
 
+    @property
+    def fail_open(self) -> bool:
+        """Whether guard failures are treated as allow."""
+        return self._fail_open
+
     def evaluate(self, text: str, phase: str = "preflight") -> PipelineResult:
         """Run every guard that supports ``phase`` and aggregate the results."""
         guard_phase = GuardPhase(phase)
@@ -56,7 +61,28 @@ class Pipeline:
             try:
                 result = guard.run(current_text, guard_phase)
             except Exception:
-                if self._fail_open:
+                if not self._fail_open:
+                    raise
+                # A *deny* guard is a hard security control; allowing the input
+                # when it errors silently disables it (an attacker who can make
+                # the guard raise would bypass it). Deny guards therefore fail
+                # closed even under fail_open; redact/warn guards still fail open.
+                guard_action = getattr(guard, "action", GuardAction.ALLOW)
+                if guard_action == GuardAction.DENY:
+                    logger.warning(
+                        "Guard '%s' raised during %s evaluation; failing closed -> deny",
+                        guard.name,
+                        phase,
+                        exc_info=True,
+                    )
+                    result = GuardResult(
+                        action=GuardAction.DENY,
+                        score=1.0,
+                        guard_name=guard.name,
+                        classification="guard_error",
+                        explanation=f"Guard '{guard.name}' failed to evaluate and was denied (fail-closed).",
+                    )
+                else:
                     logger.warning(
                         "Guard '%s' raised during %s evaluation; fail-open -> allow",
                         guard.name,
@@ -64,8 +90,6 @@ class Pipeline:
                         exc_info=True,
                     )
                     result = GuardResult(guard_name=guard.name)
-                else:
-                    raise
 
             results.append(result)
             self._emit_otel(result, phase)

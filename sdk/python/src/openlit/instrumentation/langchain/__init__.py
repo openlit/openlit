@@ -19,6 +19,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.trace import set_span_in_context
 from wrapt import wrap_function_wrapper
 
+from openlit.__helpers import set_span_cost
 from openlit._config import OpenlitConfig
 from openlit.instrumentation.langchain.utils import (
     build_input_messages,
@@ -29,6 +30,51 @@ from openlit.instrumentation.langchain.utils import (
 logger = logging.getLogger(__name__)
 
 _instruments = ("langchain-core >= 0.1.20",)
+
+
+def _set_reasoning_tokens(scope, response):
+    """Only pair a message's reasoning breakdown with its own output total."""
+    generations = response.generations
+    if not generations or len(generations) != 1 or len(generations[0]) != 1:
+        return
+    generation = generations[0][0]
+    message = getattr(generation, "message", None)
+    usage = getattr(message, "usage_metadata", None)
+    if (
+        not isinstance(usage, dict)
+        or not isinstance(scope._output_tokens, int)
+        or usage.get("output_tokens") != scope._output_tokens
+    ):
+        return
+
+    # Total selection uses truthy fallbacks. An explicit zero can still conflict
+    # with the message even when it did not replace the span total.
+    output = response.llm_output or {}
+    info = getattr(generation, "generation_info", None) or {}
+    metadata = getattr(message, "response_metadata", None) or {}
+    aliases = ("completion_tokens", "output_tokens")
+    for counts, keys in (
+        (output.get("token_usage"), aliases),
+        (output.get("usage"), aliases),
+        (info.get("usage"), ("output_tokens",)),
+        (metadata.get("token_usage"), aliases),
+        (metadata.get("usage"), ("outputTokens", "output_tokens")),
+        (metadata.get("amazon-bedrock-invocationMetrics"), ("outputTokenCount",)),
+    ):
+        if isinstance(counts, dict) and any(
+            counts.get(key) not in (None, scope._output_tokens) for key in keys
+        ):
+            return
+
+    details = usage.get("output_token_details")
+    reasoning = details.get("reasoning") if isinstance(details, dict) else None
+    scope._reasoning_tokens = (
+        reasoning
+        if isinstance(reasoning, int)
+        and not isinstance(reasoning, bool)
+        and 0 <= reasoning <= scope._output_tokens
+        else None
+    )
 
 
 class SpanHolder:  # pylint: disable=too-many-instance-attributes
@@ -1499,6 +1545,7 @@ def _create_callback_handler_class(
                 scope._tools = holder.tool_calls
                 scope._input_tokens = input_tokens
                 scope._output_tokens = output_tokens
+                _set_reasoning_tokens(scope, response)
                 scope._cache_read_input_tokens = getattr(
                     holder, "cache_read_input_tokens", 0
                 )
@@ -1972,6 +2019,74 @@ def _create_callback_handler_class(
             except Exception as e:
                 logger.debug("Error in on_retry: %s", e)
 
+        def _graph_lifecycle_span(self, run_id: Optional[UUID]) -> Any:
+            """Resolve the span that owns a graph lifecycle event."""
+            if run_id is not None:
+                with self._lock:
+                    holder = self.spans.get(run_id)
+                if holder is not None:
+                    return holder.span
+            # When the LangGraph instrumentation owns the workflow span, the
+            # root chain run is skipped here, so fall back to the current span.
+            current_span = trace.get_current_span()
+            if current_span is not None and current_span.is_recording():
+                return current_span
+            return None
+
+        def _graph_event_attributes(self, event: Any) -> Dict[str, Any]:
+            """Build span-event attributes from a graph lifecycle event."""
+            attributes: Dict[str, Any] = {}
+            status = getattr(event, "status", None)
+            if status is not None:
+                attributes["graph.status"] = str(status)
+            checkpoint_id = getattr(event, "checkpoint_id", None)
+            if checkpoint_id:
+                attributes["graph.checkpoint_id"] = str(checkpoint_id)
+            checkpoint_ns = getattr(event, "checkpoint_ns", None)
+            if checkpoint_ns:
+                attributes["graph.checkpoint_ns"] = "/".join(
+                    str(part) for part in checkpoint_ns
+                )
+            return attributes
+
+        def on_interrupt(self, event: Any) -> None:
+            """Record a LangGraph interrupt as an event on the workflow span."""
+            try:
+                span = self._graph_lifecycle_span(getattr(event, "run_id", None))
+                if span is None:
+                    return
+                attributes = self._graph_event_attributes(event)
+                interrupts = getattr(event, "interrupts", None)
+                if interrupts and self._capture_message_content:
+                    try:
+                        attributes["graph.interrupts"] = truncate_content(
+                            json.dumps(
+                                [
+                                    getattr(item, "value", str(item))
+                                    for item in interrupts
+                                ],
+                                default=str,
+                            )
+                        )
+                    except Exception:
+                        pass
+                span.add_event("graph.interrupt", attributes=attributes)
+            except Exception as e:
+                logger.debug("Error in on_interrupt: %s", e)
+
+        def on_resume(self, event: Any) -> None:
+            """Record a LangGraph resume as an event on the workflow span."""
+            try:
+                span = self._graph_lifecycle_span(getattr(event, "run_id", None))
+                if span is None:
+                    return
+                span.add_event(
+                    "graph.resume",
+                    attributes=self._graph_event_attributes(event),
+                )
+            except Exception as e:
+                logger.debug("Error in on_resume: %s", e)
+
     return OpenLITCallbackHandler
 
 
@@ -2191,7 +2306,7 @@ def _embed_common(
 
     cost = get_embed_model_cost(model_name, pricing_info, input_tokens)
     if cost > 0:
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(span, cost)
 
     if capture_message_content and input_data is not None:
         if isinstance(input_data, list):
@@ -2567,7 +2682,7 @@ class LangChainInstrumentor(BaseInstrumentor):
         try:
             from opentelemetry.instrumentation.utils import unwrap
 
-            unwrap("langchain_core.callbacks.manager", "BaseCallbackManager.__init__")
+            unwrap("langchain_core.callbacks.manager.BaseCallbackManager", "__init__")
             try:
                 unwrap("langchain.agents", "create_agent")
             except Exception:
@@ -2579,7 +2694,7 @@ class LangChainInstrumentor(BaseInstrumentor):
                 "aembed_query",
             ):
                 try:
-                    unwrap("langchain_core.embeddings", f"Embeddings.{method_name}")
+                    unwrap("langchain_core.embeddings.Embeddings", method_name)
                 except Exception:
                     pass
         except Exception as e:

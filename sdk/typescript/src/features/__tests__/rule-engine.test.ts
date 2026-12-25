@@ -128,6 +128,27 @@ describe('RuleEngine.evaluateRule', () => {
     expect(options.headers.Authorization).toBe('Bearer env-api-key');
   });
 
+  it('prefers explicit url and apiKey over the env vars', async () => {
+    process.env.OPENLIT_URL = 'http://env-host:4000';
+    process.env.OPENLIT_API_KEY = 'env-api-key';
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ matchingRuleIds: [] }),
+    });
+
+    await RuleEngine.evaluateRule({
+      url: 'http://localhost:3000',
+      apiKey: 'explicit-key',
+      entityType: 'context',
+      fields: {},
+    });
+
+    const [url, options] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toBe('http://localhost:3000/api/rule-engine/evaluate');
+    expect(options.headers.Authorization).toBe('Bearer explicit-key');
+  });
+
   it('passes includeEntityData and entityInputs', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

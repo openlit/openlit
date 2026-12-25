@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
     calculate_ttft,
@@ -87,6 +88,21 @@ LITELLM_PROVIDER_HOSTS = {
     "xai": "api.x.ai",
     "sambanova": "api.sambanova.ai",
 }
+
+
+# Leading positional parameters of litellm.completion/acompletion and
+# litellm.embedding/aembedding, in signature order.
+CHAT_POSITIONAL_PARAMS = ("model", "messages")
+EMBEDDING_POSITIONAL_PARAMS = ("model", "input")
+
+
+def merge_positional_args(args, kwargs, param_names):
+    """
+    Return the call's keyword arguments with leading positional arguments
+    mapped to their parameter names, e.g. ``completion(model, messages)``.
+    Explicit keyword arguments take precedence. The inputs are not modified.
+    """
+    return {**dict(zip(param_names, args)), **kwargs}
 
 
 def get_litellm_server_address(instance, kwargs):
@@ -401,21 +417,20 @@ def process_chunk(scope, chunk):
                 scope._tools.extend([{}] * (idx + 1 - len(scope._tools)))
 
                 if tool.get("id"):  # New tool (id exists)
-                    func = tool.get("function", {})
+                    func = tool.get("function") or {}
                     scope._tools[idx] = {
                         "id": tool["id"],
                         "function": {
-                            "name": func.get("name", ""),
-                            "arguments": func.get("arguments", ""),
+                            "name": func.get("name") or "",
+                            "arguments": func.get("arguments") or "",
                         },
                         "type": tool.get("type", "function"),
                     }
                 elif (
                     scope._tools[idx] and "function" in tool
                 ):  # Append args (id is None)
-                    scope._tools[idx]["function"]["arguments"] += tool["function"].get(
-                        "arguments", ""
-                    )
+                    new_args = (tool["function"] or {}).get("arguments") or ""
+                    scope._tools[idx]["function"]["arguments"] += new_args
 
     scope._response_id = chunked.get("id") or scope._response_id
     scope._response_model = chunked.get("model") or scope._response_model
@@ -609,7 +624,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         scope._input_tokens + scope._output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -802,7 +817,7 @@ def process_chat_response(
         (choice.get("message", {}).get("content") or "")
         for choice in response_dict.get("choices", [])
     )
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._output_tokens = usage.get("completion_tokens", 0)
@@ -875,7 +890,7 @@ def process_embedding_response(
     scope._start_time = start_time
     scope._end_time = time.time()
     scope._span = span
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    scope._input_tokens = (response_dict.get("usage") or {}).get("prompt_tokens", 0)
     scope._response_model = response_dict.get("model") or ""
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs
@@ -920,7 +935,7 @@ def process_embedding_response(
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, scope._input_tokens
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content
     if capture_message_content:

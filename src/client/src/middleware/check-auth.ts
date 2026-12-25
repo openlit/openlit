@@ -67,11 +67,20 @@ function shouldRateLimitApi(pathname: string) {
 }
 
 function getClientRateLimitKey(request: NextRequest) {
-	return (
-		request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-		request.headers.get("x-real-ip") ||
-		"unknown"
-	);
+	// `X-Forwarded-For` / `X-Real-IP` are client-settable, so an attacker on a
+	// deployment not fronted by a proxy that rewrites them could send a fresh
+	// value per request and never hit the rate-limit ceiling. Only trust these
+	// headers when the operator opts in (deployment is behind a trusted proxy).
+	if (process.env.TRUST_PROXY_HEADERS === "true") {
+		const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+		if (forwarded) return forwarded;
+		const realIp = request.headers.get("x-real-ip");
+		if (realIp) return realIp;
+	}
+	// Otherwise key on the real connection IP when the runtime exposes it,
+	// falling back to a single shared bucket (same as before when no proxy
+	// header was present) rather than a spoofable one.
+	return request.ip || "unknown";
 }
 
 function isRateLimited(request: NextRequest) {

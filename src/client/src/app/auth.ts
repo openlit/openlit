@@ -15,6 +15,7 @@ import asaw from "@/utils/asaw";
 import {
 	createNewUser,
 	getUserByEmail,
+	DUMMY_PASSWORD_HASH,
 	updateUser,
 	doesPasswordMatches,
 	getUserById,
@@ -258,16 +259,20 @@ export const authOptions = {
 			},
 			async authorize(credentials) {
 				if (!credentials) return null;
-				const [err, user] = await asaw(
+				const [, user] = await asaw(
 					getUserByEmail({ email: credentials.email, selectPassword: true })
 				);
-				if (!user || err) return err || "No such user exists!";
+				// Always run a bcrypt comparison — against the real hash when the
+				// user exists, otherwise against a fixed dummy hash — so the
+				// response time does not reveal whether an email is registered,
+				// and return a single uniform failure for both "no such user" and
+				// "wrong password" (no user-enumeration oracle).
 				const passwordsMatch = await doesPasswordMatches(
-					credentials.password,
-					user.password
+					credentials.password || "",
+					user?.password || DUMMY_PASSWORD_HASH
 				);
 
-				if (passwordsMatch) return user;
+				if (user && passwordsMatch) return user;
 				return null;
 			},
 		}),

@@ -1,5 +1,5 @@
 import { runEval, runEvalBatch, fetchEvalTypes, formatSummary, formatBatchSummary } from '../offline';
-import { isPassed, getFailedEvals, isAllPassed, getPassRate, OfflineEvalResult, BatchEvalResult } from '../types';
+import { isPassed, getFailedEvals, getInconclusiveEvals, isAllPassed, getPassRate, OfflineEvalResult, BatchEvalResult } from '../types';
 import OpenlitConfig from '../../config';
 
 const MOCK_SUCCESS_BODY = {
@@ -276,9 +276,86 @@ describe('resolveAttributes', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.attributes['custom.tag']).toBe('v1');
   });
+
+  test('decodes percent-escapes in OTEL_RESOURCE_ATTRIBUTES', async () => {
+    process.env.OTEL_RESOURCE_ATTRIBUTES =
+      'service.name=worker%2Cblue,team=eval%3Dblue,region%2Ename=caf%C3%A9';
+
+    const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+    global.fetch = fetchMock;
+
+    await runEval({
+      prompt: 'test', response: 'test',
+      openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+      printResults: false,
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.attributes['service.name']).toBe('worker,blue');
+    expect(body.attributes.team).toBe('eval=blue');
+    expect(body.attributes['region.name']).toBe('caf\u00e9');
+  });
+
+  test('handles malformed percent-escapes in OTEL_RESOURCE_ATTRIBUTES like unquote', async () => {
+    process.env.OTEL_RESOURCE_ATTRIBUTES =
+      'bad.key=value%ZZ,normal=ok%20space,partial=a%E2%82,mixed=x%2C%E2%82';
+
+    const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+    global.fetch = fetchMock;
+
+    await runEval({
+      prompt: 'test', response: 'test',
+      openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+      printResults: false,
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.attributes['bad.key']).toBe('value%ZZ');
+    expect(body.attributes.normal).toBe('ok space');
+    // An invalid UTF-8 sequence becomes U+FFFD and does not stop the valid
+    // escapes next to it from being decoded.
+    expect(body.attributes.partial).toBe('a\ufffd');
+    expect(body.attributes.mixed).toBe('x,\ufffd');
+  });
 });
 
 describe('runEvalBatch', () => {
+  test.each([-1, 0, 0.5, 1.5, NaN, Infinity])(
+    'rejects invalid maxConcurrent %p before sending requests',
+    async (maxConcurrent) => {
+      const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+      global.fetch = fetchMock;
+
+      const batch = runEvalBatch({
+        dataset: [{ prompt: 'p', response: 'r' }],
+        maxConcurrent,
+        openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+        printResults: false,
+      });
+      await expect(batch).rejects.toThrow(RangeError);
+      await expect(batch).rejects.toThrow('maxConcurrent must be a positive integer');
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([null, undefined])('defaults to five workers for maxConcurrent %p', async (maxConcurrent) => {
+    const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+    global.fetch = fetchMock;
+
+    const batch = runEvalBatch({
+      dataset: Array.from({ length: 6 }, () => ({ prompt: 'p', response: 'r' })),
+      maxConcurrent,
+      openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+      printResults: false,
+    });
+
+    // Only the first five requests start before any mocked fetch resolves.
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    const result = await batch;
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(result.results).toHaveLength(6);
+  });
+
   test('evaluates two items and returns batch result', async () => {
     global.fetch = mockFetchResponse(MOCK_SUCCESS_BODY);
 
@@ -508,5 +585,62 @@ describe('formatBatchSummary', () => {
     };
     const output = formatBatchSummary(batch);
     expect(output).toContain('ALL PASSED');
+  });
+});
+
+describe('undecided results are not passes', () => {
+  const withVerdicts = (...verdicts: string[]): OfflineEvalResult => ({
+    success: true,
+    evaluations: verdicts.map(v => ({
+      type: 'hallucination', score: 0, verdict: v, classification: 'none', explanation: '',
+    })),
+  });
+
+  test('a successful response without evaluations is not passed', () => {
+    const result = withVerdicts();
+    expect(isPassed(result)).toBe(false);
+    expect(formatSummary(result)).toContain('INCONCLUSIVE');
+    expect(formatSummary(result)).toContain('No evaluations were returned.');
+  });
+
+  test('a missing or unexpected verdict is not passed and is listed as inconclusive', () => {
+    for (const verdict of ['', 'error', 'passed']) {
+      const result = withVerdicts('no', verdict);
+      expect(isPassed(result)).toBe(false);
+      expect(getInconclusiveEvals(result)).toHaveLength(1);
+      expect(formatSummary(result)).toContain('INCONCLUSIVE');
+    }
+  });
+
+  test('yes still fails and no still passes, whatever the case', () => {
+    expect(isPassed(withVerdicts('no', 'NO'))).toBe(true);
+    expect(isPassed(withVerdicts('no', 'Yes'))).toBe(false);
+    expect(formatSummary(withVerdicts('no', 'error', 'yes'))).toContain('FAILED');
+  });
+
+  test('the batch summary counts undecided items as inconclusive, not failed', () => {
+    const batch: BatchEvalResult = {
+      results: [
+        withVerdicts('no'),
+        withVerdicts('yes'),
+        withVerdicts('error'),
+        withVerdicts(),
+        { success: false, evaluations: [], error: 'timeout' },
+      ],
+    };
+    const output = formatBatchSummary(batch);
+    expect(output).toContain('2 FAILED');
+    expect(output).toContain('2 INCONCLUSIVE');
+    expect(getPassRate(batch)).toBeCloseTo(0.2);
+    expect(isAllPassed(batch)).toBe(false);
+  });
+});
+
+describe('undecided-result helpers are exported from the package root', () => {
+  test('getInconclusiveEvals and isInconclusive come from the root entry point', async () => {
+    const root = await import('../../index');
+    const evalsModule = await import('../index');
+    expect(root.getInconclusiveEvals).toBe(evalsModule.getInconclusiveEvals);
+    expect(root.isInconclusive).toBe(evalsModule.isInconclusive);
   });
 });

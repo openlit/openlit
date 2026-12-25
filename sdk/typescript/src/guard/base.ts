@@ -126,7 +126,7 @@ export abstract class Guard {
 
   /**
    * @param opts.action - Action to take on violation (`allow`, `deny`, `redact`, `warn`). Default: `deny`.
-   * @param opts.maxScanLength - Max characters to scan. Text beyond this limit is not evaluated. Default: 102400.
+   * @param opts.maxScanLength - Max characters to scan for warn and deny actions; text beyond it is not evaluated. Redact actions always process the full text. Default: 102400.
    */
   constructor(opts: GuardOptions = {}) {
     const actionStr = opts.action ?? 'deny';
@@ -161,11 +161,25 @@ export abstract class Guard {
       return makeGuardResult({ guardName: this.name });
     }
 
-    const capped = this._maxScanLength ? text.slice(0, this._maxScanLength) : text;
+    let capped = text;
+    let truncatedTail = '';
+    // Redaction transforms the text it is given, so it must see all of it:
+    // scanning only the prefix would leave matches past the cap unredacted.
+    if (this._action !== GuardAction.REDACT && this._maxScanLength && text.length > this._maxScanLength) {
+      capped = text.slice(0, this._maxScanLength);
+      truncatedTail = text.slice(this._maxScanLength);
+    }
 
     const start = performance.now();
     const result = this.evaluate(capped);
     const elapsedMs = performance.now() - start;
+
+    // When the scan cap truncated the input and the guard redacted, re-append
+    // the untouched tail so redaction never silently drops content past the cap.
+    let transformedText = result.transformedText;
+    if (transformedText !== null && transformedText !== undefined && truncatedTail) {
+      transformedText = transformedText + truncatedTail;
+    }
 
     return makeGuardResult({
       action: result.action,
@@ -173,7 +187,7 @@ export abstract class Guard {
       guardName: this.name,
       classification: result.classification,
       explanation: result.explanation,
-      transformedText: result.transformedText,
+      transformedText,
       latencyMs: Math.round(elapsedMs * 1000) / 1000,
     });
   }

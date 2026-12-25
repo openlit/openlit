@@ -13,6 +13,7 @@ from opentelemetry.sdk.resources import (
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     _apply_custom_span_attributes,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
@@ -67,6 +68,8 @@ def process_chunk(scope, chunk):
     chunked = response_as_dict(chunk)
     # Collect message IDs and aggregated response from events
     choices = chunked.get("choices", [])
+    if choices and choices[0].get("finish_reason"):
+        scope._finish_reason = str(choices[0]["finish_reason"])
     if choices and "delta" in choices[0]:
         delta = choices[0].get("delta", {})
         content = delta.get("content")
@@ -77,7 +80,8 @@ def process_chunk(scope, chunk):
         if delta_tools:
             scope._tools = scope._tools or []
             for tool in delta_tools:
-                index = tool.get("index", 0)
+                # The Together SDK types `index` as a float.
+                index = int(tool.get("index") or 0)
                 scope._tools.extend([{}] * (index + 1 - len(scope._tools)))
                 function = tool.get("function") or {}
                 if tool.get("id"):
@@ -102,7 +106,8 @@ def process_chunk(scope, chunk):
         scope._response_model = chunked.get("model")
         scope._input_tokens = chunked.get("usage").get("prompt_tokens")
         scope._output_tokens = chunked.get("usage").get("completion_tokens")
-        scope._finish_reason = str(chunked.get("finish_reason"))
+        if chunked.get("finish_reason"):
+            scope._finish_reason = str(chunked["finish_reason"])
         scope._end_time = time.time()
 
 
@@ -277,7 +282,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         scope._input_tokens + scope._output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Tools
     if scope._tools:
@@ -447,8 +452,11 @@ def process_chat_response(
     )
     scope._response_id = response_dict.get("id")
     scope._response_model = response_dict.get("model")
-    scope._input_tokens = response_dict.get("usage").get("prompt_tokens")
-    scope._output_tokens = response_dict.get("usage").get("completion_tokens")
+    # usage is Optional on the Together SDK model, so model_dump() carries
+    # "usage": None when the API omits it; record 0s like the Groq parser.
+    usage = response_dict.get("usage") or {}
+    scope._input_tokens = usage.get("prompt_tokens") or 0
+    scope._output_tokens = usage.get("completion_tokens") or 0
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
     scope._server_address, scope._server_port = server_address, server_port
@@ -534,9 +542,7 @@ def common_image_logic(
     scope._span.set_attribute(SemanticConvention.GEN_AI_RESPONSE_ID, scope._response_id)
     scope._span.set_attribute(SemanticConvention.GEN_AI_OUTPUT_TYPE, "image")
     scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_IMAGE_SIZE, image_size)
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_COST, len(scope._response_data) * cost
-    )
+    set_span_cost(scope._span, len(scope._response_data) * cost)
 
     # Content attributes
     if capture_message_content:

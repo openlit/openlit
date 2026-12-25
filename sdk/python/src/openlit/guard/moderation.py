@@ -7,7 +7,7 @@ Uses local keyword/regex patterns.  Phases: preflight + postflight.
 from __future__ import annotations
 
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from openlit.guard._base import Guard, GuardPhase, GuardResult
 
@@ -41,10 +41,41 @@ _TOXICITY_PATTERNS: List[re.Pattern] = [
     re.compile(r"\b(?:i(?:'ll| will)\s+(?:kill|hurt|destroy)\s+you)\b", re.IGNORECASE),
 ]
 
+# Single alternation of the toxicity patterns, used only for redaction.  The
+# per-pattern list above is kept intact so classification/score detection
+# retains its existing semantics.
+_TOXICITY_RE = re.compile(
+    "|".join(f"(?:{pattern.pattern})" for pattern in _TOXICITY_PATTERNS),
+    re.IGNORECASE,
+)
+
 
 def _build_profanity_pattern(words: List[str]) -> re.Pattern:
     escaped = [re.escape(w) for w in words]
     return re.compile(r"\b(?:" + "|".join(escaped) + r")\b", re.IGNORECASE)
+
+
+def _redact_spans(text: str, profanity_re: re.Pattern) -> str:
+    spans: List[Tuple[int, int, str]] = []
+    for match in _TOXICITY_RE.finditer(text):
+        spans.append((match.start(), match.end(), "[REDACTED:toxicity]"))
+
+    toxic_spans = [(start, end) for start, end, _ in spans]
+    for match in profanity_re.finditer(text):
+        start, end = match.span()
+        if any(start < toxic_end and end > toxic_start for toxic_start, toxic_end in toxic_spans):
+            continue
+        spans.append((start, end, "[REDACTED:profanity]"))
+
+    spans.sort(key=lambda span: span[0])
+    parts: List[str] = []
+    cursor = 0
+    for start, end, replacement in spans:
+        parts.append(text[cursor:start])
+        parts.append(replacement)
+        cursor = end
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
 class Moderation(Guard):
@@ -90,7 +121,7 @@ class Moderation(Guard):
 
         transformed: Optional[str] = None
         if self._action.value == "redact":
-            transformed = self._profanity_re.sub("[REDACTED:profanity]", text)
+            transformed = _redact_spans(text, self._profanity_re)
 
         return GuardResult(
             action=self._action,

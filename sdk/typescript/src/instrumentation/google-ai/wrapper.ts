@@ -99,11 +99,19 @@ class GoogleAIWrapper extends BaseWrapper {
                 response: response.stream,
                 span,
                 requestModel,
+                instance: this,
               });
               return { ...response, stream: wrappedStream };
             }
 
-            return GoogleAIWrapper._generateContent({ args, genAIEndpoint, response, span, requestModel });
+            return GoogleAIWrapper._generateContent({
+              args,
+              genAIEndpoint,
+              response,
+              span,
+              requestModel,
+              instance: this,
+            });
           })
           .catch((e: any) => {
             OpenLitHelper.handleException(span, e);
@@ -128,12 +136,14 @@ class GoogleAIWrapper extends BaseWrapper {
     response,
     span,
     requestModel,
+    instance,
   }: {
     args: any[];
     genAIEndpoint: string;
     response: any;
     span: Span;
     requestModel: string;
+    instance?: any;
   }): Promise<any> {
     let metricParams;
     try {
@@ -143,6 +153,7 @@ class GoogleAIWrapper extends BaseWrapper {
         result: response,
         span,
         requestModel,
+        instance,
       });
       return response;
     } catch (e: any) {
@@ -162,12 +173,14 @@ class GoogleAIWrapper extends BaseWrapper {
     response,
     span,
     requestModel,
+    instance,
   }: {
     args: any[];
     genAIEndpoint: string;
     response: any;
     span: Span;
     requestModel: string;
+    instance?: any;
   }): AsyncGenerator<unknown, any, unknown> {
     let metricParams;
     const timestamps: number[] = [];
@@ -183,7 +196,7 @@ class GoogleAIWrapper extends BaseWrapper {
           promptTokenCount: 0,
           candidatesTokenCount: 0,
           totalTokenCount: 0,
-        },
+        } as Record<string, any>,
         functionCall: null as any,
       };
 
@@ -231,6 +244,8 @@ class GoogleAIWrapper extends BaseWrapper {
 
         if (chunk.usageMetadata) {
           result.usageMetadata = {
+            ...result.usageMetadata,
+            ...chunk.usageMetadata,
             promptTokenCount: chunk.usageMetadata.promptTokenCount || result.usageMetadata.promptTokenCount,
             candidatesTokenCount: chunk.usageMetadata.candidatesTokenCount || result.usageMetadata.candidatesTokenCount,
             totalTokenCount: chunk.usageMetadata.totalTokenCount || result.usageMetadata.totalTokenCount,
@@ -253,6 +268,7 @@ class GoogleAIWrapper extends BaseWrapper {
         result,
         span,
         requestModel,
+        instance,
         ttft,
         tbt,
         isStream: true,
@@ -276,6 +292,7 @@ class GoogleAIWrapper extends BaseWrapper {
     result,
     span,
     requestModel,
+    instance,
     ttft = 0,
     tbt = 0,
     isStream = false,
@@ -285,6 +302,7 @@ class GoogleAIWrapper extends BaseWrapper {
     result: any;
     span: Span;
     requestModel: string;
+    instance?: any;
     ttft?: number;
     tbt?: number;
     isStream?: boolean;
@@ -293,7 +311,11 @@ class GoogleAIWrapper extends BaseWrapper {
     // Non-streaming: result = { response: GenerateContentResponse }
     // Streaming: result = our accumulated plain object
     const responseData = result.response || result;
-    const config = args[0]?.config || args[1] || {};
+    // @google/generative-ai takes generationConfig, systemInstruction and tools on the request,
+    // and otherwise uses the ones given to getGenerativeModel(), kept on the model (`instance`).
+    // `config` is the @google/genai request shape.
+    const request = args[0] || {};
+    const genaiConfig = request.config || args[1] || {};
     const {
       temperature,
       maxOutputTokens,
@@ -302,9 +324,10 @@ class GoogleAIWrapper extends BaseWrapper {
       stopSequences,
       frequencyPenalty,
       presencePenalty,
-      systemInstruction,
-      tools: _tools,
-    } = config;
+    } = request.generationConfig || instance?.generationConfig || genaiConfig;
+    const systemInstruction =
+      request.systemInstruction ?? instance?.systemInstruction ?? genaiConfig.systemInstruction;
+    const _tools = request.tools ?? instance?.tools ?? genaiConfig.tools;
 
     // Request param attributes — only set when explicitly provided (matches Python)
     if (temperature != null) {

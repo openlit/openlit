@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,6 +20,9 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 )
+
+// sseScannerBufferSize is the largest SSE line the stream reader accepts.
+const sseScannerBufferSize = 1024 * 1024 // 1 MiB
 
 // createChatCompletionStream handles streaming chat completions
 func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req ChatCompletionRequest) (*ChatCompletionStream, error) {
@@ -32,20 +36,24 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 		req.StreamOptions = &StreamOptions{IncludeUsage: true}
 	}
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to marshal request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to marshal request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/chat/completions", bytes.NewReader(reqBody))
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to create request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -54,17 +62,20 @@ func (c *InstrumentedClient) createChatCompletionStream(ctx context.Context, req
 
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		span.End()
+		retErr := fmt.Errorf("failed to execute request: %w", err)
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%T", retErr)))
 		helpers.RecordError(span, err)
-		return nil, fmt.Errorf("failed to execute request: %w", err)
+		span.End()
+		return nil, retErr
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(httpResp.Body)
 		httpResp.Body.Close()
-		span.End()
 		err := fmt.Errorf("API error: %s - %s", httpResp.Status, string(body))
+		span.SetAttributes(attribute.String(semconv.ErrorType, fmt.Sprintf("%d", httpResp.StatusCode)))
 		helpers.RecordError(span, err)
+		span.End()
 		return nil, err
 	}
 
@@ -109,10 +120,12 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 		metric.WithUnit("s"))
 
 	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 0, 64*1024), sseScannerBufferSize)
 	startTime := time.Now()
 	firstTokenTime := time.Duration(0)
 	var tokenTimestamps []time.Time
 	var lastChunk *ChatCompletionChunk
+	finishReasonByIndex := map[int]string{}
 	accumulatedContent := ""
 	var tbtSeconds float64
 
@@ -147,6 +160,12 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 			}
 			tokenTimestamps = append(tokenTimestamps, now)
 			accumulatedContent += chunk.Choices[0].Delta.Content
+		}
+
+		for _, choice := range chunk.Choices {
+			if choice.FinishReason != "" {
+				finishReasonByIndex[choice.Index] = choice.FinishReason
+			}
 		}
 
 		lastChunk = &chunk
@@ -184,6 +203,22 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 			semconv.SetIntAttribute(span, semconv.GenAIUsageOutputTokens, lastChunk.Usage.CompletionTokens)
 			semconv.SetIntAttribute(span, semconv.GenAIUsageTotalTokens, lastChunk.Usage.TotalTokens)
 
+			if lastChunk.Usage.PromptTokensDetails != nil && lastChunk.Usage.PromptTokensDetails.CachedTokens > 0 {
+				semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, lastChunk.Usage.PromptTokensDetails.CachedTokens)
+				semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, lastChunk.Usage.PromptTokensDetails.CachedTokens)
+			}
+			if lastChunk.Usage.CompletionTokensDetails != nil {
+				if lastChunk.Usage.CompletionTokensDetails.ReasoningTokens > 0 {
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoning, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningOutputTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageReasoningTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsReasoningTokens, lastChunk.Usage.CompletionTokensDetails.ReasoningTokens)
+				}
+				if lastChunk.Usage.CompletionTokensDetails.AudioTokens > 0 {
+					semconv.SetIntAttribute(span, semconv.GenAIUsageCompletionTokensDetailsAudio, lastChunk.Usage.CompletionTokensDetails.AudioTokens)
+				}
+			}
+
 			cost := helpers.CalculateGlobalCost(lastChunk.Model, lastChunk.Usage.PromptTokens, lastChunk.Usage.CompletionTokens)
 			semconv.SetFloat64Attribute(span, semconv.GenAIUsageCost, cost)
 
@@ -201,16 +236,17 @@ func (c *InstrumentedClient) readStream(ctx context.Context, span trace.Span, bo
 			operationDurationHistogram.Record(ctx, duration.Seconds(), metric.WithAttributes(attrs...))
 		}
 
-		if len(lastChunk.Choices) > 0 {
-			finishReasons := make([]string, 0, len(lastChunk.Choices))
-			for _, choice := range lastChunk.Choices {
-				if choice.FinishReason != "" {
-					finishReasons = append(finishReasons, choice.FinishReason)
-				}
+		if len(finishReasonByIndex) > 0 {
+			indexes := make([]int, 0, len(finishReasonByIndex))
+			for idx := range finishReasonByIndex {
+				indexes = append(indexes, idx)
 			}
-			if len(finishReasons) > 0 {
-				semconv.SetStringSliceAttribute(span, semconv.GenAIResponseFinishReasons, finishReasons)
+			sort.Ints(indexes)
+			finishReasons := make([]string, 0, len(indexes))
+			for _, idx := range indexes {
+				finishReasons = append(finishReasons, finishReasonByIndex[idx])
 			}
+			semconv.SetStringSliceAttribute(span, semconv.GenAIResponseFinishReasons, finishReasons)
 		}
 	}
 

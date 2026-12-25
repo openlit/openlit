@@ -66,6 +66,8 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ LlamaIndex](https://docs.openlit.io/latest/sdk/integrations/llama-index)                |
 | [✅ Vercel AI SDK](https://docs.openlit.io/latest/sdk/integrations/vercel-ai)               |
 
+With `captureMessageContent` enabled, integrations that use the shared message formatter, including OpenAI Chat Completions and Groq, record tool replies in `gen_ai.input.messages`. For `role: "tool"` messages with a string `tool_call_id` and string or array `content`, the `tool_call_response` part preserves the ID. Its `response` field keeps strings intact, including empty strings, and represents arrays as a list of message parts. Match each reply's `id` to the assistant's `tool_call` ID even when replies arrive out of order.
+
 ## Supported Destinations
 
 - [✅ OpenTelemetry Collector](https://docs.openlit.io/latest/sdk/destinations/otelcol)
@@ -208,7 +210,7 @@ Below is a detailed overview of the configuration options available, allowing yo
 | `traceContent`          | Enables tracing of content for deeper insights.                                      | `true`                                                             | No       |
 | `disabledInstrumentations` | List of instrumentations to disable.                                                    | `undefined`                                                             | No       |
 | `instrumentations`        | Object of instrumentation modules for manual patching                                          | `undefined`                                                            | No       |
-| `pricingJson`           | URL or file path of the pricing JSON file.                                           | `https://github.com/openlit/openlit/blob/main/assets/pricing.json` | No       |
+| `pricingJson`           | URL or file path of the pricing JSON file, or the pricing itself as an object or JSON string. | `https://github.com/openlit/openlit/blob/main/assets/pricing.json` | No       |
 | `collectGpuStats`       | Flag to enable or disable GPU metrics collection (NVIDIA via `nvidia-smi`, AMD via `rocm-smi`). | `false`                                                            | No       |
 
 ### OpenLIT Prompt Hub - `Openlit.getPrompt()`
@@ -301,6 +303,12 @@ Openlit.logScore({ name: 'user_feedback', value: true, comment: 'Helpful respons
 Openlit.logScore({ name: 'quality', value: 0.85, metadata: { reviewer: 'human' } });
 Openlit.logScore({ name: 'category', value: 'accurate' });
 ```
+
+### Offline batch evaluation - `Openlit.evalBatch()`
+
+Set `maxConcurrent` to a positive integer to limit the number of simultaneous
+evaluation requests. Omitting it or passing `null` or `undefined` defaults to 5.
+Invalid numeric values raise a `RangeError` before any requests are sent.
 
 ## 🌱 Contributing
 
