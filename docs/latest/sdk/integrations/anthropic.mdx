@@ -19,6 +19,10 @@ The integration is compatible with:
   <Tab title="Python / TypeScript">
     Auto-instrumentation means you don't have to set up monitoring manually for different LLMs, frameworks, or databases. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
 
+    <Note>
+      With Python `anthropic >= 1.14.0`, OpenLIT sets `ANTHROPIC_OPEN_TELEMETRY=false` when it instruments Anthropic so the SDK's native span does not duplicate OpenLIT's chat span. If you set that variable yourself, OpenLIT leaves your value unchanged. Clients created before OpenLIT starts keep the tracing setting they resolved at construction. OpenLIT instruments `messages.create`/`stream` and their async variants, so other Anthropic SDK operations are not traced while native tracing is disabled.
+    </Note>
+
     <Steps>
       <Step title="Install OpenLIT">
         Open your command line or terminal and run:
@@ -28,7 +32,7 @@ The integration is compatible with:
             pip install openlit
             ```
 
-            Starting with version 1.14.0, the Anthropic Python SDK also emits a span with token usage. A dashboard that sums both spans will count each Messages call twice. To keep the OpenLIT usage span, set this environment variable before creating Anthropic clients.
+            Starting with version 1.14.0, the Anthropic Python SDK also emits a span with token usage. A dashboard that sums both spans counts each Messages call twice. OpenLIT sets this environment variable for you; set it yourself before creating Anthropic clients if you want to choose explicitly.
 
             ```bash
             export ANTHROPIC_OPEN_TELEMETRY=false
@@ -47,6 +51,8 @@ The integration is compatible with:
       </Step>
       <IntegrationMethods />
     </Steps>
+
+    In Python, if you stop iterating over `messages.stream()` before the first `message_delta`, the span keeps the output token count from `message_start`. Each `message_delta` that reports an output token count replaces the previous count with its cumulative total.
 
     When an `AsyncAnthropic` client requests a Message with `messages.with_streaming_response.create(...)` and the default `stream=False`, the response body stays unread until your application consumes it. Calling `await response.parse()` records the message ID, finish reason, and token counts. Closing an unread response records the operation duration and leaves token usage unset.
   </Tab>
