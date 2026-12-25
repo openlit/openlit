@@ -34,6 +34,11 @@ export class Pipeline {
     return [...this._guards];
   }
 
+  /** Whether guard failures are treated as allow. */
+  get failOpen(): boolean {
+    return this._failOpen;
+  }
+
   evaluate(text: string, phase: string = 'preflight'): PipelineResult {
     const validPhases = Object.values(GuardPhase) as string[];
     if (!validPhases.includes(phase)) {

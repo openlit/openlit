@@ -4,10 +4,9 @@ Module for monitoring async Letta calls following OpenTelemetry patterns.
 """
 
 import logging
-import asyncio
 import time
 from opentelemetry.trace import SpanKind
-from openlit.__helpers import handle_exception
+from openlit.__helpers import handle_exception, is_coroutine_function
 from .utils import (
     get_span_name,
     process_letta_response,
@@ -56,7 +55,7 @@ def create_async_letta_wrapper(
 
             if streaming:
                 # Execute the operation once to check if it's actually streaming
-                if asyncio.iscoroutinefunction(wrapped):
+                if is_coroutine_function(wrapped):
                     response = await wrapped(*args, **kwargs)
                 else:
                     response = wrapped(*args, **kwargs)
@@ -88,7 +87,7 @@ def create_async_letta_wrapper(
                 try:
                     if not streaming:
                         # Execute async operation
-                        if asyncio.iscoroutinefunction(wrapped):
+                        if is_coroutine_function(wrapped):
                             response = await wrapped(*args, **kwargs)
                         else:
                             response = wrapped(*args, **kwargs)
@@ -115,7 +114,7 @@ def create_async_letta_wrapper(
                     handle_exception(span, e)
                     logger.error("Error in async Letta trace creation: %s", e)
                     # Re-execute without instrumentation on error
-                    if asyncio.iscoroutinefunction(wrapped):
+                    if is_coroutine_function(wrapped):
                         return await wrapped(*args, **kwargs)
                     else:
                         return wrapped(*args, **kwargs)

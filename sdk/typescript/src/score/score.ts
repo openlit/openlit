@@ -77,7 +77,7 @@ function mergeCustomEventAttributes(eventAttributes: Attributes): void {
 const HEX_RE = /^[0-9a-fA-F]+$/;
 
 function validHexId(value: string, expectedLen: number): boolean {
-  return value.length === expectedLen && HEX_RE.test(value);
+  return value.length === expectedLen && HEX_RE.test(value) && !/^0+$/.test(value);
 }
 
 function spanFromIds(traceId: string, spanId: string): Span | undefined {
@@ -97,13 +97,10 @@ function resolveTargetSpan(options: LogScoreOptions): Span | undefined {
   if (options.span) {
     return options.span;
   }
-  const activeSpan = trace.getActiveSpan();
-  if (activeSpan?.isRecording()) {
-    return activeSpan;
-  }
   if (options.traceId && options.spanId) {
     return spanFromIds(options.traceId, options.spanId);
   }
+  const activeSpan = trace.getActiveSpan();
   return activeSpan ?? undefined;
 }
 

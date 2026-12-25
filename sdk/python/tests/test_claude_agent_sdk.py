@@ -146,6 +146,7 @@ def _make_result_message(
     duration_api_ms=4000,
     is_error=False,
     result="The answer is 42.",
+    structured_output=None,
 ):
     msg = MagicMock()
     type(msg).__name__ = "ResultMessage"
@@ -158,6 +159,7 @@ def _make_result_message(
     msg.duration_api_ms = duration_api_ms
     msg.is_error = is_error
     msg.result = result
+    msg.structured_output = structured_output
     return msg
 
 
@@ -1039,6 +1041,22 @@ class TestProcessResultMessage:
         assert parsed[0]["role"] == "assistant"
         assert "parts" in parsed[0]
         assert parsed[0]["parts"][0]["type"] == "text"
+
+    def test_output_messages_include_structured_result(self):
+        result = {"answer": 42, "verified": True}
+        _, attrs, _ = self._call(result=None, structured_output=result)
+
+        messages = json.loads(attrs[SemanticConvention.GEN_AI_OUTPUT_MESSAGES])
+        assert messages[0]["role"] == "assistant"
+        assert json.loads(messages[0]["parts"][0]["content"]) == result
+
+    def test_structured_result_respects_content_capture(self):
+        span = MagicMock()
+        msg = _make_result_message(result=None, structured_output={"answer": 42})
+
+        process_result_message(span, msg, capture_message_content=False)
+
+        assert SemanticConvention.GEN_AI_OUTPUT_MESSAGES not in _get_span_attrs(span)
 
     def test_returns_usage_dict(self):
         usage = _make_usage(input_tokens=500, output_tokens=200)

@@ -277,6 +277,33 @@ describe('Groq Cross-Language Trace Comparison', () => {
       expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_CHOICE_COUNT, 2);
     });
 
+    it('records max_completion_tokens as the request max tokens', async () => {
+      const mockArgs = [
+        {
+          messages: [{ role: 'user', content: 'Test' }],
+          model: 'llama-3.1-8b-instant',
+          max_completion_tokens: 300,
+          stream: false,
+        },
+      ];
+
+      const mockResponse = {
+        id: 'test',
+        model: 'llama-3.1-8b-instant',
+        choices: [{ message: { content: 'Response' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
+      };
+
+      await GroqWrapper._chatCompletion({
+        args: mockArgs,
+        genAIEndpoint: 'groq.chat.completions',
+        response: mockResponse,
+        span: mockSpan,
+      });
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_REQUEST_MAX_TOKENS, 300);
+    });
+
     it('should emit inference event via LoggerProvider', async () => {
       const mockArgs = [
         {
