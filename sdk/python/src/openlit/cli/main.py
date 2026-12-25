@@ -166,7 +166,7 @@ def setup_python_path() -> None:
     os.environ["PYTHONPATH"] = os.pathsep.join(python_path)
 
 
-def run() -> None:
+def run() -> int:
     """Main entry point for openlit-instrument CLI."""
     try:
         # Parse CLI arguments and target command
@@ -180,33 +180,29 @@ def run() -> None:
 
         # Execute target application using OpenTelemetry's approach
         executable = which(target_command[0])
-        if not executable:
-            logger.warning(
-                "Command not found: %s. Attempting direct execution as fallback.",
-                target_command[0],
-            )
-            # Fallback: try to execute directly (user's PATH might have it)
-            try:
-                os.execvpe(target_command[0], target_command, os.environ)
-            except (FileNotFoundError, OSError) as e:
-                logger.error("Failed to execute command %s: %s", target_command[0], e)
-                logger.error(
-                    "OpenLIT instrumentation failed, but this should not break your application"
+        try:
+            if executable:
+                os.execl(executable, executable, *target_command[1:])
+            else:
+                logger.warning(
+                    "Command not found: %s. Attempting direct execution as fallback.",
+                    target_command[0],
                 )
-                return
-        else:
-            os.execl(executable, executable, *target_command[1:])
+                os.execvpe(target_command[0], target_command, os.environ)
+        except OSError as e:
+            logger.error("Failed to execute command %s: %s", target_command[0], e)
+            return 127 if isinstance(e, FileNotFoundError) else 126
+        return 0
 
     except KeyboardInterrupt:
-        # Only acceptable exit - user explicitly interrupted
-        sys.exit(130)
+        return 130
     except Exception as e:
         logger.error("OpenLIT CLI failed: %s", e)
         logger.error(
             "This should not prevent your application from running. Consider running without openlit-instrument."
         )
-        # Don't exit - let the process continue
+        return 1
 
 
 if __name__ == "__main__":
-    run()
+    sys.exit(run())
