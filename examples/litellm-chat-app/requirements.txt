@@ -1,1 +1,2 @@
 openai
+certifi>=2026.10.18 # not directly required, pinned by Snyk to avoid a vulnerability
