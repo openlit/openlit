@@ -147,10 +147,10 @@ export default class AnthropicWrapper extends BaseWrapper {
         },
       };
 
-      let llmResponse = '';
-      let toolId = '';
-      let toolName = '';
-      let toolArguments = '';
+      const blocks = new Map<
+        number,
+        { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; args: string }
+      >();
 
       for await (const chunk of response) {
         timestamps.push(Date.now());
@@ -172,18 +172,29 @@ export default class AnthropicWrapper extends BaseWrapper {
 
           case 'content_block_start':
             if (chunk.content_block?.type === 'tool_use') {
-              toolId = chunk.content_block.id || '';
-              toolName = chunk.content_block.name || '';
-              toolArguments = '';
+              blocks.set(chunk.index, {
+                type: 'tool_use',
+                id: chunk.content_block.id || '',
+                name: chunk.content_block.name || '',
+                args: '',
+              });
+            } else if (chunk.content_block?.type === 'text') {
+              blocks.set(chunk.index, { type: 'text', text: '' });
             }
             break;
 
           case 'content_block_delta':
             if (chunk.delta?.text) {
-              llmResponse += chunk.delta.text;
+              let block = blocks.get(chunk.index);
+              if (!block) {
+                block = { type: 'text', text: '' };
+                blocks.set(chunk.index, block);
+              }
+              if (block.type === 'text') block.text += chunk.delta.text;
             }
             if (chunk.delta?.partial_json) {
-              toolArguments += chunk.delta.partial_json;
+              const block = blocks.get(chunk.index);
+              if (block && block.type === 'tool_use') block.args += chunk.delta.partial_json;
             }
             break;
 
@@ -216,16 +227,17 @@ export default class AnthropicWrapper extends BaseWrapper {
         yield chunk;
       }
 
-      if (llmResponse) {
-        result.content.push({ type: 'text', text: llmResponse });
-      }
-      if (toolId) {
+      for (const block of blocks.values()) {
+        if (block.type === 'text') {
+          if (block.text) result.content.push({ type: 'text', text: block.text });
+          continue;
+        }
         let parsedInput = {};
-        try { parsedInput = JSON.parse(toolArguments); } catch { /* keep empty */ }
+        try { parsedInput = JSON.parse(block.args); } catch { /* keep empty */ }
         result.content.push({
           type: 'tool_use',
-          id: toolId,
-          name: toolName,
+          id: block.id,
+          name: block.name,
           input: parsedInput,
         });
       }
@@ -382,10 +394,12 @@ export default class AnthropicWrapper extends BaseWrapper {
     if (toolUseBlocks.length > 0) {
       const toolNames = toolUseBlocks.map((b: any) => b.name || '').filter(Boolean);
       const toolIds = toolUseBlocks.map((b: any) => b.id || '').filter(Boolean);
-      const toolArgs = toolUseBlocks.map((b: any) => JSON.stringify(b.input || {}));
       if (toolNames.length > 0) span.setAttribute(SemanticConvention.GEN_AI_TOOL_NAME, toolNames.join(', '));
       if (toolIds.length > 0) span.setAttribute(SemanticConvention.GEN_AI_TOOL_CALL_ID, toolIds.join(', '));
-      if (toolArgs.length > 0) span.setAttribute(SemanticConvention.GEN_AI_TOOL_ARGS, toolArgs.join(', '));
+      if (captureContent) {
+        const toolArgs = toolUseBlocks.map((b: any) => JSON.stringify(b.input || {}));
+        span.setAttribute(SemanticConvention.GEN_AI_TOOL_ARGS, toolArgs.join(', '));
+      }
     }
 
     let inputMessagesJson: string | undefined;
