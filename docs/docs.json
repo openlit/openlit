@@ -505,6 +505,7 @@
                   "latest/sdk/destinations/prometheus-jaeger",
                   "latest/sdk/destinations/datadog",
                   "latest/sdk/destinations/dash0",
+                  "latest/sdk/destinations/flowhawk",
                   "latest/sdk/destinations/signoz",
                   "latest/sdk/destinations/new-relic",
                   "latest/sdk/destinations/dynatrace",
