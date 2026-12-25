@@ -151,3 +151,19 @@ def test_sync_chat_completion_with_usage_records_reported_tokens():
 
     assert result is response
     _assert_chat_span(exporter, input_tokens=10, output_tokens=5)
+
+
+@pytest.mark.parametrize("missing", ["prompt_tokens", "completion_tokens"])
+def test_nonstream_null_count_keeps_total_and_cost(missing):
+    """A null count in a non-streaming response still yields a total and cost."""
+    tracer, exporter = _tracer_and_exporter()
+    wrapper = _wrapper(chat, tracer)
+    usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    usage[missing] = None
+
+    wrapper(_returning(_chat_completion(usage)), _groq_instance(), [], _CHAT_KWARGS)
+
+    (span,) = exporter.get_finished_spans()
+    assert span.status.status_code == StatusCode.OK
+    assert SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE in span.attributes
+    assert SemanticConvention.GEN_AI_USAGE_COST in span.attributes

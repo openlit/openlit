@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "openlit"
-version = "1.45.0"
+version = "1.45.1"
 description = "OpenTelemetry-native SDK for OpenLIT, the open-source agent harness engineering platform: auto-instrument LLMs, agents, vector DBs and GPUs for tracing, evals and guardrails."
 authors = ["OpenLIT"]
 license = "Apache-2.0"

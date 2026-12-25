@@ -292,14 +292,15 @@ def process_chunk(self, chunk):
     append_scope_reasoning(self, thinking)
 
     if message.get("tool_calls"):
-        self._tools = message["tool_calls"]
+        self._tools.extend(message["tool_calls"])
 
-    if chunked.get("eval_count"):
+    if chunked.get("done") or chunked.get("eval_count"):
         self._response_role = message.get("role", "")
         # Handle token usage including reasoning tokens and cached tokens
         self._input_tokens = chunked.get("prompt_eval_count", 0)
         self._output_tokens = chunked.get("eval_count", 0)
-        self._cache_read_input_tokens = 0  # Ollama does not expose cached tokens
+        if "prompt_eval_cached_count" in chunked:
+            self._cache_read_input_tokens = chunked["prompt_eval_cached_count"]
         self._cache_creation_input_tokens = 0
         self._response_model = chunked.get("model", "")
         self._finish_reason = chunked.get("done_reason", "")
@@ -329,7 +330,13 @@ def common_chat_logic(
     options = json_body.get("options", scope._kwargs.get("options", {}))
 
     cost = get_chat_model_cost(
-        request_model, pricing_info, scope._input_tokens, scope._output_tokens
+        request_model,
+        pricing_info,
+        scope._input_tokens,
+        scope._output_tokens,
+        scope._cache_read_input_tokens or 0,
+        0,
+        True,
     )
 
     # Common Span Attributes
@@ -406,7 +413,7 @@ def common_chat_logic(
     set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
-    if hasattr(scope, "_cache_read_input_tokens"):
+    if getattr(scope, "_cache_read_input_tokens", None) is not None:
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
             scope._cache_read_input_tokens,
@@ -553,7 +560,13 @@ def common_generate_logic(
     options = json_body.get("options", scope._kwargs.get("options", {}))
 
     cost = get_chat_model_cost(
-        request_model, pricing_info, scope._input_tokens, scope._output_tokens
+        request_model,
+        pricing_info,
+        scope._input_tokens,
+        scope._output_tokens,
+        scope._cache_read_input_tokens or 0,
+        0,
+        True,
     )
 
     # Common Span Attributes
@@ -630,7 +643,7 @@ def common_generate_logic(
     set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
-    if hasattr(scope, "_cache_read_input_tokens"):
+    if getattr(scope, "_cache_read_input_tokens", None) is not None:
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
             scope._cache_read_input_tokens,
@@ -747,8 +760,15 @@ def common_embedding_logic(
 
     json_body = scope._kwargs.get("json", {}) or {}
     request_model = json_body.get("model") or scope._kwargs.get("model", "llama3.2")
-    prompt_val = json_body.get("prompt", scope._kwargs.get("prompt", ""))
-    input_tokens = general_tokens(str(prompt_val))
+    # /api/embeddings sends "prompt"; /api/embed sends "input" (a string or a list)
+    prompt_val = json_body.get("prompt", scope._kwargs.get("prompt"))
+    if prompt_val is None:
+        prompt_val = json_body.get("input", scope._kwargs.get("input", ""))
+    if isinstance(prompt_val, (list, tuple)):
+        # /api/embed accepts a batch; count each item rather than the list's repr
+        input_tokens = sum(general_tokens(str(item)) for item in prompt_val)
+    else:
+        input_tokens = general_tokens(str(prompt_val))
     is_stream = False  # Ollama embeddings are not streaming
 
     cost = get_embed_model_cost(request_model, pricing_info, input_tokens)
@@ -900,7 +920,8 @@ def process_chat_response(
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = response_dict.get("prompt_eval_count", 0)
     scope._output_tokens = response_dict.get("eval_count", 0)
-    scope._cache_read_input_tokens = 0  # Ollama does not expose cached tokens
+    if "prompt_eval_cached_count" in response_dict:
+        scope._cache_read_input_tokens = response_dict["prompt_eval_cached_count"]
     scope._cache_creation_input_tokens = 0
     scope._response_model = response_dict.get("model", "llama3.2")
     scope._finish_reason = response_dict.get("done_reason", "")
@@ -910,7 +931,9 @@ def process_chat_response(
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs
 
-    if scope._kwargs.get("tools"):
+    # Client._request carries the request body (including tools) under "json"
+    json_body = scope._kwargs.get("json", {}) or {}
+    if json_body.get("tools", scope._kwargs.get("tools")):
         scope._tools = response_dict.get("message", {}).get("tool_calls")
     else:
         scope._tools = None
@@ -995,7 +1018,8 @@ def process_generate_response(
     # Handle token usage including reasoning tokens and cached tokens
     scope._input_tokens = response_dict.get("prompt_eval_count", 0)
     scope._output_tokens = response_dict.get("eval_count", 0)
-    scope._cache_read_input_tokens = 0  # Ollama does not expose cached tokens
+    if "prompt_eval_cached_count" in response_dict:
+        scope._cache_read_input_tokens = response_dict["prompt_eval_cached_count"]
     scope._cache_creation_input_tokens = 0
     scope._response_model = response_dict.get("model", "llama3.2")
     scope._finish_reason = response_dict.get("done_reason", "")

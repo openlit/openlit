@@ -20,6 +20,17 @@ from openlit.cli.config import get_cli_parameters
 logger = logging.getLogger(__name__)
 
 
+class _AliasArgumentParser(argparse.ArgumentParser):
+    """Treat aliases for one argument as a single prefix match."""
+
+    def _get_option_tuples(self, option_string):
+        # argparse returns one tuple per spelling, with the action first.
+        matches_by_action = {}
+        for match in super()._get_option_tuples(option_string):
+            matches_by_action.setdefault(match[0], match)
+        return list(matches_by_action.values())
+
+
 def parse_arguments() -> tuple:
     """Parse command line arguments and return parsed args and target command."""
     # Build environment variables help text
@@ -30,7 +41,7 @@ def parse_arguments() -> tuple:
         help_text = config.get("cli_help", "")
         env_vars_help.append(f"  {env_var:<50} {help_text}")
 
-    parser = argparse.ArgumentParser(
+    parser = _AliasArgumentParser(
         prog="openlit-instrument",
         description="Auto-instrument Python applications with OpenLIT observability",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -57,7 +68,10 @@ Environment Variables (take precedence over CLI arguments):
     # Dynamically add CLI arguments from PARAMETER_CONFIG
     cli_params = get_cli_parameters()
     for param_name, config in cli_params.items():
-        cli_arg = f"--{param_name}"  # Use underscores like function parameters
+        cli_args = [f"--{param_name}", *config.get("cli_aliases", ())]
+        hyphenated = param_name.replace("_", "-")
+        if hyphenated != param_name:
+            cli_args.append(f"--{hyphenated}")
         cli_help = (
             f"{config.get('cli_help', '')} (equivalent to {config.get('env_var', '')})"
         )
@@ -72,10 +86,11 @@ Environment Variables (take precedence over CLI arguments):
                 # last one.
                 group = parser.add_mutually_exclusive_group()
                 group.add_argument(
-                    cli_arg, action="store_true", default=None, help=cli_help
+                    *cli_args, action="store_true", default=None, help=cli_help
                 )
                 group.add_argument(
                     f"--no_{param_name}",
+                    f"--no-{hyphenated}",
                     dest=param_name,
                     action="store_false",
                     default=None,
@@ -83,10 +98,10 @@ Environment Variables (take precedence over CLI arguments):
                 )
             else:
                 parser.add_argument(
-                    cli_arg, action="store_true", default=None, help=cli_help
+                    *cli_args, action="store_true", default=None, help=cli_help
                 )
         else:
-            parser.add_argument(cli_arg, help=cli_help)
+            parser.add_argument(*cli_args, type=cli_type, help=cli_help)
 
     parser.add_argument("--version", action="version", version="%(prog)s 1.0.0")
 
