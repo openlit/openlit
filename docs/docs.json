@@ -518,6 +518,7 @@
                   "latest/sdk/destinations/siglens",
                   "latest/sdk/destinations/oodle",
                   "latest/sdk/destinations/langfuse",
+                  "latest/sdk/destinations/cetra",
                   "latest/sdk/destinations/murnitur",
                   "latest/sdk/destinations/victoriametrics-stack"
                 ]
