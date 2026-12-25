@@ -422,6 +422,7 @@
                   "latest/sdk/integrations/krutrim",
                   "latest/sdk/integrations/titan-ml",
                   "latest/sdk/integrations/sarvam",
+                  "latest/sdk/integrations/gnani",
                   "latest/sdk/integrations/premai",
                   "latest/sdk/integrations/replicate"
                 ]
