@@ -1,4 +1,5 @@
 import OpenlitConfig from '../config';
+import { decodePercentEscapes } from '../helpers';
 import {
   OfflineEvalResult, OfflineEvaluation, ContextInfo, EvalType, BatchEvalResult,
   EvalOptions, EvalBatchOptions, EvalTypesOptions, isPassed,
@@ -27,7 +28,8 @@ function resolveUrl(explicit?: string): string {
 }
 
 function resolveAttributes(explicit?: Record<string, string | number | boolean>): Record<string, string | number | boolean> {
-  const attrs: Record<string, string | number | boolean> = {};
+  // Null prototype, so a decoded key such as `__proto__` stays an own property.
+  const attrs: Record<string, string | number | boolean> = Object.create(null);
 
   const otelRes = process.env.OTEL_RESOURCE_ATTRIBUTES || '';
   if (otelRes) {
@@ -35,7 +37,7 @@ function resolveAttributes(explicit?: Record<string, string | number | boolean>)
       const trimmed = pair.trim();
       const eqIdx = trimmed.indexOf('=');
       if (eqIdx > 0) {
-        attrs[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
+        attrs[decodePercentEscapes(trimmed.slice(0, eqIdx).trim())] = decodePercentEscapes(trimmed.slice(eqIdx + 1).trim());
       }
     }
   }

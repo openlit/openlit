@@ -276,6 +276,47 @@ describe('resolveAttributes', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.attributes['custom.tag']).toBe('v1');
   });
+
+  test('decodes percent-escapes in OTEL_RESOURCE_ATTRIBUTES', async () => {
+    process.env.OTEL_RESOURCE_ATTRIBUTES =
+      'service.name=worker%2Cblue,team=eval%3Dblue,region%2Ename=caf%C3%A9';
+
+    const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+    global.fetch = fetchMock;
+
+    await runEval({
+      prompt: 'test', response: 'test',
+      openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+      printResults: false,
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.attributes['service.name']).toBe('worker,blue');
+    expect(body.attributes.team).toBe('eval=blue');
+    expect(body.attributes['region.name']).toBe('caf\u00e9');
+  });
+
+  test('handles malformed percent-escapes in OTEL_RESOURCE_ATTRIBUTES like unquote', async () => {
+    process.env.OTEL_RESOURCE_ATTRIBUTES =
+      'bad.key=value%ZZ,normal=ok%20space,partial=a%E2%82,mixed=x%2C%E2%82';
+
+    const fetchMock = mockFetchResponse(MOCK_SUCCESS_BODY);
+    global.fetch = fetchMock;
+
+    await runEval({
+      prompt: 'test', response: 'test',
+      openlitApiKey: 'key', openlitUrl: 'http://localhost:3000',
+      printResults: false,
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.attributes['bad.key']).toBe('value%ZZ');
+    expect(body.attributes.normal).toBe('ok space');
+    // An invalid UTF-8 sequence becomes U+FFFD and does not stop the valid
+    // escapes next to it from being decoded.
+    expect(body.attributes.partial).toBe('a\ufffd');
+    expect(body.attributes.mixed).toBe('x,\ufffd');
+  });
 });
 
 describe('runEvalBatch', () => {
