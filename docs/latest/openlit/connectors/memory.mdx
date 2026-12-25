@@ -1,7 +1,7 @@
 ---
 title: 'Memory connectors'
 sidebarTitle: 'Memory'
-description: 'Connect OpenLIT to Claude, Cognee, LangGraph, Letta, Mem0, Supermemory, and Zep memory stores — browse, search, write, copy, and ask Otter about agent memories'
+description: 'Connect OpenLIT to Claude, Cognee, LangGraph, Letta, Mem0, Supermemory, Synap by Maximem, and Zep memory stores: browse, search, write, copy, and ask Otter about agent memories'
 icon: 'brain'
 ---
 
@@ -27,7 +27,7 @@ flowchart LR
   Otter --> Tools[list / search / add / update / delete]
 ```
 
-- **Atomic connectors** — one Mem0 project endpoint, one Zep tenant, one Letta server or Cloud workspace, one Claude memory store configuration, one LangGraph server, one Cognee server, or one Supermemory account per connector instance.
+- **Atomic connectors**: one Mem0 project endpoint, one Zep tenant, one Letta server or Cloud workspace, one Claude memory store configuration, one LangGraph server, one Cognee server, one Supermemory account, or one Synap by Maximem instance per connector instance.
 - **Capability-driven UI** — each vendor advertises supported operations (`list`, `search`, `add`, `update`, `delete`, `feedback`). OpenLIT hides actions the vendor does not support.
 - **Filters** — user, session/run, and agent filters are declared per vendor. Some connectors require a session or user before listing memories.
 - **Port links** — copying a memory to another connector records provenance so you can trace copies back to the source.
@@ -41,6 +41,7 @@ flowchart LR
 | **Letta** | `https://api.letta.com` | Browse and search the archival-memory passages a Letta (MemGPT) agent keeps |
 | **Mem0** | `https://api.mem0.ai` | Store and search long-term agent memories scoped by user, run, or agent |
 | **Supermemory** | `https://api.supermemory.ai` | Store documents and search the long-term memories Supermemory extracts, scoped by namespace |
+| **Synap by Maximem** | `https://synap-cloud-prod.maximem.ai` | Search, add, edit, and delete the long-term memories of a Synap instance, scoped by user or customer |
 | **Zep** | `https://api.getzep.com` | Session memory and knowledge-graph facts for agents |
 | **LangGraph** | None — enter your server URL | Long-term memories in the Store of a LangGraph Platform deployment or self-hosted LangGraph server |
 
@@ -55,6 +56,7 @@ Self-hosted Cognee, Letta, Mem0, Supermemory, or Zep deployments work when you p
 | **Letta** | Yes | Yes | No§ | Yes¶ | No§ | Yes | No | Agent |
 | **Mem0** | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Optional user / run / agent |
 | **Supermemory** | Yes◆ | Yes | Yes | Yes▲ | No■ | Yes● | No | Namespace (user) |
+| **Synap by Maximem** | No◉ | Yes▽ | Yes | Yes△ | Yes◐ | Yes◑ | No | None; a B2B instance needs a customer |
 | **Zep** | Yes | Yes | Yes | Yes | No | Yes† | No | User; session required for writes |
 | **LangGraph** | Yes | Yes‡ | Yes | Yes | Yes | Yes | No | Namespace (session) for writes, or the template's placeholders |
 
@@ -80,6 +82,16 @@ Self-hosted Cognee, Letta, Mem0, Supermemory, or Zep deployments work when you p
 
 ¶ A Letta passage stores only `metadata.tags`. Its create body is `{text, tags}` with no metadata field, so any other key you type into the add dialog's metadata box is not kept server-side. Copies into a Letta connector still keep their port link — OpenLIT stores it on the connector, not in vendor metadata.
 
+◉ The Synap runtime API, which is what an instance API key reaches, has no route that lists memories, so the Memory page has nothing to browse for this connector and asks you to use Ask Otter, which searches Synap. Synap lists memories on its management plane, which needs a management-scoped key; this connector does not use one.
+
+▽ A search reads at the narrowest scope you name: a user, else a customer, else the whole client. Each search uses Synap credits, and when the account enforces credits Synap refuses a search below a 1-credit balance. Hits carry a relevance score when Synap returns one.
+
+△ Adding text to Synap queues a **document**. Synap extracts memories from it in the background, so the record returned by the add is the queued ingestion (its id is prefixed `ingestion:`), not a memory, and it cannot be opened or deleted. A B2B instance requires a customer on a write; a B2C instance takes a user only and rejects a customer.
+
+◐ Update replaces the memory's text. Synap ignores metadata on an update, so none is sent.
+
+◑ Delete is a soft delete: the memory is hidden from every read at once and stays restorable until the instance's deletion period ends. If Synap cannot clear every store, the delete is reported as failed and names the store.
+
 ## Add a memory connector
 
 <Steps>
@@ -90,10 +102,10 @@ Self-hosted Cognee, Letta, Mem0, Supermemory, or Zep deployments work when you p
     Go to **Configuration → Connectors**, open the **Memory** section in the catalog, and choose **Add connector**.
   </Step>
   <Step title="Pick a vendor">
-    Select **Claude**, **Cognee**, **LangGraph**, **Letta**, **Mem0**, **Supermemory**, or **Zep**.
+    Select **Claude**, **Cognee**, **LangGraph**, **Letta**, **Mem0**, **Supermemory**, **Synap by Maximem**, or **Zep**.
   </Step>
   <Step title="Configure endpoint and credentials">
-    Set the API URL (defaults work for hosted services), optional SSRF toggles for private networks, and the API key. Mem0 also accepts optional organization and project IDs. LangGraph has no default URL, an optional API key, and an optional namespace template (see [LangGraph namespaces](#langgraph-namespaces)). Cognee has no default URL and an optional API key; pick the dataset on the Memory page. Supermemory takes an API key that can list namespaces; pick the namespace on the Memory page.
+    Set the API URL (defaults work for hosted services), optional SSRF toggles for private networks, and the API key. Mem0 also accepts optional organization and project IDs. LangGraph has no default URL, an optional API key, and an optional namespace template (see [LangGraph namespaces](#langgraph-namespaces)). Cognee has no default URL and an optional API key; pick the dataset on the Memory page. Supermemory takes an API key that can list namespaces; pick the namespace on the Memory page. Synap by Maximem takes an instance API key and keeps the default endpoint; it allows HTTPS only unless you turn on plain HTTP for a self-hosted server. Search by user or customer with Ask Otter.
   </Step>
   <Step title="Test and save">
     Run a health check, then save. Open **Memory** (`/memory`) and select the connector from the dropdown.
@@ -140,6 +152,7 @@ Otter passes required filter arguments (user, session, agent) when the vendor ma
 | **Claude** | API key (`x-api-key`) | Sends the `agent-memory-2026-07-22` beta header for memory store APIs |
 | **Letta** | Bearer (`Authorization: Bearer <apiKey>`) | A Letta Cloud API key, or a self-hosted server's password; an unsecured server needs no key |
 | **Mem0** | Token (`Authorization: Token <apiKey>`) | Works with Mem0 Platform or self-hosted compatible endpoints |
+| **Synap by Maximem** | Bearer (`Authorization: Bearer <apiKey>`) | An instance API key (it starts with `synap_`) from the Synap dashboard. The connection test calls the identity route the Synap SDKs use at start-up, so a wrong, revoked, or expired key fails it. When the account enforces credits, the test needs a balance of at least 0.5 credits |
 | **Zep** | API key (`Authorization: Api-Key <apiKey>`) | Works with Zep Cloud or self-hosted compatible endpoints |
 | **Cognee** | None, or API key (`X-Api-Key`) | Leave the key empty for self-hosted servers with authentication disabled. Login tokens (Bearer) are not supported |
 | **Supermemory** | Bearer (`Authorization: Bearer <apiKey>`) | Works with Supermemory Cloud or a self-hosted server. The key must be allowed to list namespaces, which the connection test uses |
@@ -169,6 +182,10 @@ Cognee keeps memory in **datasets**, so the Memory page's filter is a **Dataset*
 ## Supermemory namespaces
 
 Every Supermemory route is scoped to one **namespace**, shown as the **Namespace** filter (listed from your account, or typed). Memory ids carry the namespace, so a memory opened from the list or from search is always read from the namespace it came from. Supermemory's public API has no graph route, so the graph is derived from the loaded memories like other connectors without one.
+
+## Synap by Maximem scopes
+
+Synap files each memory under a **user**, a **customer**, or the whole client. The Memory page's **User** filter is the Synap user id. The agent filter is shown as **Customer** and is sent as the Synap customer id, because Synap has no agent scope. A B2B instance needs a customer on writes and on user-level searches. A B2C instance takes a user only and rejects a customer; Synap's error message is shown unchanged. With neither filter set, a search reads the whole client and an add writes client-level knowledge.
 
 ## Copy between connectors
 
@@ -204,6 +221,9 @@ In [OpenLIT Enterprise](/latest/openlit/enterprise), copying requires the `conne
   </Card>
   <Card title="Supermemory API" href="https://api.supermemory.ai/v5/reference" icon="book">
     Supermemory v5 API reference.
+  </Card>
+  <Card title="Synap by Maximem" href="https://docs.maximem.ai" icon="book">
+    Synap documentation and SDK reference.
   </Card>
   <Card title="Zep SDK" href="https://help.getzep.com/sdk-reference" icon="book">
     Zep Cloud API and graph memory.

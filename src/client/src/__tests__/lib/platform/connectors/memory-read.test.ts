@@ -314,6 +314,56 @@ describe("queryProjectMemories", () => {
 		expect(result.memories).toEqual([]);
 	});
 
+	it("asks a search-only connector for a search instead of reporting it unavailable", async () => {
+		mockListMemoryConnectors.mockResolvedValue([connector]);
+		const list = jest.fn().mockRejectedValue(new Error("not supported"));
+		mockGetMemoryRuntime.mockResolvedValue({
+			connector,
+			adapter: {
+				capabilities: () => ({
+					add: true,
+					search: true,
+					get: true,
+					list: false,
+					update: true,
+					delete: true,
+				}),
+				list,
+				search: jest.fn(),
+			},
+		});
+
+		const result = await queryProjectMemories();
+		expect(result.hint).toBe("search_required");
+		expect(result.memories).toEqual([]);
+		expect(result.capabilities?.search).toBe(true);
+		expect(list).not.toHaveBeenCalled();
+	});
+
+	it("still searches a search-only connector when a query is given", async () => {
+		mockListMemoryConnectors.mockResolvedValue([connector]);
+		const search = jest.fn().mockResolvedValue([{ id: "m1", content: "Ada prefers tea" }]);
+		mockGetMemoryRuntime.mockResolvedValue({
+			connector,
+			adapter: {
+				capabilities: () => ({
+					add: true,
+					search: true,
+					get: true,
+					list: false,
+					update: true,
+					delete: true,
+				}),
+				list: jest.fn(),
+				search,
+			},
+		});
+
+		const result = await queryProjectMemories({ query: "tea" });
+		expect(result.hint).toBeUndefined();
+		expect(result.memories.map((memory) => memory.id)).toEqual(["m1"]);
+	});
+
 	it("uses the descriptor's own filter fields instead of the fallback when provided", async () => {
 		mockGetMemoryTypeDescriptor.mockReturnValue({
 			filterFields: [{ key: "custom", label: "Custom", allowCustom: false }],

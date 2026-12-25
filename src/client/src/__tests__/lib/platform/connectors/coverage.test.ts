@@ -44,6 +44,7 @@ describe("connector coverage", () => {
 		expect(hasMemoryAdapterFactory("zep")).toBe(true);
 		expect(hasMemoryAdapterFactory("cognee")).toBe(true);
 		expect(hasMemoryAdapterFactory("supermemory")).toBe(true);
+		expect(hasMemoryAdapterFactory("synap")).toBe(true);
 		expect(listConnectorTypes("memory").map((item) => item.type).sort()).toEqual([
 			"claude",
 			"cognee",
@@ -52,6 +53,7 @@ describe("connector coverage", () => {
 			"mem0",
 			"memcode",
 			"supermemory",
+			"synap",
 			"zep",
 		]);
 	});
@@ -65,5 +67,6 @@ describe("connector coverage", () => {
 		expect(connectorIconPath("zep")).toBe("/images/connectors/zep.svg");
 		expect(connectorIconPath("cognee")).toBe("/images/connectors/cognee.svg");
 		expect(connectorIconPath("supermemory")).toBe("/images/connectors/supermemory.svg");
+		expect(connectorIconPath("synap")).toBe("/images/connectors/synap.svg");
 	});
 });

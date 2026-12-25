@@ -26,13 +26,18 @@ export function memoryApiKeyField(): FieldDef {
 }
 
 /** Standard HTTP memory vendor: endpoint, SSRF toggles, and an API key. */
-export function memoryHttpVendorFields(opts: { placeholder?: string } = {}): FieldDef[] {
+export function memoryHttpVendorFields(
+	opts: { placeholder?: string; allowHttpDefault?: boolean } = {}
+): FieldDef[] {
 	return [
 		{
 			...endpointField(opts.placeholder),
 			defaultValue: opts.placeholder,
 		},
-		allowHttpField(),
+		{
+			...allowHttpField(),
+			...(opts.allowHttpDefault === false ? { defaultValue: false } : {}),
+		},
 		allowPrivateNetworkField(),
 		memoryApiKeyField(),
 	];

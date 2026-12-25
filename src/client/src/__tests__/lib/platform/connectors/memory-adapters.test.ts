@@ -34,6 +34,7 @@ import {
 	SupermemoryAdapter,
 	supermemoryAdapterFactory,
 } from "@/lib/platform/connectors/memory/supermemory/adapter";
+import { SynapAdapter, synapAdapterFactory } from "@/lib/platform/connectors/memory/synap/adapter";
 import {
 	LangGraphAdapter,
 	langgraphAdapterFactory,
@@ -5371,5 +5372,556 @@ describe("Supermemory adapter hardening", () => {
 			await expect(run()).rejects.toThrow(/^(?!.*secret-key)/);
 		}
 		expect((await adapter.healthCheck()).message).not.toContain("secret-key");
+	});
+});
+
+describe("Synap adapter", () => {
+	const BASE = "https://synap-cloud-prod.maximem.ai";
+	const MEMORY_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+	function synapDescriptor(settings: Record<string, unknown> = {}): MemorySourceDescriptor {
+		return {
+			type: "synap",
+			id: "memory:synap",
+			settings: { url: BASE, ...settings },
+			secretRef: "vault-1",
+			name: "synap",
+			projectId: "proj-1",
+		};
+	}
+
+	function call(index: number) {
+		const [url, options] = mockSafeFetch.mock.calls[index];
+		return {
+			url: String(url),
+			method: options.method,
+			headers: options.headers,
+			retry: options.retry,
+			allowHttp: options.allowHttp,
+			body: options.body === undefined ? undefined : JSON.parse(options.body),
+		};
+	}
+
+	function hit(extra: Record<string, unknown> = {}) {
+		return {
+			id: MEMORY_ID,
+			content: "Ada prefers tea",
+			confidence: 0.9,
+			source: "memory",
+			category: "preferences",
+			metadata: { rank_score: 0.82 },
+			said_at: "2026-09-01",
+			source_document_id: "doc-1",
+			...extra,
+		};
+	}
+
+	function memoryRow(extra: Record<string, unknown> = {}) {
+		return {
+			memory_id: MEMORY_ID,
+			memory_type: "preference",
+			content: "Ada prefers tea",
+			confidence: 0.9,
+			category: "drinks",
+			subcategory: "hot",
+			created_at: "2026-09-01T00:00:00Z",
+			updated_at: "2026-09-02T00:00:00Z",
+			source_document_id: "doc-1",
+			...extra,
+		};
+	}
+
+	it("describes an instance-key config with user and customer filters and no listing", () => {
+		const described = synapAdapterFactory.describe();
+		expect(described.type).toBe("synap");
+		expect(described.displayName).toBe("Synap by Maximem");
+		expect(described.description).toContain("Synap by Maximem");
+		expect(described.capabilities).toEqual({
+			add: true,
+			search: true,
+			get: true,
+			list: false,
+			update: true,
+			delete: true,
+			feedback: false,
+		});
+		expect(described.configFields.map((field) => field.key)).toEqual(
+			expect.arrayContaining(["url", "apiKey"])
+		);
+		expect(described.configFields.find((field) => field.key === "url")?.defaultValue).toBe(BASE);
+		expect(described.configFields.find((field) => field.key === "allowHttp")?.defaultValue).toBe(
+			false
+		);
+		expect(described.filterFields).toEqual([
+			expect.objectContaining({ key: "userId", label: "User" }),
+			expect.objectContaining({ key: "agentId", label: "Customer" }),
+		]);
+		expect(described.filterFields?.some((field) => field.required)).toBe(false);
+		expect(described.authStyle).toBe("api-key");
+		expect(described.docsUrl).toBe("https://docs.maximem.ai");
+		const adapter = new SynapAdapter(synapDescriptor());
+		expect("graph" in adapter).toBe(false);
+		expect("listPage" in adapter).toBe(false);
+	});
+
+	it("falls back to the hosted URL when none is configured", async () => {
+		mockSafeFetch.mockResolvedValue({ instance_id: "inst_1" });
+		await new SynapAdapter(synapDescriptor({ url: "" })).healthCheck();
+		expect(call(0).url).toBe(`${BASE}/api/v1/auth/whoami`);
+	});
+
+	describe("plain HTTP", () => {
+		it("sends the key over HTTPS only unless the connector opts in", async () => {
+			mockSafeFetch.mockResolvedValue({ instance_id: "inst_1" });
+			const url = "http://synap.internal:8000";
+			await new SynapAdapter(synapDescriptor({ url })).healthCheck();
+			await new SynapAdapter(synapDescriptor({ url, allowHttp: false })).healthCheck();
+			await new SynapAdapter(synapDescriptor({ url, allowHttp: "false" })).healthCheck();
+			expect(call(0).allowHttp).toBe(false);
+			expect(call(1).allowHttp).toBe(false);
+			expect(call(2).allowHttp).toBe(false);
+			await new SynapAdapter(synapDescriptor({ url, allowHttp: true })).healthCheck();
+			expect(call(3).allowHttp).toBe(true);
+		});
+
+		it("applies the same rule to search and writes", async () => {
+			mockSafeFetch.mockResolvedValue({ context: { items: [] } });
+			await new SynapAdapter(synapDescriptor()).search({ query: "tea" });
+			expect(call(0).allowHttp).toBe(false);
+		});
+	});
+
+	describe("healthCheck", () => {
+		it("calls whoami with a bearer key and reads nothing else", async () => {
+			mockSafeFetch.mockResolvedValue({
+				client_id: "cli_1",
+				instance_id: "inst_1",
+				credential_id: "cred_1",
+			});
+			const adapter = new SynapAdapter(synapDescriptor());
+			await expect(adapter.healthCheck()).resolves.toEqual(
+				expect.objectContaining({ ok: true })
+			);
+			expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+			const request = call(0);
+			expect(request.method).toBe("GET");
+			expect(request.url).toBe(`${BASE}/api/v1/auth/whoami`);
+			expect(request.headers.Authorization).toBe("Bearer secret-key");
+		});
+
+		it("explains a rejected key and passes other errors through", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(401, "Invalid credentials"));
+			await expect(adapter.healthCheck()).resolves.toMatchObject({
+				ok: false,
+				message: expect.stringContaining("rejected the API key"),
+			});
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(429, "trial_limit_reached"));
+			await expect(adapter.healthCheck()).resolves.toMatchObject({
+				ok: false,
+				message: "trial_limit_reached",
+			});
+		});
+
+		it("fails when the endpoint answers something that is not Synap", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockResolvedValueOnce("<html>login</html>");
+			await expect(adapter.healthCheck()).resolves.toMatchObject({
+				ok: false,
+				message: expect.stringContaining("could not read"),
+			});
+			mockSafeFetch.mockResolvedValueOnce({ status: "ok" });
+			await expect(adapter.healthCheck()).resolves.toMatchObject({ ok: false });
+		});
+
+		it("omits the auth header when the secret has no usable value", async () => {
+			(resolveSourceSecret as jest.Mock).mockResolvedValueOnce({ raw: "", credentials: {} });
+			mockSafeFetch.mockResolvedValue({ instance_id: "inst_1" });
+			await new SynapAdapter(synapDescriptor()).healthCheck();
+			expect(call(0).headers.Authorization).toBeUndefined();
+		});
+	});
+
+	describe("add", () => {
+		it("queues a document for a user and returns the ingestion, not a memory", async () => {
+			mockSafeFetch.mockResolvedValueOnce({
+				ingestion_id: "ing-1",
+				document_id: "doc-9",
+				status: "queued",
+				queued_at: "2026-09-01T00:00:00Z",
+			});
+			const records = await new SynapAdapter(synapDescriptor()).add({
+				content: "Ada prefers tea",
+				userId: "ada",
+			});
+			const request = call(0);
+			expect(request.method).toBe("POST");
+			expect(request.url).toBe(`${BASE}/api/v1/memories/create`);
+			expect(request.body).toEqual({ document: "Ada prefers tea", user_id: "ada" });
+			expect(request.retry).toBe(false);
+			expect(records).toEqual([
+				expect.objectContaining({
+					id: "ingestion:ing-1",
+					content: "Ada prefers tea",
+					userId: "ada",
+					createdAt: "2026-09-01T00:00:00Z",
+					metadata: {
+						synap: {
+							kind: "ingestion",
+							ingestion_id: "ing-1",
+							document_id: "doc-9",
+							status: "queued",
+						},
+					},
+				}),
+			]);
+		});
+
+		it("sends the customer, caller metadata, and joins messages when there is no content", async () => {
+			mockSafeFetch.mockResolvedValueOnce({ ingestion_id: "ing-2", status: "queued" });
+			const records = await new SynapAdapter(synapDescriptor()).add({
+				messages: [
+					{ role: "user", content: "I moved to Oslo" },
+					{ role: "assistant", content: "Noted" },
+				],
+				userId: "ada",
+				agentId: "acme",
+				metadata: { channel: "chat" },
+			});
+			expect(call(0).body).toEqual({
+				document: "I moved to Oslo\nNoted",
+				user_id: "ada",
+				customer_id: "acme",
+				metadata: { channel: "chat" },
+			});
+			expect(records[0]).toMatchObject({ userId: "ada", agentId: "acme" });
+			expect(records[0].metadata).toMatchObject({ channel: "chat" });
+		});
+
+		it("writes at client scope when no user or customer is given", async () => {
+			mockSafeFetch.mockResolvedValueOnce({ ingestion_id: "ing-3", status: "queued" });
+			await new SynapAdapter(synapDescriptor()).add({ content: "Company policy" });
+			expect(call(0).body).toEqual({ document: "Company policy" });
+		});
+
+		it("requires content and refuses an ingestion Synap marked failed", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			await expect(adapter.add({ content: "   " })).rejects.toThrow("content");
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+			mockSafeFetch.mockResolvedValueOnce({
+				ingestion_id: "ing-4",
+				status: "failed",
+				error_message: "document too large",
+			});
+			await expect(adapter.add({ content: "x" })).rejects.toThrow("document too large");
+			mockSafeFetch.mockResolvedValueOnce({ ingestion_id: "ing-5", status: "failed" });
+			await expect(adapter.add({ content: "x" })).rejects.toThrow("marked the ingestion as failed");
+		});
+
+		it("rejects an unreadable response and surfaces the server's scope error", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockResolvedValueOnce({ status: "queued" });
+			await expect(adapter.add({ content: "x" })).rejects.toThrow("could not read");
+			mockSafeFetch.mockResolvedValueOnce("ok");
+			await expect(adapter.add({ content: "x" })).rejects.toThrow("could not read");
+			mockSafeFetch.mockRejectedValueOnce(
+				new SourceResponseError(400, "customer_id is required on a B2B instance")
+			);
+			await expect(adapter.add({ content: "x", userId: "ada" })).rejects.toThrow(
+				"customer_id is required"
+			);
+		});
+	});
+
+	describe("search", () => {
+		it("searches at user scope and keeps the ranked order and score", async () => {
+			mockSafeFetch.mockResolvedValueOnce({
+				context: {
+					items: [
+						hit(),
+						hit({
+							id: "2",
+							content: "Ada lives in Oslo",
+							category: "facts",
+							metadata: { rank_score: 0.4 },
+						}),
+					],
+				},
+			});
+			const records = await new SynapAdapter(synapDescriptor()).search({
+				query: "  tea  ",
+				userId: "ada",
+				limit: 5,
+			});
+			const request = call(0);
+			expect(request.method).toBe("POST");
+			expect(request.url).toBe(`${BASE}/v1/context/user/fetch`);
+			expect(request.retry).toBe(false);
+			expect(request.body).toEqual({
+				search_query: ["tea"],
+				max_results: 5,
+				response_shape: "ranked",
+				user_id: "ada",
+			});
+			expect(records.map((record) => record.id)).toEqual([MEMORY_ID, "2"]);
+			expect(records[0]).toMatchObject({
+				content: "Ada prefers tea",
+				userId: "ada",
+				score: 0.82,
+				categories: ["preferences"],
+				metadata: {
+					rank_score: 0.82,
+					source: "memory",
+					source_document_id: "doc-1",
+					said_at: "2026-09-01",
+				},
+			});
+			expect(records[0].createdAt).toBeUndefined();
+		});
+
+		it("sends the customer with the user, and a customer alone reads the customer route", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockResolvedValue({ context: { items: [] } });
+			await adapter.search({ query: "tea", userId: "ada", agentId: "acme" });
+			expect(call(0).url).toBe(`${BASE}/v1/context/user/fetch`);
+			expect(call(0).body).toMatchObject({ user_id: "ada", customer_id: "acme", max_results: 10 });
+			await adapter.search({ query: "tea", agentId: "acme" });
+			expect(call(1).url).toBe(`${BASE}/v1/context/customer/fetch`);
+			expect(call(1).body).toMatchObject({ customer_id: "acme" });
+			expect(call(1).body.user_id).toBeUndefined();
+		});
+
+		it("reads the whole client when no scope is named", async () => {
+			mockSafeFetch.mockResolvedValueOnce({ context: { items: [hit()] } });
+			const records = await new SynapAdapter(synapDescriptor()).search({ query: "tea" });
+			expect(call(0).url).toBe(`${BASE}/v1/context/client/fetch`);
+			expect(call(0).body).toEqual({
+				search_query: ["tea"],
+				max_results: 10,
+				response_shape: "ranked",
+			});
+			expect(records[0].userId).toBeUndefined();
+			expect(records[0].agentId).toBeUndefined();
+		});
+
+		it("flattens the by-type answer an older server returns", async () => {
+			mockSafeFetch.mockResolvedValueOnce({
+				context: {
+					facts: [hit({ id: "f1", category: "facts", metadata: {} })],
+					preferences: [hit({ id: "p1", metadata: {} })],
+					episodes: [],
+					passages: [{ id: "ps1", content: "A passage", category: "", metadata: {} }],
+				},
+			});
+			const records = await new SynapAdapter(synapDescriptor()).search({
+				query: "tea",
+				userId: "ada",
+			});
+			expect(records.map((record) => record.id)).toEqual(["f1", "p1", "ps1"]);
+			expect(records.every((record) => record.score === undefined)).toBe(true);
+			expect(records[2].categories).toBeUndefined();
+		});
+
+		it("drops unreadable hits and caps the result at the limit", async () => {
+			mockSafeFetch.mockResolvedValueOnce({
+				context: {
+					items: [hit({ id: "a" }), { id: "no-content" }, { content: "no id" }, hit({ id: "b" }), hit({ id: "c" })],
+				},
+			});
+			const records = await new SynapAdapter(synapDescriptor()).search({
+				query: "tea",
+				userId: "ada",
+				limit: 2,
+			});
+			expect(records.map((record) => record.id)).toEqual(["a", "b"]);
+		});
+
+		it("returns nothing for an empty context and rejects a non-object body", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockResolvedValueOnce({ context: {} });
+			await expect(adapter.search({ query: "tea", userId: "ada" })).resolves.toEqual([]);
+			mockSafeFetch.mockResolvedValueOnce("<html></html>");
+			await expect(adapter.search({ query: "tea", userId: "ada" })).rejects.toThrow(
+				"could not read"
+			);
+		});
+
+		it("requires a query and passes server errors through", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			await expect(adapter.search({ query: "  " })).rejects.toThrow("query");
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(402, "insufficient_credits"));
+			await expect(adapter.search({ query: "tea", userId: "ada" })).rejects.toMatchObject({
+				status: 402,
+			});
+		});
+	});
+
+	describe("get", () => {
+		it("reads one memory by id", async () => {
+			mockSafeFetch.mockResolvedValueOnce(memoryRow());
+			const record = await new SynapAdapter(synapDescriptor()).get(MEMORY_ID);
+			const request = call(0);
+			expect(request.method).toBe("GET");
+			expect(request.url).toBe(`${BASE}/api/v1/memories/${MEMORY_ID}`);
+			expect(record).toMatchObject({
+				id: MEMORY_ID,
+				content: "Ada prefers tea",
+				categories: ["drinks"],
+				createdAt: "2026-09-01T00:00:00Z",
+				updatedAt: "2026-09-02T00:00:00Z",
+				metadata: {
+					memory_type: "preference",
+					confidence: 0.9,
+					subcategory: "hot",
+					source_document_id: "doc-1",
+				},
+			});
+		});
+
+		it("keeps caller metadata and lets Synap's own fields win", async () => {
+			mockSafeFetch.mockResolvedValueOnce(
+				memoryRow({
+					metadata: { team: "growth", confidence: "caller", source_document_id: "caller-doc" },
+				})
+			);
+			const record = await new SynapAdapter(synapDescriptor()).get(MEMORY_ID);
+			expect(record?.metadata).toEqual({
+				team: "growth",
+				memory_type: "preference",
+				confidence: 0.9,
+				subcategory: "hot",
+				source_document_id: "doc-1",
+			});
+		});
+
+		it("ignores metadata that is not an object", async () => {
+			mockSafeFetch.mockResolvedValueOnce(memoryRow({ metadata: "nope" }));
+			const record = await new SynapAdapter(synapDescriptor()).get(MEMORY_ID);
+			expect(record?.metadata).toEqual(expect.objectContaining({ memory_type: "preference" }));
+			expect(record?.metadata).not.toHaveProperty("0");
+		});
+
+		it("returns null for a memory Synap cannot find or an id that is not a memory", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(404, "Memory not found"));
+			await expect(adapter.get(MEMORY_ID)).resolves.toBeNull();
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(400, "Invalid memory_id format"));
+			await expect(adapter.get("passage-1")).resolves.toBeNull();
+		});
+
+		it("does not look up a queued ingestion or an empty id", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			await expect(adapter.get("ingestion:ing-1")).resolves.toBeNull();
+			await expect(adapter.get("  ")).resolves.toBeNull();
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+		});
+
+		it("surfaces other errors and unreadable bodies", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(500, "boom"));
+			await expect(adapter.get(MEMORY_ID)).rejects.toMatchObject({ status: 500 });
+			mockSafeFetch.mockResolvedValueOnce("nope");
+			await expect(adapter.get(MEMORY_ID)).rejects.toThrow("could not read");
+			mockSafeFetch.mockResolvedValueOnce({ memory_id: MEMORY_ID });
+			await expect(adapter.get(MEMORY_ID)).resolves.toBeNull();
+		});
+	});
+
+	describe("update", () => {
+		it("replaces the text and returns the stored memory", async () => {
+			mockSafeFetch.mockResolvedValueOnce(memoryRow({ content: "Ada prefers coffee" }));
+			const record = await new SynapAdapter(synapDescriptor()).update(MEMORY_ID, {
+				content: " Ada prefers coffee ",
+				metadata: { ignored: true },
+			});
+			const request = call(0);
+			expect(request.method).toBe("PATCH");
+			expect(request.url).toBe(`${BASE}/api/v1/memories/${MEMORY_ID}`);
+			expect(request.body).toEqual({ document: "Ada prefers coffee", merge_strategy: "replace" });
+			expect(request.retry).toBe(false);
+			expect(record.content).toBe("Ada prefers coffee");
+		});
+
+		it("reports a missing memory and refuses a queued ingestion", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(404, "Memory not found"));
+			await expect(adapter.update(MEMORY_ID, { content: "x" })).rejects.toThrow("could not be found");
+			await expect(adapter.update("ingestion:ing-1", { content: "x" })).rejects.toThrow(
+				"could not be found"
+			);
+			expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+		});
+
+		it("requires content and surfaces other errors", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			await expect(adapter.update(MEMORY_ID, { content: "  " })).rejects.toThrow("content");
+			expect(mockSafeFetch).not.toHaveBeenCalled();
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(403, "read-only key"));
+			await expect(adapter.update(MEMORY_ID, { content: "x" })).rejects.toMatchObject({
+				status: 403,
+			});
+			mockSafeFetch.mockResolvedValueOnce({ memory_id: MEMORY_ID });
+			await expect(adapter.update(MEMORY_ID, { content: "x" })).rejects.toThrow("could not read");
+		});
+	});
+
+	describe("delete", () => {
+		it("deletes one memory by id without retrying", async () => {
+			mockSafeFetch.mockResolvedValueOnce({
+				memory_id: MEMORY_ID,
+				status: "pending_purge",
+				still_present_in: [],
+			});
+			await expect(new SynapAdapter(synapDescriptor()).delete(MEMORY_ID)).resolves.toBeUndefined();
+			const request = call(0);
+			expect(request.method).toBe("DELETE");
+			expect(request.url).toBe(`${BASE}/api/v1/memories/${MEMORY_ID}`);
+			expect(request.retry).toBe(false);
+		});
+
+		it("fails when Synap could not clear every store, naming them", async () => {
+			mockSafeFetch.mockResolvedValueOnce({
+				memory_id: MEMORY_ID,
+				status: "partial",
+				still_present_in: ["search index", "cache"],
+			});
+			await expect(new SynapAdapter(synapDescriptor()).delete(MEMORY_ID)).rejects.toThrow(
+				"search index, cache"
+			);
+			mockSafeFetch.mockResolvedValueOnce({ memory_id: MEMORY_ID, status: "partial" });
+			await expect(new SynapAdapter(synapDescriptor()).delete(MEMORY_ID)).rejects.toThrow(
+				"could not clear it everywhere"
+			);
+		});
+
+		it("reports a missing memory, refuses a queued ingestion, and surfaces other errors", async () => {
+			const adapter = new SynapAdapter(synapDescriptor());
+			mockSafeFetch.mockRejectedValueOnce(new SourceResponseError(404, "Memory not found"));
+			await expect(adapter.delete(MEMORY_ID)).rejects.toThrow("could not be found");
+			await expect(adapter.delete("ingestion:ing-1")).rejects.toThrow("could not be found");
+			await expect(adapter.delete("")).rejects.toThrow("could not be found");
+			expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+			mockSafeFetch.mockRejectedValueOnce(
+				new SourceResponseError(403, "This key is not allowed to delete memories.")
+			);
+			await expect(adapter.delete(MEMORY_ID)).rejects.toMatchObject({ status: 403 });
+			mockSafeFetch.mockResolvedValueOnce("ok");
+			await expect(adapter.delete(MEMORY_ID)).rejects.toThrow("could not read");
+		});
+	});
+
+	it("does not support list or feedback and has no filters to enumerate", async () => {
+		const adapter = new SynapAdapter(synapDescriptor());
+		expect(adapter.capabilities().list).toBe(false);
+		expect(adapter.capabilities().feedback).toBe(false);
+		await expect(adapter.list({ userId: "ada" })).rejects.toBeInstanceOf(
+			UnsupportedMemoryCapabilityError
+		);
+		await expect(adapter.feedback(MEMORY_ID, { rating: "positive" })).rejects.toBeInstanceOf(
+			UnsupportedMemoryCapabilityError
+		);
+		await expect(adapter.listFilters()).resolves.toEqual({ users: [], sessions: [], agents: [] });
+		expect(mockSafeFetch).not.toHaveBeenCalled();
 	});
 });
