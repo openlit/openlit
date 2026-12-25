@@ -8,9 +8,14 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
+/.e2e-state/
+/.e2e-state.lock
 
 # next.js
 /.next/
+/.next-e2e/
 /out/
 
 # production

@@ -70,6 +70,15 @@ for options, running the UI on its own, and troubleshooting, and
    npm test
    ```
 
+   If you changed the scanner, also run the Playwright end-to-end suite. It
+   starts its own dev server and database, so it does not touch your data.
+   Install the browser once first:
+
+   ```bash
+   npx playwright install chromium
+   npm run test:e2e
+   ```
+
    For the OTLP receiver or the realtime engine (`src/otlp-receiver`,
    `src/engine`):
 
