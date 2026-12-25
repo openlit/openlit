@@ -284,12 +284,14 @@ class AI21Wrapper extends BaseWrapper {
 
     const pricingInfo = OpenlitConfig.pricingInfo || {};
 
-    const cost = OpenLitHelper.getChatModelCost(
-      requestModel,
-      pricingInfo,
-      result.usage.prompt_tokens,
-      result.usage.completion_tokens
-    );
+    // A response without usage must not fail the call: leave the usage and cost attributes unset.
+    const usage = result.usage || {};
+    const inputTokens = usage.prompt_tokens;
+    const outputTokens = usage.completion_tokens;
+    const hasTokens = inputTokens != null || outputTokens != null;
+    const cost = hasTokens
+      ? OpenLitHelper.getChatModelCost(requestModel, pricingInfo, inputTokens ?? 0, outputTokens ?? 0)
+      : undefined;
 
     AI21Wrapper.setBaseSpanAttributes(span, {
       genAIEndpoint,
@@ -303,15 +305,17 @@ class AI21Wrapper extends BaseWrapper {
 
     span.setAttribute(SemanticConvention.GEN_AI_RESPONSE_MODEL, responseModel);
 
-    const inputTokens = result.usage.prompt_tokens;
-    const outputTokens = result.usage.completion_tokens;
-    span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
-    span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    if (inputTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, inputTokens);
+    }
+    if (outputTokens != null) {
+      span.setAttribute(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, outputTokens);
+    }
 
     const cacheReadTokens =
-      Number((result.usage.prompt_tokens_details || {}).cached_tokens) || 0;
+      Number((usage.prompt_tokens_details || {}).cached_tokens) || 0;
     const cacheCreationTokens =
-      Number((result.usage.input_tokens_details || {}).cache_creation_tokens) || 0;
+      Number((usage.input_tokens_details || {}).cache_creation_tokens) || 0;
     if (cacheReadTokens) {
       span.setAttribute(SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, cacheReadTokens);
     }
@@ -419,10 +423,10 @@ class AI21Wrapper extends BaseWrapper {
         [SemanticConvention.GEN_AI_RESPONSE_ID]: result.id,
         [SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON]: [result.choices[0].finish_reason],
         [SemanticConvention.GEN_AI_OUTPUT_TYPE]: outputType,
-        [SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS]: inputTokens,
-        [SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS]: outputTokens,
         ...versionExtras,
       };
+      if (inputTokens != null) eventAttrs[SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS] = inputTokens;
+      if (outputTokens != null) eventAttrs[SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS] = outputTokens;
       if (captureContent) {
         if (inputMessagesJson) eventAttrs[SemanticConvention.GEN_AI_INPUT_MESSAGES] = inputMessagesJson;
         if (systemInstructionsJson)
