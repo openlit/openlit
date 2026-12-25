@@ -26,7 +26,7 @@ from opentelemetry import context as context_api
 from opentelemetry.trace import Status, StatusCode
 from opentelemetry._logs import LogRecord
 from openlit.semcov import SemanticConvention
-from openlit._config import OpenlitConfig
+from openlit._config import OpenlitConfig, normalize_max_content_length
 
 # Shared LangChain/LangGraph message-type → OTel GenAI semantic convention role mapping.
 # Both the LangChain and LangGraph instrumentations use these types; centralising here
@@ -186,6 +186,12 @@ def is_create_agent_active() -> bool:
 # Set up logging
 logger = logging.getLogger(__name__)
 
+# Tracks the last invalid max_content_length value that already produced a
+# warning in truncate_content(), so repeated calls with the same invalid direct
+# assignment do not flood logs.
+_NO_WARNED_LIMIT = object()
+_last_warned_invalid_limit: Any = _NO_WARNED_LIMIT
+
 
 def truncate_content(text):
     """Return *text* as a string, optionally truncated to ``max_content_length``.
@@ -194,20 +200,26 @@ def truncate_content(text):
     When ``OpenlitConfig.max_content_length`` is set to a positive integer,
     the string is truncated to that many characters with ``...`` appended.
     A value of ``0`` or ``-1`` explicitly disables truncation (same as None).
+    Invalid values are ignored with a warning, so content is not truncated.
     """
+
+    global _last_warned_invalid_limit
 
     s = str(text) if text is not None else ""
 
     raw_limit = getattr(OpenlitConfig, "max_content_length", None)
-    if raw_limit is not None:
-        try:
-            limit = int(raw_limit)
-        except (TypeError, ValueError):
-            return s
-        if limit <= 0:
-            return s
-        if len(s) > limit:
-            return s[:limit] + "..."
+    is_new_invalid = (
+        raw_limit is not None and raw_limit is not _last_warned_invalid_limit
+    )
+    limit = normalize_max_content_length(raw_limit, warn=is_new_invalid)
+    if limit is None:
+        _last_warned_invalid_limit = (
+            raw_limit if raw_limit is not None else _NO_WARNED_LIMIT
+        )
+        return s
+    _last_warned_invalid_limit = _NO_WARNED_LIMIT
+    if 0 < limit < len(s):
+        return s[:limit] + "..."
     return s
 
 

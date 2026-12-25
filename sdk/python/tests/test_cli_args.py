@@ -79,3 +79,24 @@ class TestBooleanFlags:
         )
         set_environment_from_cli_args(args)
         assert os.environ[CAPTURE_ENV_VAR] == "true"
+
+
+class TestIntegerFlags:
+    def test_integer_flag_parses_as_int(self, monkeypatch):
+        args, _ = parse(
+            monkeypatch, ["--max_content_length", "10", "python", "app.py"]
+        )
+        assert args.max_content_length == 10
+
+    def test_invalid_integer_flag_rejected(self, monkeypatch):
+        with pytest.raises(SystemExit):
+            parse(monkeypatch, ["--max_content_length", "10x", "python", "app.py"])
+
+    def test_integer_flag_is_exported(self, monkeypatch):
+        monkeypatch.delenv("OPENLIT_MAX_CONTENT_LENGTH", raising=False)
+        args, _ = parse(
+            monkeypatch, ["--max_content_length", "10", "python", "app.py"]
+        )
+        set_environment_from_cli_args(args)
+        assert os.environ["OPENLIT_MAX_CONTENT_LENGTH"] == "10"
+        monkeypatch.delenv("OPENLIT_MAX_CONTENT_LENGTH", raising=False)

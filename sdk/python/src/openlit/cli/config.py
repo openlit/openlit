@@ -155,6 +155,15 @@ def parse_env_value(param_name: str, env_value: str) -> Any:
 
     if cli_type == bool:
         return env_value.lower() in {"true", "1", "yes"}
+    elif cli_type == int:
+        try:
+            return int(env_value)
+        except (TypeError, ValueError):
+            env_var = config.get("env_var", param_name)
+            logger.warning(
+                "Ignoring %s: expected an integer, got %r", env_var, env_value
+            )
+            return None
     elif parser == "json":
         try:
             import json
@@ -204,9 +213,16 @@ def build_config_from_environment() -> Dict[str, Any]:
         if not env_var:
             continue
 
-        if env_value := os.environ.get(env_var):
-            parsed_value = parse_env_value(param_name, env_value)
-            if parsed_value is not None:
-                config[param_name] = parsed_value
+        env_value = os.environ.get(env_var)
+        if env_value is None:
+            continue
+        # An empty integer value is invalid and should warn; for other
+        # parameters keep treating empty env vars as unset.
+        if env_value == "" and param_config.get("cli_type") is not int:
+            continue
+
+        parsed_value = parse_env_value(param_name, env_value)
+        if parsed_value is not None:
+            config[param_name] = parsed_value
 
     return config
