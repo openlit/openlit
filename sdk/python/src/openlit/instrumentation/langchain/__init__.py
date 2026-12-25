@@ -32,6 +32,51 @@ logger = logging.getLogger(__name__)
 _instruments = ("langchain-core >= 0.1.20",)
 
 
+def _set_reasoning_tokens(scope, response):
+    """Only pair a message's reasoning breakdown with its own output total."""
+    generations = response.generations
+    if not generations or len(generations) != 1 or len(generations[0]) != 1:
+        return
+    generation = generations[0][0]
+    message = getattr(generation, "message", None)
+    usage = getattr(message, "usage_metadata", None)
+    if (
+        not isinstance(usage, dict)
+        or not isinstance(scope._output_tokens, int)
+        or usage.get("output_tokens") != scope._output_tokens
+    ):
+        return
+
+    # Total selection uses truthy fallbacks. An explicit zero can still conflict
+    # with the message even when it did not replace the span total.
+    output = response.llm_output or {}
+    info = getattr(generation, "generation_info", None) or {}
+    metadata = getattr(message, "response_metadata", None) or {}
+    aliases = ("completion_tokens", "output_tokens")
+    for counts, keys in (
+        (output.get("token_usage"), aliases),
+        (output.get("usage"), aliases),
+        (info.get("usage"), ("output_tokens",)),
+        (metadata.get("token_usage"), aliases),
+        (metadata.get("usage"), ("outputTokens", "output_tokens")),
+        (metadata.get("amazon-bedrock-invocationMetrics"), ("outputTokenCount",)),
+    ):
+        if isinstance(counts, dict) and any(
+            counts.get(key) not in (None, scope._output_tokens) for key in keys
+        ):
+            return
+
+    details = usage.get("output_token_details")
+    reasoning = details.get("reasoning") if isinstance(details, dict) else None
+    scope._reasoning_tokens = (
+        reasoning
+        if isinstance(reasoning, int)
+        and not isinstance(reasoning, bool)
+        and 0 <= reasoning <= scope._output_tokens
+        else None
+    )
+
+
 class SpanHolder:  # pylint: disable=too-many-instance-attributes
     """Container for span and related metadata with performance optimization via __slots__."""
 
@@ -1500,6 +1545,7 @@ def _create_callback_handler_class(
                 scope._tools = holder.tool_calls
                 scope._input_tokens = input_tokens
                 scope._output_tokens = output_tokens
+                _set_reasoning_tokens(scope, response)
                 scope._cache_read_input_tokens = getattr(
                     holder, "cache_read_input_tokens", 0
                 )
