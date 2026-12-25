@@ -136,14 +136,19 @@ func readSessionMeta(path string) (sessionMeta, bool) {
 	return found, ok
 }
 
-// readTokenUsageForTurn scans `path` for the cumulative token-usage
-// snapshots that bracket Codex's `turn_id`. Returns ok=false when:
+// readTokenUsageForTurn scans `path` for the usage belonging to Codex's
+// `turn_id`. A matching `token_usage_record` supplies the turn's usage and
+// can be used even before a final `token_count` is written; otherwise usage is
+// the delta between the cumulative `token_count` snapshots that bracket it.
+// A forked first turn prefers its per-turn record over the cumulative delta.
+// Returns ok=false when:
 //   - `path` or `turnID` are empty
 //   - the transcript can't be opened or never contained the turn
+//   - neither a per-turn record nor a final `token_count` is available
 //   - the delta would be non-positive (defensive guard against
 //     out-of-order rollout writes)
-//   - a forked first turn has neither a per-turn usage record nor a
-//     pre-model baseline to distinguish its usage from inherited totals
+//   - a forked or earlier turn has no readable baseline and no per-turn
+//     record, since the cumulative total includes usage from outside this turn
 //
 // On success the returned snapshot's `TurnUsage` is the per-turn delta
 // suitable for emitting as `gen_ai.usage.input_tokens`,
@@ -235,13 +240,16 @@ func readTokenUsageForTurn(path, turnID string) (codexTokenSnapshot, bool) {
 		}
 		return false, nil
 	})
-	if err != nil || !targetStarted || !haveFinal {
+	useTurnUsageRecord := haveTurnUsage && hasPositiveCodexUsage(turnUsageRecord) &&
+		(!haveFinal || (forkedSession && targetIsFirstTurn))
+	if err != nil || !targetStarted || (!haveFinal && !useTurnUsageRecord) {
 		return codexTokenSnapshot{}, false
 	}
-	useTurnUsageRecord := forkedSession && targetIsFirstTurn && haveTurnUsage &&
-		hasPositiveCodexUsage(turnUsageRecord)
-	if !haveBaseline {
-		if !targetIsFirstTurn || (forkedSession && !useTurnUsageRecord) {
+	if !haveBaseline && !useTurnUsageRecord {
+		if !targetIsFirstTurn || forkedSession {
+			if forkedSession {
+				fmt.Fprintf(os.Stderr, "openlit codex: no usage for forked turn %s: no per-turn record or baseline\n", turnID)
+			}
 			return codexTokenSnapshot{}, false
 		}
 		baseline = codexTokenUsage{}
