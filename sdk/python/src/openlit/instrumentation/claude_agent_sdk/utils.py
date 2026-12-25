@@ -14,6 +14,8 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    get_cache_creation_1h_tokens,
+    set_span_cost,
     common_framework_span_attributes,
     get_chat_model_cost,
     get_server_address_for_provider,
@@ -334,8 +336,9 @@ def set_chat_span_attributes(
             output_tokens,
             cache_read_tokens=cache_read_tokens,
             cache_creation_tokens=cache_creation_tokens,
+            cache_creation_1h_tokens=get_cache_creation_1h_tokens(usage) or 0,
         )
-        span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+        set_span_cost(span, cost)
 
         output_messages = None
         if capture_message_content:
@@ -447,6 +450,7 @@ def _calculate_cost(
     output_tokens,
     cache_read_tokens=0,
     cache_creation_tokens=0,
+    cache_creation_1h_tokens=0,
 ):
     """Estimate cost using the shared OpenLIT pricing helper.
 
@@ -465,6 +469,7 @@ def _calculate_cost(
         output_tokens,
         cache_read_tokens=cache_read_tokens or 0,
         cache_creation_tokens=cache_creation_tokens or 0,
+        cache_creation_1h_tokens=cache_creation_1h_tokens or 0,
         prompt_tokens_include_cache=True,
     )
 
@@ -550,7 +555,7 @@ def process_result_message(span, message, capture_message_content):
         cost = getattr(message, "total_cost_usd", None)
         if cost is not None:
             try:
-                span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, float(cost))
+                set_span_cost(span, float(cost))
             except (TypeError, ValueError):
                 pass
 
@@ -594,6 +599,11 @@ def process_result_message(span, message, capture_message_content):
 
         if capture_message_content:
             result = getattr(message, "result", None)
+            if not result:
+                structured_output = getattr(message, "structured_output", None)
+                if structured_output is not None:
+                    result = json.dumps(structured_output, ensure_ascii=False)
+
             if result:
                 span.set_attribute(
                     SemanticConvention.GEN_AI_OUTPUT_MESSAGES,

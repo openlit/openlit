@@ -85,3 +85,38 @@ def test_cost_uses_requested_count_when_response_has_no_data():
 def test_empty_response_costs_nothing():
     attributes, _ = _run(0, n=3)
     assert attributes[SemanticConvention.GEN_AI_USAGE_COST] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("host", ["api.minimax.io", "api.minimax.cn"])
+@pytest.mark.parametrize("with_successes", [True, False])
+def test_image_results_charge_successes(host, with_successes):
+    model = "MiniMax-H3-Image"
+    span = _Span()
+    metrics = {
+        "genai_client_operation_duration": MagicMock(),
+        "genai_cost": MagicMock(),
+    }
+    images = [Image(error={"code": 1026, "message": "Image generation failed"})]
+    if with_successes:
+        images.extend([Image(url="https://example.com/result.png"), Image(b64_json="aW1hZ2U=")])
+    response = ImagesResponse(created=1700000000, data=images)
+    expected_cost = 0.20 if with_successes else 0.0
+    process_image_response(
+        response=response,
+        request_model=model,
+        pricing_info={"images": {model: {"standard": {"1024x1024": 0.10}}}},
+        server_port=443,
+        server_address=host,
+        environment="test",
+        application_name="test",
+        metrics=metrics,
+        start_time=0.0,
+        end_time=1.0,
+        span=span,
+        n=len(images),
+    )
+    assert span.attributes[SemanticConvention.GEN_AI_USAGE_COST] == pytest.approx(expected_cost)
+    assert span.attributes[SemanticConvention.GEN_AI_PROVIDER_NAME] == "minimax"
+    cost, labels = metrics["genai_cost"].record.call_args.args
+    assert cost == pytest.approx(expected_cost)
+    assert labels[SemanticConvention.GEN_AI_PROVIDER_NAME] == "minimax"

@@ -13,6 +13,34 @@ describe('buildHierarchy', () => {
     expect(result.children).toHaveLength(0);
   });
 
+  it('links a span exported twice only once', () => {
+    const data = [
+      { SpanId: 'root', ParentSpanId: '', TraceId: 't1' },
+      { SpanId: 'child', ParentSpanId: 'root', TraceId: 't1', copy: 1 },
+      { SpanId: 'child', ParentSpanId: 'root', TraceId: 't1', copy: 2 },
+      { SpanId: 'grandchild', ParentSpanId: 'child', TraceId: 't1' },
+    ];
+    const result = buildHierarchy(data) as any;
+    expect(result.SpanId).toBe('root');
+    expect(result.children).toHaveLength(1);
+    expect(result.children[0].copy).toBe(1);
+    expect(result.children[0].children.map((c: any) => c.SpanId)).toEqual(['grandchild']);
+  });
+
+  it('does not make a duplicated root its own child', () => {
+    const data = [
+      { SpanId: 'root', ParentSpanId: '', TraceId: 't1' },
+      { SpanId: 'root', ParentSpanId: '', TraceId: 't1' },
+      { SpanId: 'child', ParentSpanId: 'root', TraceId: 't1' },
+    ];
+    const result = buildHierarchy(data) as any;
+    expect(result.SpanId).toBe('root');
+    expect(result.children.map((c: any) => c.SpanId)).toEqual(['child']);
+    expect(result.children).not.toContain(result);
+    // A cycle would make this throw.
+    expect(() => JSON.stringify(result)).not.toThrow();
+  });
+
   it('builds a parent-child hierarchy', () => {
     const data = [
       { SpanId: 'root', ParentSpanId: '' },

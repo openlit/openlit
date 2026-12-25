@@ -157,6 +157,19 @@ describe("ClickHouseAdapter", () => {
 		expect(dbId).toBe("db-1");
 	});
 
+	it("getTraceSpans and getSpansBySession return each span once", async () => {
+		mockDataCollector.mockResolvedValue({ data: [] });
+		await adapter.getTraceSpans("t1");
+		await adapter.getSpansBySession("sess-1");
+		for (const [args] of mockDataCollector.mock.calls) {
+			const sql = (args as { query: string }).query;
+			// The richest copy wins; rows without a SpanId are all kept.
+			expect(sql).toMatch(
+				/ORDER BY Timestamp ASC, length\(SpanAttributes\) DESC, \(StatusCode IN [^)]+\)\) DESC, Duration DESC, cityHash64\([^)]+\) DESC\s+LIMIT 1 BY TraceId, if\(empty\(SpanId\), toString\(generateUUIDv4\(\)\), SpanId\)\s+LIMIT 5000/
+			);
+		}
+	});
+
 	it("getTraceSpans stays unbounded when the trace time is unknown", async () => {
 		mockDataCollector.mockResolvedValue({ data: [] });
 		await adapter.getTraceSpans("t1");
