@@ -648,6 +648,8 @@ def wrap_add_node(
     import inspect
     from functools import wraps
 
+    from langgraph.errors import GraphBubbleUp
+
     def wrapper(wrapped, instance, args, kwargs):
         if context_api.get_value(context_api._SUPPRESS_INSTRUMENTATION_KEY):
             return wrapped(*args, **kwargs)
@@ -680,7 +682,10 @@ def wrap_add_node(
 
                     span_name = f"invoke_agent {node_name}"
                     with tracer.start_as_current_span(
-                        span_name, kind=SpanKind.INTERNAL
+                        span_name,
+                        kind=SpanKind.INTERNAL,
+                        record_exception=False,
+                        set_status_on_exception=False,
                     ) as span:
                         start_time = time.time()
                         span.set_attribute(
@@ -740,6 +745,9 @@ def wrap_add_node(
                             span.set_status(Status(StatusCode.OK))
                             return result
 
+                        except GraphBubbleUp:
+                            # Interrupts and Command.PARENT handoffs are control flow, not errors.
+                            raise
                         except Exception as e:
                             handle_exception(span, e)
                             raise
@@ -755,7 +763,10 @@ def wrap_add_node(
 
                     span_name = f"invoke_agent {node_name}"
                     with tracer.start_as_current_span(
-                        span_name, kind=SpanKind.INTERNAL
+                        span_name,
+                        kind=SpanKind.INTERNAL,
+                        record_exception=False,
+                        set_status_on_exception=False,
                     ) as span:
                         start_time = time.time()
                         span.set_attribute(
@@ -813,6 +824,9 @@ def wrap_add_node(
                             span.set_status(Status(StatusCode.OK))
                             return result
 
+                        except GraphBubbleUp:
+                            # Interrupts and Command.PARENT handoffs are control flow, not errors.
+                            raise
                         except Exception as e:
                             handle_exception(span, e)
                             raise
