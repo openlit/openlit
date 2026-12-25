@@ -67,22 +67,32 @@ def _validate_json_schema(
                 f"got {type(data).__name__}"
             )
 
-    has_object_keywords = "properties" in schema or "required" in schema
-    if (
-        "object" in types or (schema_type is None and has_object_keywords)
-    ) and isinstance(data, dict):
-        for field_name in schema.get("required", []):
-            if field_name not in data:
-                return f"Missing required field '{field_name}' at {path or 'root'}"
+    # JSON Schema applies the object and array keywords to any value of the matching
+    # shape, whether or not the schema also names that type. A schema written as
+    # ``{"properties": ..., "required": [...]}`` with no ``type`` is still an object
+    # schema, so gating these checks on the declared type let such a schema pass
+    # anything through.
+    if isinstance(data, dict) and (
+        "object" in types or "properties" in schema or "required" in schema
+    ):
+        # A keyword with an unexpected shape is skipped rather than raising: the guard
+        # reports on the model's output, and a malformed schema must not turn that into
+        # an exception for the caller.
+        required = schema.get("required")
+        if isinstance(required, list):
+            for field_name in required:
+                if field_name not in data:
+                    return f"Missing required field '{field_name}' at {path or 'root'}"
 
-        properties = schema.get("properties", {})
-        for prop_name, prop_schema in properties.items():
-            if prop_name in data:
-                err = _validate_json_schema(
-                    data[prop_name], prop_schema, f"{path}.{prop_name}"
-                )
-                if err:
-                    return err
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            for prop_name, prop_schema in properties.items():
+                if prop_name in data and isinstance(prop_schema, dict):
+                    err = _validate_json_schema(
+                        data[prop_name], prop_schema, f"{path}.{prop_name}"
+                    )
+                    if err:
+                        return err
 
     if isinstance(data, list) and ("array" in types or "items" in schema):
         items_schema = schema.get("items")
