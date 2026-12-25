@@ -475,6 +475,48 @@ def _fallback_chat_pricing(model):
     return model_pricing
 
 
+def _is_finite_pricing_number(value):
+    """Return True for finite, non-boolean int/float values that fit in a float."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _apply_long_context_pricing(model_pricing, total_prompt_tokens):
+    """
+    Overlay a model's optional ``longContext`` rates when a request exceeds its threshold.
+
+    Malformed long-context metadata (missing/boolean/non-numeric/oversized
+    threshold, or negative/non-numeric/oversized rate fields) is ignored so bad
+    pricing data falls back to the base rates instead of raising inside live
+    tracing.
+    """
+
+    long_context = model_pricing.get("longContext")
+    if not isinstance(long_context, dict):
+        return model_pricing
+
+    threshold = long_context.get("threshold")
+    if (
+        not _is_finite_pricing_number(threshold)
+        or threshold <= 0
+        or total_prompt_tokens <= threshold
+    ):
+        return model_pricing
+
+    for key, value in long_context.items():
+        if key == "threshold" or not key.endswith("Price"):
+            continue
+        if not _is_finite_pricing_number(value) or value < 0:
+            return model_pricing
+
+    return {**model_pricing, **long_context}
+
+
 def get_chat_model_cost(
     model,
     pricing_info,
@@ -486,6 +528,14 @@ def get_chat_model_cost(
 ):
     """
     Retrieve the cost of processing for a given model based on prompt and tokens.
+
+    Long-context pricing:
+        When the model's pricing entry defines ``longContext`` with a positive
+        numeric ``threshold`` and numeric rate overrides, requests whose total
+        prompt length exceeds the threshold are billed at those long-context
+        rates. The total prompt length always includes cache read and creation
+        tokens (without double-counting them when ``prompt_tokens_include_cache``
+        is ``True``). Missing or malformed metadata falls back to the base rates.
 
     Cache-aware pricing:
         When the model's pricing entry defines ``cacheReadPrice`` /
@@ -527,6 +577,13 @@ def get_chat_model_cost(
 
         cache_read_tokens = cache_read_tokens or 0
         cache_creation_tokens = cache_creation_tokens or 0
+
+        total_prompt_tokens = prompt_tokens
+        if not prompt_tokens_include_cache:
+            total_prompt_tokens += cache_read_tokens + cache_creation_tokens
+        model_pricing = _apply_long_context_pricing(
+            model_pricing, total_prompt_tokens
+        )
 
         billable_prompt_tokens = prompt_tokens
         cache_cost = 0.0
