@@ -4,6 +4,7 @@ Module for monitoring OpenAI API calls.
 
 import time
 import inspect
+from contextlib import suppress
 from functools import wraps
 from opentelemetry import trace as trace_api, context as context_api
 from opentelemetry.trace import SpanKind
@@ -337,11 +338,18 @@ def async_chat_completions(
                             finally:
                                 span.end()
 
+                        async def close_cancelled_response():
+                            # Close failures must not mask the original cancellation.
+                            with suppress(BaseException):
+                                await original_close()
+
                         @wraps(original_parse)
                         async def traced_parse(*parse_args, **parse_kwargs):
                             try:
                                 parsed = await original_parse(*parse_args, **parse_kwargs)
                             except BaseException as exc:
+                                if not isinstance(exc, Exception):
+                                    await close_cancelled_response()
                                 finalize(error=exc)
                                 raise
                             if not finalized:
@@ -353,6 +361,8 @@ def async_chat_completions(
                                     )
                                     finalize(parsed=telemetry_response)
                                 except BaseException as exc:
+                                    if not isinstance(exc, Exception):
+                                        await close_cancelled_response()
                                     finalize(error=exc)
                                     if not isinstance(exc, Exception):
                                         raise
