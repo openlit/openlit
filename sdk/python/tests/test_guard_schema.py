@@ -309,3 +309,24 @@ def test_redact_action_is_rejected():
 
     with pytest.raises(GuardConfigError, match="does not support action='redact'"):
         Schema(action="redact")
+
+
+def test_untyped_object_schema_enforces_required_and_properties():
+    """Object keywords apply when the schema omits an explicit type."""
+    schema = {
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"],
+    }
+    guard = Schema(schema=schema)
+
+    assert guard.evaluate("{}").action == GuardAction.DENY
+    assert guard.evaluate('{"name": 1}').action == GuardAction.DENY
+    assert guard.evaluate('{"name": "ok"}').action == GuardAction.ALLOW
+
+
+def test_untyped_array_schema_enforces_items():
+    """Array item keywords apply when the schema omits an explicit type."""
+    guard = Schema(schema={"items": {"type": "integer"}})
+
+    assert guard.evaluate('[1, "x"]').action == GuardAction.DENY
+    assert guard.evaluate("[1, 2]").action == GuardAction.ALLOW

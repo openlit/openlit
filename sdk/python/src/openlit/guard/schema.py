@@ -67,7 +67,10 @@ def _validate_json_schema(
                 f"got {type(data).__name__}"
             )
 
-    if "object" in types and isinstance(data, dict):
+    has_object_keywords = "properties" in schema or "required" in schema
+    if (
+        "object" in types or (schema_type is None and has_object_keywords)
+    ) and isinstance(data, dict):
         for field_name in schema.get("required", []):
             if field_name not in data:
                 return f"Missing required field '{field_name}' at {path or 'root'}"
