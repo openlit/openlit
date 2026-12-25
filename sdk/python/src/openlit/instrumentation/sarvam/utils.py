@@ -10,6 +10,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from openlit._config import OpenlitConfig
 from openlit.__helpers import (
+    set_span_cost,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
     build_tool_definitions,
@@ -24,6 +25,7 @@ from openlit.__helpers import (
     get_audio_model_cost,
     record_audio_metrics,
     truncate_message_content,
+    truncate_content,
 )
 from openlit.semcov import SemanticConvention
 
@@ -414,7 +416,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         input_tokens + output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -620,8 +622,8 @@ def process_chat_response(
         scope._output_tokens = usage.get("completion_tokens", 0)
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
-    prompt_tokens_details = usage.get("prompt_tokens_details", {})
+    usage = response_dict.get("usage") or {}
+    prompt_tokens_details = usage.get("prompt_tokens_details") or {}
     scope._cache_read_input_tokens = prompt_tokens_details.get("cached_tokens", 0)
     scope._cache_creation_input_tokens = (
         usage.get("cache_creation_input_tokens", 0) or 0
@@ -1020,9 +1022,10 @@ def process_text_to_speech_response(
     )
 
     # Text-to-speech specific attributes (using Sarvam API defaults)
+    # sarvamai >= 0.1.29 takes language_code; older releases took target_language_code
     span.set_attribute(
         SemanticConvention.GEN_AI_REQUEST_TTS_TARGET_LANGUAGE_CODE,
-        kwargs.get("target_language_code", ""),
+        kwargs.get("language_code", kwargs.get("target_language_code", "")),
     )
     span.set_attribute(
         SemanticConvention.GEN_AI_REQUEST_TTS_SPEAKER,
@@ -1058,7 +1061,8 @@ def process_text_to_speech_response(
     # Set content attributes if capture is enabled
     if capture_message_content:
         span.set_attribute(
-            SemanticConvention.GEN_AI_INPUT_MESSAGES, kwargs.get("inputs", "")
+            SemanticConvention.GEN_AI_INPUT_MESSAGES,
+            truncate_content(kwargs.get("text", "")),
         )
 
     span.set_status(Status(StatusCode.OK))
@@ -1066,7 +1070,7 @@ def process_text_to_speech_response(
     # Record metrics for text-to-speech
     if not disable_metrics:
         # Calculate cost based on input text for audio operations
-        input_text = kwargs.get("inputs", "")
+        input_text = kwargs.get("text", "")
         cost = get_audio_model_cost(request_model, pricing_info, input_text)
 
         record_audio_metrics(

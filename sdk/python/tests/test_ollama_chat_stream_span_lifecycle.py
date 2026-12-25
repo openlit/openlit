@@ -8,6 +8,7 @@ on this wrapper.
 
 import asyncio
 import gc
+import json
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -160,6 +161,49 @@ def _async_generator(chunks, box, raise_after=None):
                 yield chunk
 
     return _generate()
+
+
+@pytest.mark.parametrize("async_stream", [False, True])
+def test_chat_stream_traces_tool_calls_from_every_chunk(async_stream):
+    """Keep each call's arguments when the same tool appears in different chunks."""
+    tracer, exporter = _tracer_and_exporter()
+    first = {"function": {"name": "city_temperature", "arguments": {"city": "Oslo"}}}
+    second = {"function": {"name": "city_temperature", "arguments": {"city": "Rome"}}}
+    chunks = [
+        {"message": {"role": "assistant", "tool_calls": [first]}, "done": False},
+        _chunk("Checking both cities."),
+        {"message": {"role": "assistant", "tool_calls": [second]}, "done": False},
+        _stop_chunk(),
+    ]
+    box = {"closed": False}
+    if async_stream:
+        wrapper = _async_wrapper(tracer, capture_message_content=True)
+
+        async def fake_create(*_args, **_kwargs):
+            return _async_generator(chunks, box)
+
+        async def collect():
+            stream = await wrapper(fake_create, object(), [], _chat_kwargs())
+            return [chunk async for chunk in stream]
+
+        returned = asyncio.run(collect())
+    else:
+        wrapper = _sync_wrapper(tracer, capture_message_content=True)
+
+        def fake_create(*_args, **_kwargs):
+            return _sync_generator(chunks, box)
+
+        returned = list(wrapper(fake_create, object(), [], _chat_kwargs()))
+
+    assert returned == chunks
+    assert chunks[0]["message"]["tool_calls"] == [first]
+    [span] = exporter.get_finished_spans()
+    [message] = json.loads(span.attributes["gen_ai.output.messages"])
+    calls = [part for part in message["parts"] if part["type"] == "tool_call"]
+    assert [(part["name"], part["arguments"]) for part in calls] == [
+        ("city_temperature", {"city": "Oslo"}),
+        ("city_temperature", {"city": "Rome"}),
+    ]
 
 
 async def _wait_for_async_close(box):

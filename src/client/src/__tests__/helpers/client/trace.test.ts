@@ -9,6 +9,7 @@ import {
   findSpanInHierarchyLodash,
   getSpanDurationDisplay,
   getSpanCostFormatted,
+  getHierarchyUsageTotals,
   getSpanTooltipText,
   ensureTraceRowShape,
   isSyntheticSpanId,
@@ -416,6 +417,55 @@ describe('isSyntheticSpanId', () => {
   });
 });
 
+describe('getHierarchyUsageTotals', () => {
+  const span = (SpanAttributes: Record<string, string | number>, Cost?: number, children: any[] = []) =>
+    ({ SpanId: 's', SpanName: 'span', Duration: 0, SpanAttributes, Cost, children } as any);
+
+  it('sums tokens and cost over the span and its descendants', () => {
+    const tree = span({}, undefined, [
+      span({ 'gen_ai.usage.total_tokens': 100 }, 0.002),
+      span({}, undefined, [span({ 'gen_ai.usage.total_tokens': '50' }, 0.001)]),
+    ]);
+
+    expect(getHierarchyUsageTotals(tree)).toEqual({ tokens: 150, cost: 0.003 });
+  });
+
+  it('falls back to input plus output tokens when a span has no total', () => {
+    const tree = span({ 'gen_ai.usage.input_tokens': 30, 'gen_ai.usage.output_tokens': 12 });
+
+    expect(getHierarchyUsageTotals(tree)).toEqual({ tokens: 42, cost: 0 });
+  });
+
+  it('reads alternative token attributes', () => {
+    const tree = span({}, undefined, [
+      span({ 'gen_ai.client.token.usage': 70 }),
+      span({ 'gen_ai.usage.total_tokens': 0, prompt_tokens: 5, completion_tokens: 3 }),
+    ]);
+
+    expect(getHierarchyUsageTotals(tree).tokens).toBe(78);
+  });
+
+  it('leaves out wrapper spans that repeat their model calls usage', () => {
+    const graph = span(
+      { 'gen_ai.operation.name': 'invoke_workflow', 'gen_ai.usage.total_tokens': 100 },
+      0.002,
+      [span({ 'gen_ai.operation.name': 'chat', 'gen_ai.usage.total_tokens': 100 }, 0.002)]
+    );
+
+    expect(getHierarchyUsageTotals(span({}, undefined, [graph]))).toEqual({ tokens: 100, cost: 0.002 });
+  });
+
+  it('counts wrapper spans when no model call reports usage', () => {
+    const agent = span({ 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.usage.total_tokens': 40 }, 0.001);
+
+    expect(getHierarchyUsageTotals(span({}, undefined, [agent]))).toEqual({ tokens: 40, cost: 0.001 });
+  });
+
+  it('returns zeros for a span without usage', () => {
+    expect(getHierarchyUsageTotals(span({}, -1))).toEqual({ tokens: 0, cost: 0 });
+  });
+});
+
 describe('getSpanCostFormatted', () => {
   const makeSpan = (Cost: number | null) => ({ Cost, SpanId: 's', SpanName: 'test', Duration: '0', children: [] } as any);
 
@@ -557,7 +607,7 @@ describe('ensureTraceRowShape', () => {
   });
 });
 
-describe('extractTextFromMessages (via normalizeTrace)', () => {
+describe('message text extraction (via normalizeTrace)', () => {
   it('extracts text parts from gen_ai.input.messages JSON string', () => {
     const messages = JSON.stringify([
       { role: 'user', parts: [{ type: 'text', content: 'Hello' }] },
@@ -596,13 +646,48 @@ describe('extractTextFromMessages (via normalizeTrace)', () => {
     expect(result.prompt).toBe('text-only');
   });
 
-  it('returns undefined prompt when messages JSON is invalid', () => {
+  it('returns the text of a plain string that is not JSON', () => {
     const trace = {
       SpanId: 's', Timestamp: '2024-01-15T10:30:00.000Z',
-      SpanAttributes: { 'gen_ai.input.messages': 'not-valid-json' },
+      SpanAttributes: { 'gen_ai.input.messages': 'plain prompt text' },
+    } as any;
+    const result = normalizeTrace(trace);
+    expect(result.prompt).toBe('plain prompt text');
+  });
+
+  it('returns undefined prompt when messages JSON is truncated', () => {
+    const trace = {
+      SpanId: 's', Timestamp: '2024-01-15T10:30:00.000Z',
+      SpanAttributes: { 'gen_ai.input.messages': '[{"role":"user","parts":[{"ty' },
     } as any;
     const result = normalizeTrace(trace);
     expect(result.prompt).toBeUndefined();
+  });
+
+  it.each([
+    ['parts[].text', [{ role: 'user', parts: [{ type: 'text', text: 'Hello' }] }]],
+    ['string content', [{ role: 'user', content: 'Hello' }]],
+    ['content parts', [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]],
+  ])('extracts the same text as the chat view from %s', (_shape, messages) => {
+    const trace = {
+      SpanId: 's', Timestamp: '2024-01-15T10:30:00.000Z',
+      SpanAttributes: { 'gen_ai.input.messages': JSON.stringify(messages) },
+    } as any;
+    const result = normalizeTrace(trace);
+    expect(result.prompt).toBe('Hello');
+  });
+
+  it('joins text across messages with a blank line', () => {
+    const messages = JSON.stringify([
+      { role: 'user', content: 'First' },
+      { role: 'user', parts: [{ type: 'text', content: 'Second' }] },
+    ]);
+    const trace = {
+      SpanId: 's', Timestamp: '2024-01-15T10:30:00.000Z',
+      SpanAttributes: { 'gen_ai.input.messages': messages },
+    } as any;
+    const result = normalizeTrace(trace);
+    expect(result.prompt).toBe('First\n\nSecond');
   });
 
   it('returns undefined prompt when messages has no text parts', () => {

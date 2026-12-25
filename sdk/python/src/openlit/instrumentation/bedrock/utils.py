@@ -9,6 +9,8 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    get_cache_creation_1h_tokens,
+    set_span_cost,
     apply_agent_version_attributes,
     calculate_ttft,
     response_as_dict,
@@ -357,11 +359,33 @@ def process_chunk(scope, chunk):
         message_start = chunked.get("messageStart", {})
         scope._response_role = message_start.get("role", "assistant")
 
+    if "contentBlockStart" in chunked:
+        content_start = chunked.get("contentBlockStart", {})
+        block_index = content_start.get("start", {})
+        tool_use = block_index.get("toolUse") if isinstance(block_index, dict) else None
+        if tool_use:
+            idx = content_start.get("contentBlockIndex", 0)
+            if not hasattr(scope, "_tool_calls_by_index"):
+                scope._tool_calls_by_index = {}
+            scope._tool_calls_by_index[idx] = {
+                "id": tool_use.get("toolUseId", ""),
+                "name": tool_use.get("name", ""),
+                "arguments": "",
+            }
+
     if "contentBlockDelta" in chunked:
         content_delta = chunked.get("contentBlockDelta", {})
         delta = content_delta.get("delta", {})
         if "text" in delta:
             scope._llmresponse += delta.get("text", "")
+        elif "toolUse" in delta:
+            idx = content_delta.get("contentBlockIndex", 0)
+            if not hasattr(scope, "_tool_calls_by_index"):
+                scope._tool_calls_by_index = {}
+            if idx in scope._tool_calls_by_index:
+                scope._tool_calls_by_index[idx]["arguments"] += delta["toolUse"].get(
+                    "input", ""
+                )
 
     if "messageStop" in chunked:
         message_stop = chunked.get("messageStop", {})
@@ -375,6 +399,9 @@ def process_chunk(scope, chunk):
         scope._output_tokens = usage.get("outputTokens", 0) or 0
         scope._cache_read_input_tokens = usage.get("cacheReadInputTokens", 0) or 0
         scope._cache_creation_input_tokens = usage.get("cacheWriteInputTokens", 0) or 0
+        scope._cache_creation_1h_input_tokens = (
+            get_cache_creation_1h_tokens(usage) or 0
+        )
         scope._end_time = end_time
 
 
@@ -418,7 +445,18 @@ def common_chat_logic(
         output_tokens,
         cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
         cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
+        cache_creation_1h_tokens=getattr(scope, "_cache_creation_1h_input_tokens", 0)
+        or 0,
         prompt_tokens_include_cache=False,
+    )
+
+    # OTel GenAI semconv: gen_ai.usage.input_tokens includes the cache read
+    # and creation counts. The cost call keeps its own raw/cache split, and
+    # the cache attributes are reported separately below.
+    semconv_input_tokens = (
+        input_tokens
+        + (getattr(scope, "_cache_read_input_tokens", 0) or 0)
+        + (getattr(scope, "_cache_creation_input_tokens", 0) or 0)
     )
 
     # Common Span Attributes
@@ -485,15 +523,16 @@ def common_chat_logic(
 
     # Span Attributes for Cost and Tokens
     scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, semconv_input_tokens
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
     )
     scope._span.set_attribute(
-        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
+        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
+        semconv_input_tokens + output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -547,10 +586,33 @@ def common_chat_logic(
     # Build messages regardless of capture so the inference event below can
     # still emit metadata.
     input_msgs = build_input_messages(scope._kwargs.get("messages", []))
+
+    # Resolve tool calls: streaming accumulates in _tool_calls_by_index; non-streaming
+    # uses _tool_calls directly.
+    tool_calls = getattr(scope, "_tool_calls", None)
+    if tool_calls is None:
+        tool_calls_by_index = getattr(scope, "_tool_calls_by_index", {})
+        if tool_calls_by_index:
+            resolved = []
+            for entry in tool_calls_by_index.values():
+                raw_args = entry.get("arguments", "")
+                try:
+                    arguments = json.loads(raw_args) if raw_args else {}
+                except (json.JSONDecodeError, TypeError):
+                    arguments = raw_args
+                resolved.append(
+                    {
+                        "id": entry.get("id", ""),
+                        "name": entry.get("name", ""),
+                        "arguments": arguments,
+                    }
+                )
+            tool_calls = resolved or None
+
     output_msgs = build_output_messages(
         scope._llmresponse,
         scope._finish_reason,
-        tool_calls=None,
+        tool_calls=tool_calls,
     )
 
     # Span Attributes for Content (OTel: array structure for gen_ai.input.messages / gen_ai.output.messages)
@@ -575,7 +637,7 @@ def common_chat_logic(
                 "top_p": _llm_cfg_get("topP"),
                 "top_k": _llm_cfg_get("topK"),
                 "stop_sequences": _llm_cfg_get("stopSequences"),
-                "input_tokens": input_tokens,
+                "input_tokens": semconv_input_tokens,
                 "output_tokens": output_tokens,
                 "cache_read_input_tokens": getattr(
                     scope, "_cache_read_input_tokens", 0
@@ -629,7 +691,7 @@ def common_chat_logic(
             application_name,
             scope._start_time,
             scope._end_time,
-            input_tokens,
+            semconv_input_tokens,
             output_tokens,
             cost,
             scope._tbt,
@@ -704,12 +766,24 @@ def process_chat_response(
         scope._start_time = start_time
         scope._end_time = time.time()
         scope._span = span
-        scope._llmresponse = (
-            response_dict.get("output", {})
-            .get("message", {})
-            .get("content", [{}])[0]
-            .get("text", "")
+        # Join every text block: reasoning models return a reasoningContent block first.
+        content_blocks = (
+            response_dict.get("output", {}).get("message", {}).get("content", []) or []
         )
+        scope._llmresponse = "".join(
+            block.get("text", "")
+            for block in content_blocks
+            if isinstance(block, dict) and block.get("text")
+        )
+        scope._tool_calls = [
+            {
+                "id": b["toolUse"].get("toolUseId", ""),
+                "name": b["toolUse"].get("name", ""),
+                "arguments": b["toolUse"].get("input", {}),
+            }
+            for b in content_blocks
+            if isinstance(b, dict) and isinstance(b.get("toolUse"), dict)
+        ] or None
         scope._response_role = (
             response_dict.get("output", {}).get("message", {}).get("role", "assistant")
         )
@@ -719,6 +793,9 @@ def process_chat_response(
         scope._output_tokens = usage.get("outputTokens", 0) or 0
         scope._cache_read_input_tokens = usage.get("cacheReadInputTokens", 0) or 0
         scope._cache_creation_input_tokens = usage.get("cacheWriteInputTokens", 0) or 0
+        scope._cache_creation_1h_input_tokens = (
+            get_cache_creation_1h_tokens(usage) or 0
+        )
         scope._response_model = request_model
         scope._finish_reason = response_dict.get("stopReason", "")
         scope._response_id = response_dict.get("RequestId", "")

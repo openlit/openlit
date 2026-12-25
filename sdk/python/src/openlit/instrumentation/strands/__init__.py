@@ -40,7 +40,7 @@ class StrandsInstrumentor(BaseInstrumentor):
         environment = kwargs.get("environment", "default")
         application_name = kwargs.get("application_name", "default")
         capture_message_content = kwargs.get("capture_message_content", False)
-        metrics = OpenlitConfig.metrics_dict
+        metrics = getattr(OpenlitConfig, "metrics_dict", None)
         disable_metrics = kwargs.get("disable_metrics")
         event_provider = _logs.get_logger_provider().get_logger(__name__)
         pricing_info = kwargs.get("pricing_info")

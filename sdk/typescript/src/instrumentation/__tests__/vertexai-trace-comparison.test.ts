@@ -188,6 +188,65 @@ describe('Vertex AI Cross-Language Trace Comparison', () => {
       expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.SERVER_PORT, 443);
     });
 
+    it('sets reasoning tokens from thoughtsTokenCount (matches Python thoughts_token_count)', async () => {
+      const mockArgs = [{ contents: 'Ping', generationConfig: {} }];
+      const mockResponse = {
+        response: {
+          candidates: [{ content: { parts: [{ text: 'Pong' }] }, finishReason: 'STOP' }],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 5,
+            totalTokenCount: 21,
+            thoughtsTokenCount: 6,
+          },
+        },
+      };
+
+      await VertexAIWrapper._processResponse({
+        args: mockArgs,
+        genAIEndpoint: 'vertexai.generative_models.generate_content',
+        response: mockResponse,
+        span: mockSpan,
+        requestModel: 'gemini-2.0-flash',
+        serverAddress: 'europe-west1-aiplatform.googleapis.com',
+      });
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 5);
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, 6);
+    });
+
+    it('carries thoughtsTokenCount through the streaming accumulator', async () => {
+      async function* chunks() {
+        yield { candidates: [{ content: { parts: [{ text: 'Po' }] } }] };
+        yield {
+          candidates: [{ content: { parts: [{ text: 'ng' }] }, finishReason: 'STOP' }],
+          usageMetadata: {
+            promptTokenCount: 10,
+            candidatesTokenCount: 5,
+            totalTokenCount: 21,
+            thoughtsTokenCount: 6,
+          },
+        };
+      }
+
+      const stream = VertexAIWrapper._streamGenerator({
+        args: [{ contents: 'Ping', generationConfig: {} }],
+        genAIEndpoint: 'vertexai.generative_models.generate_content',
+        stream: chunks(),
+        span: mockSpan,
+        requestModel: 'gemini-2.0-flash',
+        serverAddress: 'europe-west1-aiplatform.googleapis.com',
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      for await (const _chunk of stream) {
+        // consume
+      }
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 5);
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_REASONING_TOKENS, 6);
+    });
+
     it('sets finish reason as array (matches Python list)', async () => {
       const mockArgs = [{ contents: 'Hello', generationConfig: {} }];
       const mockResponse = {
@@ -481,6 +540,62 @@ describe('Vertex AI Cross-Language Trace Comparison', () => {
         SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
         3
       );
+    });
+  });
+
+  describe('Parallel function calls', () => {
+    const parts = [
+      { functionCall: { name: 'get_weather', args: { location: 'NYC' } } },
+      { functionCall: { name: 'get_time', args: { zone: 'EST' } } },
+    ];
+
+    it.each([true, false])('should record every function call (stream: %s)', async (isStream) => {
+      const args = [{ contents: 'Weather and time?' }];
+      const response = {
+        candidates: [{ content: { parts, role: 'model' }, finishReason: 'STOP' }],
+      };
+
+      if (isStream) {
+        // one call per chunk, as the API streams them
+        async function* chunks() {
+          for (const part of parts) {
+            yield { candidates: [{ content: { parts: [part], role: 'model' } }] };
+          }
+        }
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        for await (const _chunk of VertexAIWrapper._streamGenerator({
+          args,
+          genAIEndpoint: 'vertexai.generative_models.generate_content',
+          stream: chunks(),
+          span: mockSpan,
+          requestModel: 'gemini-2.0-flash',
+          serverAddress: 'us-central1-aiplatform.googleapis.com',
+        })) {
+          // consume
+        }
+      } else {
+        await VertexAIWrapper._processResponse({
+          args,
+          genAIEndpoint: 'vertexai.generative_models.generate_content',
+          response: { response },
+          span: mockSpan,
+          requestModel: 'gemini-2.0-flash',
+          serverAddress: 'us-central1-aiplatform.googleapis.com',
+        });
+      }
+
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_NAME,
+        'get_weather, get_time'
+      );
+      expect(mockSpan.setAttribute).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_TOOL_ARGS,
+        '{"location":"NYC"}, {"zone":"EST"}'
+      );
+      expect(OpenLitHelper.buildOutputMessages).toHaveBeenCalledWith('', expect.any(String), [
+        { name: 'get_weather', arguments: { location: 'NYC' } },
+        { name: 'get_time', arguments: { zone: 'EST' } },
+      ]);
     });
   });
 });

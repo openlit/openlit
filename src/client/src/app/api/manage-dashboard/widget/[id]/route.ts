@@ -8,6 +8,7 @@ import {
 } from "@/lib/platform/manage-dashboard/widget";
 import PostHogServer from "@/lib/posthog";
 import { Widget } from "@/types/manage-dashboard";
+import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 // Delete widget
@@ -36,7 +37,15 @@ async function GETHandler(
 // Update widget
 async function PUTHandler(request: NextRequest) {
 	const startTimestamp = Date.now();
-	const widget: Widget = await request.json();
+	let widget: Widget;
+	try {
+		widget = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 
 	const res = await updateWidget(widget);
 	PostHogServer.fireEvent({

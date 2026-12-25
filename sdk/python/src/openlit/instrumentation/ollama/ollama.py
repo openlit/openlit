@@ -61,7 +61,7 @@ def chat(
             self._tools = []
             self._input_tokens = 0
             self._output_tokens = 0
-            self._cache_read_input_tokens = 0
+            self._cache_read_input_tokens = None
             self._cache_creation_input_tokens = 0
             self._response_role = ""
             self._span_name = span_name
@@ -200,7 +200,34 @@ def chat(
             with tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span:
                 start_time = time.monotonic()
 
-                response = wrapped(*args, **kwargs)
+                try:
+                    response = wrapped(*args, **kwargs)
+                except Exception as e:
+                    if not disable_metrics and metrics:
+                        try:
+                            record_completion_metrics(
+                                metrics,
+                                SemanticConvention.GEN_AI_OPERATION_TYPE_CHAT,
+                                SemanticConvention.GEN_AI_SYSTEM_OLLAMA,
+                                server_address,
+                                server_port,
+                                request_model or "unknown",
+                                "unknown",
+                                environment,
+                                application_name,
+                                start_time,
+                                time.monotonic(),
+                                0,
+                                0,
+                                0,
+                                None,
+                                None,
+                                error_type=type(e).__name__ or "_OTHER",
+                            )
+                        except Exception:
+                            # Preserve the provider error; recording may have partially succeeded.
+                            pass
+                    raise
 
                 try:
                     response = process_chat_response(
@@ -287,7 +314,7 @@ def generate(
             self._tools = []
             self._input_tokens = 0
             self._output_tokens = 0
-            self._cache_read_input_tokens = 0
+            self._cache_read_input_tokens = None
             self._cache_creation_input_tokens = 0
             self._response_role = ""
             self._span_name = span_name
@@ -426,7 +453,34 @@ def generate(
             with tracer.start_as_current_span(span_name, kind=SpanKind.CLIENT) as span:
                 start_time = time.monotonic()
 
-                response = wrapped(*args, **kwargs)
+                try:
+                    response = wrapped(*args, **kwargs)
+                except Exception as e:
+                    if not disable_metrics and metrics:
+                        try:
+                            record_completion_metrics(
+                                metrics,
+                                SemanticConvention.GEN_AI_OPERATION_TYPE_TEXT_COMPLETION,
+                                SemanticConvention.GEN_AI_SYSTEM_OLLAMA,
+                                server_address,
+                                server_port,
+                                request_model or "unknown",
+                                "unknown",
+                                environment,
+                                application_name,
+                                start_time,
+                                time.monotonic(),
+                                0,
+                                0,
+                                0,
+                                None,
+                                None,
+                                error_type=type(e).__name__ or "_OTHER",
+                            )
+                        except Exception:
+                            # Preserve the provider error; recording may have partially succeeded.
+                            pass
+                    raise
 
                 try:
                     response = process_generate_response(
@@ -497,7 +551,8 @@ def embeddings(
         server_address, server_port = set_server_address_and_port(
             instance, "127.0.0.1", 11434
         )
-        request_model = kwargs.get("model")
+        json_body = kwargs.get("json", {}) or {}
+        request_model = json_body.get("model") or kwargs.get("model")
 
         span_name = (
             f"{SemanticConvention.GEN_AI_OPERATION_TYPE_EMBEDDING} {request_model}"

@@ -37,6 +37,20 @@ Users can provide their own `pricing_json` variable, which can either be a file 
 
 3. **Updates**: If pricing details change, users need to update their custom JSON file accordingly. If using a URL, ensure that the file at the URL is updated; if using a local file, update the file directly on your system.
 
+## Offline fallback for unlisted chat models
+
+By default, the Python SDK records a cost of `0` for any chat model that your pricing file does not list. To price those models anyway, install the optional `pricing` extra:
+
+```bash
+pip install "openlit[pricing]"
+```
+
+With the extra installed, OpenLIT looks up chat models missing from the pricing file in the bundled `llm-prices` table. The lookup needs no network access, so it also prices calls when the pricing file could not be fetched. It applies to chat models from Anthropic, OpenAI, Google, DeepSeek, Mistral, xAI and Cohere, including cache read and cache write prices when the provider lists them. Entries in your pricing file always take precedence over the fallback.
+
+<Note>
+The fallback is available in the Python SDK only. It does not use prices from hosts of open-weight models such as Groq, Together AI or Fireworks AI, so a model you serve yourself with Ollama or vLLM under the same ID is not billed at a third party's rate.
+</Note>
+
 ---
 
 <CardGroup cols={3}>

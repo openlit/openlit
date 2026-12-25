@@ -46,6 +46,7 @@ func (c *InstrumentedClient) createMessage(ctx context.Context, req MessageReque
 			if errType == "" {
 				errType = fmt.Sprintf("%T", retErr)
 			}
+			span.SetAttributes(attribute.String(semconv.ErrorType, errType))
 			operationDurationHistogram.Record(ctx, time.Since(startTime).Seconds(), metric.WithAttributes(
 				attribute.String(semconv.GenAISystem, semconv.GenAISystemAnthropic),
 				attribute.String(semconv.GenAIOperationName, semconv.GenAIOperationTypeChat),
@@ -55,7 +56,7 @@ func (c *InstrumentedClient) createMessage(ctx context.Context, req MessageReque
 		}
 	}()
 
-	setRequestAttributes(span, req)
+	setRequestAttributes(span, req, c.baseURL)
 
 	reqBody, err := json.Marshal(req)
 	if err != nil {
@@ -121,12 +122,13 @@ func (c *InstrumentedClient) createMessage(ctx context.Context, req MessageReque
 }
 
 // setRequestAttributes sets common request attributes on a span
-func setRequestAttributes(span trace.Span, req MessageRequest) {
+func setRequestAttributes(span trace.Span, req MessageRequest, baseURL string) {
 	semconv.SetStringAttribute(span, semconv.GenAIOperationName, semconv.GenAIOperationTypeChat)
 	semconv.SetStringAttribute(span, semconv.GenAISystem, semconv.GenAISystemAnthropic)
 	semconv.SetStringAttribute(span, semconv.GenAIRequestModel, req.Model)
-	semconv.SetStringAttribute(span, semconv.ServerAddress, defaultServerAddress)
-	semconv.SetIntAttribute(span, semconv.ServerPort, defaultServerPort)
+	addr, port := helpers.SetServerAddressAndPort(baseURL, defaultServerAddress, defaultServerPort)
+	semconv.SetStringAttribute(span, semconv.ServerAddress, addr)
+	semconv.SetIntAttribute(span, semconv.ServerPort, port)
 	semconv.SetBoolAttribute(span, semconv.GenAIRequestIsStream, req.Stream)
 
 	if req.MaxTokens > 0 {
@@ -201,9 +203,11 @@ func setResponseAttributes(span trace.Span, resp *MessageResponse, requestModel 
 		semconv.SetIntAttribute(span, semconv.GenAIUsageTotalTokens, resp.Usage.InputTokens+resp.Usage.OutputTokens)
 		if resp.Usage.CacheCreationInputTokens > 0 {
 			semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheWrite, resp.Usage.CacheCreationInputTokens)
+			semconv.SetIntAttribute(span, semconv.GenAIUsageCacheCreationInputTokens, resp.Usage.CacheCreationInputTokens)
 		}
 		if resp.Usage.CacheReadInputTokens > 0 {
 			semconv.SetIntAttribute(span, semconv.GenAIUsagePromptTokensDetailsCacheRead, resp.Usage.CacheReadInputTokens)
+			semconv.SetIntAttribute(span, semconv.GenAIUsageCacheReadInputTokens, resp.Usage.CacheReadInputTokens)
 		}
 	}
 

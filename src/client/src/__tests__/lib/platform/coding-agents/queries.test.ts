@@ -18,6 +18,7 @@ import {
 	writeAuditLog,
 } from "@/lib/platform/coding-agents/queries";
 import { buildSessionsHaving, escape } from "@/lib/platform/coding-agents/query-builders";
+import { COHORT_K_FLOOR } from "@/lib/platform/coding-agents/table-details";
 import type { CodingAgentAuth } from "@/lib/platform/coding-agents/auth";
 
 jest.mock("@/lib/platform/common", () => {
@@ -393,6 +394,41 @@ describe("coding agent query service", () => {
 		expect(result.rows[0]).toMatchObject({ user: "low_cohort", session_count: 1 });
 		expect(mockDataCollector).toHaveBeenCalledTimes(1);
 		expect(mockDataCollector.mock.calls[0][0].query).toContain("low_cohort");
+	});
+
+	it("masks low-cohort users on the per-user count, not an aggregate in the GROUP BY key", async () => {
+		mockDataCollector.mockResolvedValue({ err: null, data: [] });
+
+		await listCodingUsers(viewerAuth, { limit: 10, withTotal: true });
+
+		expect(mockDataCollector).toHaveBeenCalledTimes(2);
+		for (const [request] of mockDataCollector.mock.calls) {
+			const query = request.query as string;
+			// The mask is the GROUP BY key of the SELECT that defines
+			// `sum(per_user_session_count) AS session_count`; referencing
+			// session_count there is an aggregate in GROUP BY, which
+			// ClickHouse rejects (ILLEGAL_AGGREGATION).
+			expect(query).not.toMatch(/if\(\s*session_count\s*</);
+			expect(query).toContain(
+				`if(per_user_session_count < ${COHORT_K_FLOOR} AND user NOT IN ('unknown', ''), 'low_cohort', user) AS user`
+			);
+		}
+	});
+
+	it("filters the user digest totals on the per-session user, not its own alias", async () => {
+		mockDataCollector.mockResolvedValue({ err: null, data: [] });
+
+		await getCodingUserDigest(auth, "alice@example.com");
+
+		const digestQuery = mockDataCollector.mock.calls
+			.map(([request]) => request.query as string)
+			.find((query) => query.includes("session_count"));
+		expect(digestQuery).toBeDefined();
+		// The totals SELECT projects `'alice@example.com' AS user`, so an
+		// unqualified `WHERE user = ...` matches the alias and is always true.
+		expect(digestQuery).toContain("'alice@example.com' AS user");
+		expect(digestQuery).not.toMatch(/WHERE\s+user\s*=\s*'alice@example\.com'/);
+		expect(digestQuery).toMatch(/WHERE\s+per_session\.user\s*=\s*'alice@example\.com'/);
 	});
 
 	it("throws when listCodingUsers dataCollector fails", async () => {
@@ -778,6 +814,35 @@ describe("coding agent query service", () => {
 		);
 		errorSpy.mockRestore();
 	});
+
+	it("reads session-root-only rollups without a bare any() over every span", async () => {
+		mockDataCollector.mockResolvedValue({ err: null, data: [] });
+
+		await listSessions(auth, { limit: 10 });
+		await getCodingSessionDigest(auth, "s1");
+		await getCodingUserDigest(auth, "alice@example.com");
+		await listCodingUsers(auth, { limit: 10 });
+
+		const queries = mockDataCollector.mock.calls.map(
+			([request]) => request.query as string
+		);
+		expect(queries.length).toBeGreaterThanOrEqual(4);
+		// These attributes are stamped only on the `coding_agent.session`
+		// root span. Child spans read '' for the missing map key, and any()
+		// returns whichever row it meets first, so the rollup collapses to
+		// 0 / 'unknown' whenever a child span is read before the root.
+		const bareAnyOnRootOnlyAttr =
+			/\bany\(SpanAttributes\['coding_agent\.(?:session\.(?:lines\.(?:added|removed|accepted|rejected)|edit\.(?:accept|reject)_count|commit_count|pr_count)|user\.classification(?:\.reason)?|vcs\.dirty)'\]\)/;
+		for (const query of queries) {
+			expect(query).not.toMatch(bareAnyOnRootOnlyAttr);
+		}
+		expect(queries[0]).toContain(
+			"max(toInt64OrZero(SpanAttributes['coding_agent.session.lines.added']))"
+		);
+		expect(queries[0]).toContain(
+			"argMaxIf(SpanAttributes['coding_agent.user.classification'], Timestamp, notEmpty(SpanAttributes['coding_agent.user.classification']))"
+		);
+	});
 });
 
 describe("DisputeError", () => {
@@ -788,5 +853,122 @@ describe("DisputeError", () => {
 		expect(error.code).toBe("duplicate");
 		expect(error.status).toBe(409);
 		expect(error.message).toBe("Duplicate");
+	});
+});
+
+describe("native Claude Code telemetry", () => {
+	beforeEach(() => jest.clearAllMocks());
+
+	const nativeRow = (overrides: Record<string, unknown> = {}) => ({
+		session_id: "native-1",
+		started_at: "2026-01-02T00:00:00Z",
+		user: "alice@example.com",
+		vendor: "claude-code",
+		cost_usd: 0,
+		...overrides,
+	});
+
+	it("includes native spans, keyed by session.id, in every session read", async () => {
+		mockDataCollector.mockResolvedValueOnce({ err: null, data: [] });
+
+		await listSessions(auth, { limit: 10 });
+
+		const query = mockDataCollector.mock.calls[0][0].query as string;
+		// The scope admits native span names on their own session key, next to the hook spans.
+		expect(query).toMatch(
+			/OR \(\s*SpanName IN \([^)]*'claude_code\.interaction'[^)]*'claude_code\.llm_request'[^)]*\)\s*AND notEmpty\(SpanAttributes\['session\.id'\]\)\s*\)/
+		);
+		// Tokens and tool calls from native spans count when no hook reported them.
+		expect(query).toContain("SpanAttributes['input_tokens']");
+		expect(query).toContain(
+			"uniqExactIf(SpanAttributes['gen_ai.tool.call.id'], SpanName IN ('coding_agent.tool.call', 'claude_code.tool')"
+		);
+	});
+
+	it("takes the cost of a native-only session from its api_request events", async () => {
+		mockDataCollector
+			.mockResolvedValueOnce({ err: null, data: [nativeRow()] })
+			.mockResolvedValueOnce({ err: null, data: [{ native_sid: "native-1", native_cost: "0.0032" }] });
+
+		const { rows } = await listSessions(auth, { limit: 10 });
+
+		expect(rows[0].cost_usd).toBe(0.0032);
+		const costQuery = mockDataCollector.mock.calls[1][0].query as string;
+		expect(costQuery).toContain("FROM otel_logs");
+		expect(costQuery).toContain("= 'api_request'");
+		expect(costQuery).toContain("IN ('native-1')");
+	});
+
+	it("prefers the logged cost over a hook estimate, and leaves other vendors alone", async () => {
+		mockDataCollector
+			.mockResolvedValueOnce({
+				err: null,
+				data: [
+					nativeRow({ cost_usd: 1.5 }),
+					nativeRow({ session_id: "hook-only", cost_usd: 0.7 }),
+					nativeRow({ session_id: "cursor-1", vendor: "cursor" }),
+				],
+			})
+			.mockResolvedValueOnce({ err: null, data: [{ native_sid: "native-1", native_cost: "1.2" }] });
+
+		const { rows } = await listSessions(auth, { limit: 10 });
+
+		expect(rows.map((row) => row.cost_usd)).toEqual([1.2, 0.7, 0]);
+		expect(mockDataCollector.mock.calls[1][0].query).toContain("IN ('native-1', 'hook-only')");
+	});
+
+	it("prefers native token counts when a session has them", async () => {
+		mockDataCollector.mockResolvedValueOnce({ err: null, data: [] });
+
+		await listSessions(auth, { limit: 10 });
+
+		expect(mockDataCollector.mock.calls[0][0].query).toMatch(
+			/if\(toInt64\(sumIf\(toInt64OrZero\(SpanAttributes\['input_tokens'\]\), SpanName = 'claude_code\.llm_request'\)\) > 0/
+		);
+	});
+
+	it("logs a cost lookup failure that is not a missing logs table", async () => {
+		const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+		try {
+			mockDataCollector
+				.mockResolvedValueOnce({ err: null, data: [nativeRow()] })
+				.mockResolvedValueOnce({ err: "Code: 210. DB::NetException: Connection refused", data: null })
+				.mockResolvedValueOnce({ err: null, data: [nativeRow()] })
+				.mockResolvedValueOnce({ err: "Code: 60. DB::Exception: Table native.otel_logs does not exist. (UNKNOWN_TABLE)", data: null });
+
+			const outage = await listSessions(auth, { limit: 10 });
+			expect(outage.rows[0].cost_usd).toBe(0);
+			expect(error).toHaveBeenCalledWith("coding_agent.native_cost.lookup_failed", expect.stringContaining("Connection refused"));
+
+			error.mockClear();
+			await listSessions(auth, { limit: 10 });
+			expect(error).not.toHaveBeenCalled();
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it("keeps the rows when the logs table is missing", async () => {
+		mockDataCollector
+			.mockResolvedValueOnce({ err: null, data: [nativeRow()] })
+			.mockResolvedValueOnce({ err: "Table native.otel_logs does not exist", data: null });
+
+		const { rows } = await listSessions(auth, { limit: 10 });
+
+		expect(rows[0].cost_usd).toBe(0);
+	});
+
+	it("replaces span cost with logged cost in the Users rollup", async () => {
+		mockDataCollector
+			.mockResolvedValueOnce({ err: null, data: [{ user: "alice@example.com", cost_usd: "0.1" }, { user: "low_cohort", cost_usd: "0" }] })
+			.mockResolvedValueOnce({ err: null, data: [{ user: "alice@example.com", cost_delta: "0.2" }] });
+
+		const { rows } = await listCodingUsers(auth, { limit: 10 });
+
+		expect(rows.map((row) => row.cost_usd)).toEqual([0.3, 0]);
+		const costQuery = mockDataCollector.mock.calls[1][0].query as string;
+		expect(costQuery).toContain("sum(native_cost - ifNull(cost, 0)) AS cost_delta");
+		expect(costQuery).toContain("IN ('alice@example.com')");
+		expect(costQuery).not.toContain("low_cohort");
 	});
 });

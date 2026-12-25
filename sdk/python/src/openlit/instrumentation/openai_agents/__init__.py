@@ -2,6 +2,7 @@
 OpenLIT OpenAI Agents Instrumentation
 """
 
+import dataclasses
 import json
 import threading
 from typing import Collection
@@ -22,6 +23,25 @@ from openlit.semcov import SemanticConvention
 from openlit.instrumentation.openai_agents.processor import OpenLITTracingProcessor
 
 _instruments = ("openai-agents >= 0.0.3",)
+
+
+def _sdk_default_trace_include_sensitive_data():
+    """Return the Agents SDK's global default for RunConfig.trace_include_sensitive_data
+    (OPENAI_AGENTS_TRACE_INCLUDE_SENSITIVE_DATA). A per-run RunConfig override is not
+    known when an Agent is constructed, so only the global default can be honoured here."""
+    try:
+        from agents import RunConfig
+
+        for field in dataclasses.fields(RunConfig):
+            if field.name == "trace_include_sensitive_data":
+                if field.default_factory is not dataclasses.MISSING:
+                    return bool(field.default_factory())
+                if field.default is not dataclasses.MISSING:
+                    return bool(field.default)
+                return False
+        return True
+    except Exception:
+        return False
 
 
 class _AgentCreationRegistry:
@@ -80,7 +100,11 @@ def _wrap_agent_init(
                     )
 
                 instructions = getattr(instance, "instructions", None)
-                if instructions and capture_message_content:
+                if (
+                    instructions
+                    and capture_message_content
+                    and _sdk_default_trace_include_sensitive_data()
+                ):
                     formatted = format_system_instructions(instructions)
                     if formatted:
                         span.set_attribute(
@@ -177,6 +201,8 @@ class OpenAIAgentsInstrumentor(BaseInstrumentor):
             agent_creation_registry=agent_registry,
         )
 
+        self._processor = processor  # pylint: disable=attribute-defined-outside-init
+
         # Integrate with OpenAI Agents' native tracing system
         try:
             from agents import set_trace_processors
@@ -192,8 +218,25 @@ class OpenAIAgentsInstrumentor(BaseInstrumentor):
 
     def _uninstrument(self, **kwargs):
         try:
-            from agents import set_trace_processors
+            from opentelemetry.instrumentation.utils import unwrap
 
-            set_trace_processors([])
+            unwrap("agents.Agent", "__init__")
         except ImportError:
             pass
+
+        processor = getattr(self, "_processor", None)
+        if processor is None:
+            return
+        self._processor = None  # pylint: disable=attribute-defined-outside-init
+        try:
+            from agents import set_trace_processors
+            from agents.tracing import get_trace_provider
+
+            # The SDK has no public remove call, so rebuild the list without
+            # ours and keep the processors the application registered.
+            current = get_trace_provider()._multi_processor._processors
+            set_trace_processors([p for p in current if p is not processor])
+        except (ImportError, AttributeError):
+            pass
+        # Ends the spans of runs still in flight so they get exported.
+        processor.shutdown()

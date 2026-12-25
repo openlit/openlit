@@ -4,10 +4,19 @@ import { SERVER_EVENTS } from "@/constants/events";
 import { createWidget, getWidgets } from "@/lib/platform/manage-dashboard/widget";
 import PostHogServer from "@/lib/posthog";
 import { Widget } from "@/types/manage-dashboard";
+import getMessage from "@/constants/messages";
 import { NextRequest } from "next/server";
 
 async function POSTHandler(request: NextRequest) {
-	const widget: Widget = await request.json();
+	let widget: Widget;
+	try {
+		widget = await request.json();
+	} catch {
+		return Response.json(
+			{ err: getMessage().MANAGE_MODELS_INVALID_JSON },
+			{ status: 400 }
+		);
+	}
 	const startTimestamp = Date.now();
 	const res = await createWidget(widget);
 	PostHogServer.fireEvent({

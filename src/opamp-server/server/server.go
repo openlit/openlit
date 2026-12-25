@@ -59,7 +59,7 @@ func NewServer(agents *data.Agents) *Server {
 	srv.setupRoutes(mux)
 	srv.httpSrv = &http.Server{
 		Addr:    cfg.GetAPIEndpoint(),
-		Handler: mux,
+		Handler: srv.withAPIAuth(mux),
 	}
 
 	logger.Printf("Starting API server on %s", cfg.GetAPIEndpoint())

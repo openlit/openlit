@@ -31,7 +31,7 @@ openapi: 'POST /api/vault/get-secrets'
     | `url`            | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable.                                         |
     | `api_key`        | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                    |
     | `key`            | Sets the key to fetch a specific secret. Optional                                                                  |
-    | `should_set_env` | Boolean value that sets all the secrets as environment variables for the application. Optional                    |
+    | `should_set_env` | Boolean value that sets the returned secrets as environment variables for the application, except the ones listed below. Optional |
     | `tags`           | Sets the tags for fetching only the secrets that have the mentioned tags assigned. Optional                       |
 
     `should_set_env` is client-side only: it doesn't change what's sent to OpenLIT, or what comes back in the response. It only controls whether the SDK, after receiving the secrets, also sets them directly as environment variables in your running process.
@@ -60,9 +60,19 @@ openapi: 'POST /api/vault/get-secrets'
     | `apiKey`        | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                     |
     | `key`           | Sets the key to fetch a specific secret. Optional                                                                   |
     | `tags`          | Sets the tags for fetching only the secrets that have the mentioned tags assigned. Optional                         |
-    | `shouldSetEnv`  | Boolean value that sets all the secrets as environment variables for the application. Optional                     |
+    | `shouldSetEnv`  | Boolean value that sets the returned secrets as environment variables for the application, except the ones listed below. Optional |
   </Tab>
 </Tabs>
+
+### Secrets that aren't set as environment variables
+
+When `should_set_env` or `shouldSetEnv` is on, the SDK skips any secret whose key could change how your process or its child processes load code, trust certificates or route traffic. It logs a warning for each skipped key. The skipped keys are:
+
+- Keys ending in `_PROXY`, such as `HTTPS_PROXY` or `NO_PROXY`.
+- Keys starting with `LD_` or `DYLD_`, such as `LD_PRELOAD`.
+- Runtime and shell variables, such as `PATH`, `HOME`, `PYTHONPATH`, `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `OPENSSL_CONF`, `BASH_ENV` and `GIT_SSH_COMMAND`.
+
+Matching ignores case. The SDK also skips keys that aren't valid environment variable names (letters, digits and underscores, not starting with a digit). The TypeScript SDK additionally skips secrets whose value isn't a string. Skipped secrets are still returned in `res`, so you can read them from the response and set them yourself if you need to.
 
 <Note>
   This endpoint always responds successfully (HTTP 200), even for an invalid API key. Check the `err` field in the response body rather than relying on the HTTP status code alone to know whether the request actually succeeded.

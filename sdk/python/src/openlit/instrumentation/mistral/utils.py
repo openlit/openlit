@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     append_scope_reasoning,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
@@ -92,6 +93,9 @@ def build_input_messages(messages):
     otel_messages = []
     for message in messages:
         try:
+            # mistralai also accepts its own message models (UserMessage, ...).
+            if not isinstance(message, dict):
+                message = response_as_dict(message)
             role = message.get("role", "user")
             content = message.get("content", "")
             parts = []
@@ -344,21 +348,20 @@ def process_chunk(scope, chunk):
                     scope._tools.extend([{}] * (idx + 1 - len(scope._tools)))
 
                     if tool.get("id"):  # New tool (id exists)
-                        func = tool.get("function", {})
+                        func = tool.get("function") or {}
                         scope._tools[idx] = {
                             "id": tool["id"],
                             "function": {
-                                "name": func.get("name", ""),
-                                "arguments": func.get("arguments", ""),
+                                "name": func.get("name") or "",
+                                "arguments": func.get("arguments") or "",
                             },
                             "type": tool.get("type", "function"),
                         }
                     elif (
                         scope._tools[idx] and "function" in tool
                     ):  # Append args (id is None)
-                        scope._tools[idx]["function"]["arguments"] += tool[
-                            "function"
-                        ].get("arguments", "")
+                        new_args = (tool["function"] or {}).get("arguments") or ""
+                        scope._tools[idx]["function"]["arguments"] += new_args
 
         # Handle usage information (typically only in final chunk)
         if data.get("usage"):
@@ -372,8 +375,10 @@ def process_chunk(scope, chunk):
             )
             scope._end_time = time.time()
             # Handle token usage including reasoning tokens and cached tokens
-            input_tokens_details = usage.get("input_tokens_details") or usage.get(
-                "prompt_tokens_details", {}
+            input_tokens_details = (
+                usage.get("input_tokens_details")
+                or usage.get("prompt_tokens_details")
+                or {}
             )
             scope._cache_read_input_tokens = input_tokens_details.get(
                 "cached_tokens", 0
@@ -404,6 +409,13 @@ def common_chat_logic(
         scope._tbt = calculate_tbt(scope._timestamps)
 
     request_model = scope._kwargs.get("model", "mistral-small-latest")
+
+    # mistralai names these top_p, stop and random_seed; stop may be one string.
+    top_p = scope._kwargs.get("top_p", 1.0)
+    stop_sequences = scope._kwargs.get("stop") or []
+    if isinstance(stop_sequences, str):
+        stop_sequences = [stop_sequences]
+    seed = scope._kwargs.get("random_seed", "")
 
     # Compute cost (Mistral prompt_tokens include cached_tokens when present).
     cost = get_chat_model_cost(
@@ -436,9 +448,7 @@ def common_chat_logic(
     # Mistral chat (no additional API type attribute)
 
     # Span Attributes for Request parameters
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_SEED, scope._kwargs.get("seed", "")
-    )
+    scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_SEED, seed)
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_REQUEST_FREQUENCY_PENALTY,
         scope._kwargs.get("frequency_penalty", 0.0),
@@ -453,18 +463,13 @@ def common_chat_logic(
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_REQUEST_STOP_SEQUENCES,
-        scope._kwargs.get("stop_sequences", []),
+        stop_sequences,
     )
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_REQUEST_TEMPERATURE,
         scope._kwargs.get("temperature", 0.3),
     )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_K, scope._kwargs.get("k", 1.0)
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_REQUEST_TOP_P, scope._kwargs.get("p", 1.0)
-    )
+    scope._span.set_attribute(SemanticConvention.GEN_AI_REQUEST_TOP_P, top_p)
 
     # Span Attributes for Response parameters
     scope._span.set_attribute(SemanticConvention.GEN_AI_RESPONSE_ID, scope._response_id)
@@ -517,7 +522,7 @@ def common_chat_logic(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE,
         scope._input_tokens + scope._output_tokens,
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # OTel cached token attributes (set even when 0)
     if hasattr(scope, "_cache_read_input_tokens"):
@@ -544,7 +549,7 @@ def common_chat_logic(
         primary_model=scope._response_model or request_model,
         runtime_config={
             "temperature": scope._kwargs.get("temperature", 0.3),
-            "top_p": scope._kwargs.get("p", 1.0),
+            "top_p": top_p,
             "max_tokens": scope._kwargs.get("max_tokens", -1),
             "provider": SemanticConvention.GEN_AI_SYSTEM_MISTRAL,
         },
@@ -577,11 +582,11 @@ def common_chat_logic(
                 else "json",
                 "temperature": scope._kwargs.get("temperature", 0.3),
                 "max_tokens": scope._kwargs.get("max_tokens", -1),
-                "top_p": scope._kwargs.get("p", 1.0),
+                "top_p": top_p,
                 "frequency_penalty": scope._kwargs.get("frequency_penalty", 0.0),
                 "presence_penalty": scope._kwargs.get("presence_penalty", 0.0),
-                "stop_sequences": scope._kwargs.get("stop_sequences", []),
-                "seed": scope._kwargs.get("seed", ""),
+                "stop_sequences": stop_sequences,
+                "seed": seed,
                 "input_tokens": scope._input_tokens,
                 "output_tokens": scope._output_tokens,
                 "cache_read_input_tokens": getattr(
@@ -610,7 +615,8 @@ def common_chat_logic(
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
     # Span status and metrics
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
     if not disable_metrics:
         inter_chunk_durations = None
         if getattr(scope, "_timestamps", None) and len(scope._timestamps) > 1:
@@ -707,8 +713,9 @@ def process_chat_response(
     )
     scope._response_id = response_dict.get("id")
     scope._response_model = response_dict.get("model")
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
-    scope._output_tokens = response_dict.get("usage", {}).get("completion_tokens", 0)
+    usage_dict = response_dict.get("usage") or {}
+    scope._input_tokens = usage_dict.get("prompt_tokens", 0)
+    scope._output_tokens = usage_dict.get("completion_tokens", 0)
     scope._timestamps = []
     scope._ttft, scope._tbt = scope._end_time - scope._start_time, 0
     scope._server_address, scope._server_port = server_address, server_port
@@ -728,9 +735,11 @@ def process_chat_response(
         scope._tools = None
 
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
-    input_tokens_details = usage.get("input_tokens_details") or usage.get(
-        "prompt_tokens_details", {}
+    usage = response_dict.get("usage") or {}
+    input_tokens_details = (
+        usage.get("input_tokens_details")
+        or usage.get("prompt_tokens_details")
+        or {}
     )
     scope._cache_read_input_tokens = input_tokens_details.get("cached_tokens", 0)
     scope._cache_creation_input_tokens = usage.get("cache_creation_input_tokens", 0)
@@ -800,7 +809,7 @@ def common_embedding_logic(
     scope._span.set_attribute(
         SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, scope._input_tokens
     )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content
     if capture_message_content:
@@ -863,7 +872,7 @@ def process_embedding_response(
     scope._end_time = time.time()
     scope._span = span
     scope._response_model = response_dict.get("model")
-    scope._input_tokens = response_dict.get("usage", {}).get("prompt_tokens", 0)
+    scope._input_tokens = (response_dict.get("usage") or {}).get("prompt_tokens", 0)
     scope._ttft = scope._end_time - scope._start_time
     scope._server_address, scope._server_port = server_address, server_port
     scope._kwargs = kwargs

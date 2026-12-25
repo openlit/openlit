@@ -9,6 +9,7 @@ import time
 from opentelemetry.trace import Status, StatusCode
 
 from openlit.__helpers import (
+    set_span_cost,
     append_scope_reasoning,
     apply_agent_version_attributes,
     build_system_instructions_from_messages,
@@ -208,6 +209,8 @@ def emit_inference_event(
         if tool_definitions is not None:
             attributes[SemanticConvention.GEN_AI_TOOL_DEFINITIONS] = tool_definitions
         for key, value in extra_attrs.items():
+            if value is None and key.endswith("_tokens"):
+                continue
             if key == "response_id":
                 attributes[SemanticConvention.GEN_AI_RESPONSE_ID] = value
             elif key == "finish_reasons":
@@ -311,23 +314,37 @@ def process_chunk(scope, chunk):
                     else:
                         scope._tools[index]["function"]["arguments"] += new_args
 
-    if chunked.get("x_groq") is not None:
-        if chunked.get("x_groq").get("usage") is not None:
-            # Handle token usage including reasoning tokens and cached tokens
-            usage = chunked.get("x_groq").get("usage")
-            scope._input_tokens = usage.get("prompt_tokens")
-            scope._output_tokens = usage.get("completion_tokens")
-            scope._cache_read_input_tokens = (
-                usage.get("prompt_tokens_details") or {}
-            ).get("cached_tokens", 0) or 0
-            scope._cache_creation_input_tokens = (
-                usage.get("input_tokens_details") or {}
-            ).get("cache_creation_tokens", 0) or 0
-            scope._response_id = chunked.get("x_groq").get("id")
-            scope._response_model = chunked.get("x_groq").get("model")
-            scope._finish_reason = chunked.get("choices", [{}])[0].get("finish_reason")
-            scope._system_fingerprint = chunked.get("x_groq").get("system_fingerprint")
-            scope._end_time = time.time()
+    # Groq can send usage on a final chunk with no choices. Keep earlier
+    # counts when a later chunk only supplies one side of the usage.
+    if (
+        choices
+        and isinstance(choices[0], dict)
+        and choices[0].get("finish_reason") is not None
+    ):
+        scope._finish_reason = choices[0]["finish_reason"]
+    metadata = chunked.get("x_groq") or {}
+    for usage in (metadata.get("usage"), chunked.get("usage")):
+        if not usage:
+            continue
+        if usage.get("prompt_tokens") is not None:
+            scope._input_tokens = usage["prompt_tokens"]
+        if usage.get("completion_tokens") is not None:
+            scope._output_tokens = usage["completion_tokens"]
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        if cached is not None:
+            scope._cache_read_input_tokens = cached
+        created = (usage.get("input_tokens_details") or {}).get("cache_creation_tokens")
+        if created is not None:
+            scope._cache_creation_input_tokens = created
+    scope._response_id = metadata.get("id") or chunked.get("id") or scope._response_id
+    scope._response_model = (
+        metadata.get("model") or chunked.get("model") or scope._response_model
+    )
+    scope._system_fingerprint = (
+        metadata.get("system_fingerprint")
+        or chunked.get("system_fingerprint")
+        or scope._system_fingerprint
+    )
 
 
 def common_chat_logic(
@@ -350,31 +367,21 @@ def common_chat_logic(
     if len(scope._timestamps) > 1:
         scope._tbt = calculate_tbt(scope._timestamps)
 
-    prompt = format_content(scope._kwargs.get("messages", []))
     request_model = scope._kwargs.get("model", "mixtral-8x7b-32768")
-
-    if (
-        hasattr(scope, "_input_tokens")
-        and scope._input_tokens is not None
-        and hasattr(scope, "_output_tokens")
-        and scope._output_tokens is not None
-    ):
-        input_tokens = scope._input_tokens
-        output_tokens = scope._output_tokens
-    else:
-        input_tokens = general_tokens(prompt)
-        output_tokens = general_tokens(scope._llmresponse)
-
-    # Groq prompt_tokens are inclusive of cached_tokens.
-    cost = get_chat_model_cost(
-        request_model,
-        pricing_info,
-        input_tokens,
-        output_tokens,
-        cache_read_tokens=getattr(scope, "_cache_read_input_tokens", 0) or 0,
-        cache_creation_tokens=getattr(scope, "_cache_creation_input_tokens", 0) or 0,
-        prompt_tokens_include_cache=True,
-    )
+    input_tokens = scope._input_tokens
+    output_tokens = scope._output_tokens
+    cost = None
+    if input_tokens is not None and output_tokens is not None:
+        # Groq prompt_tokens are inclusive of cached_tokens.
+        cost = get_chat_model_cost(
+            request_model,
+            pricing_info,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens=scope._cache_read_input_tokens or 0,
+            cache_creation_tokens=scope._cache_creation_input_tokens or 0,
+            prompt_tokens_include_cache=True,
+        )
 
     # Common Span Attributes
     common_span_attributes(
@@ -473,25 +480,26 @@ def common_chat_logic(
             SemanticConvention.GEN_AI_TOOL_ARGS, ", ".join(filter(None, args))
         )
 
-    # Span Attributes for Cost and Tokens
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
-    )
-    scope._span.set_attribute(
-        SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
-    )
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    if input_tokens is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, input_tokens
+        )
+    if output_tokens is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, output_tokens
+        )
+    if input_tokens is not None and output_tokens is not None:
+        scope._span.set_attribute(
+            SemanticConvention.GEN_AI_CLIENT_TOKEN_USAGE, input_tokens + output_tokens
+        )
+        set_span_cost(scope._span, cost)
 
-    # OTel cached token attributes (set even when 0)
-    if hasattr(scope, "_cache_read_input_tokens"):
+    if scope._cache_read_input_tokens is not None:
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
             scope._cache_read_input_tokens,
         )
-    if hasattr(scope, "_cache_creation_input_tokens"):
+    if scope._cache_creation_input_tokens is not None:
         scope._span.set_attribute(
             SemanticConvention.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
             scope._cache_creation_input_tokens,
@@ -538,12 +546,8 @@ def common_chat_logic(
     if event_provider:
         try:
             extra = {
-                "cache_read_input_tokens": getattr(
-                    scope, "_cache_read_input_tokens", 0
-                ),
-                "cache_creation_input_tokens": getattr(
-                    scope, "_cache_creation_input_tokens", 0
-                ),
+                "cache_read_input_tokens": scope._cache_read_input_tokens,
+                "cache_creation_input_tokens": scope._cache_creation_input_tokens,
                 "response_id": getattr(scope, "_response_id", None),
                 "finish_reasons": [scope._finish_reason],
                 "output_type": "text"
@@ -577,7 +581,8 @@ def common_chat_logic(
         except Exception as e:
             logger.warning("Failed to emit inference event: %s", e, exc_info=True)
 
-    scope._span.set_status(Status(StatusCode.OK))
+    if not getattr(scope, "_streaming_failed", False):
+        scope._span.set_status(Status(StatusCode.OK))
 
     # Metrics
     if not disable_metrics:
@@ -606,6 +611,7 @@ def common_chat_logic(
             scope._ttft,
             is_stream=is_stream,
             time_per_chunk_observations=inter_chunk_durations,
+            record_zero_tokens=is_stream,
         )
 
 
@@ -683,9 +689,13 @@ def process_chat_response(
     scope._response_id = response_dict.get("id")
     scope._response_model = response_dict.get("model") or request_model
     # Handle token usage including reasoning tokens and cached tokens
-    usage = response_dict.get("usage", {})
+    usage = response_dict.get("usage") or {}
     scope._input_tokens = usage.get("prompt_tokens", 0)
     scope._output_tokens = usage.get("completion_tokens", 0)
+    # Keep the existing fallback for explicit nulls on non-streaming completions.
+    if scope._input_tokens is None or scope._output_tokens is None:
+        scope._input_tokens = general_tokens(format_content(kwargs.get("messages", [])))
+        scope._output_tokens = general_tokens(scope._llmresponse)
     scope._cache_read_input_tokens = (usage.get("prompt_tokens_details") or {}).get(
         "cached_tokens", 0
     ) or 0
@@ -788,7 +798,7 @@ def common_audio_logic(
     )
 
     # Span Attributes for Cost
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     # Span Attributes for Content (OTel: array structure)
     if capture_message_content:
@@ -959,7 +969,7 @@ def common_transcription_logic(
             scope._input_tokens + scope._output_tokens,
         )
 
-    scope._span.set_attribute(SemanticConvention.GEN_AI_USAGE_COST, cost)
+    set_span_cost(scope._span, cost)
 
     if capture_message_content:
         file_obj = scope._kwargs.get("file")

@@ -134,7 +134,7 @@ Wrap the original method call inside `context.with(trace.setSpan(context.active(
 [
   {"role": "user", "parts": [{"type": "text", "content": "Hello"}]},
   {"role": "assistant", "parts": [{"type": "tool_call", "id": "call_abc", "name": "fn", "arguments": {}}]},
-  {"role": "tool", "parts": [{"type": "tool_call_response", "id": "call_abc", "result": "..."}]}
+  {"role": "tool", "parts": [{"type": "tool_call_response", "id": "call_abc", "response": "..."}]}
 ]
 ```
 

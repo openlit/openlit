@@ -296,11 +296,46 @@ describe('checkAuth', () => {
   });
 
   describe('rate limiting sensitive API prefixes', () => {
-    it('uses the x-real-ip header when x-forwarded-for is absent', async () => {
+    // These tests exercise the per-client-IP limiter mechanics, which requires
+    // honoring proxy headers — i.e. a deployment behind a trusted proxy.
+    beforeEach(() => {
+      process.env.TRUST_PROXY_HEADERS = 'true';
+    });
+    afterEach(() => {
+      delete process.env.TRUST_PROXY_HEADERS;
+    });
+
+    it('uses the x-real-ip header when x-forwarded-for is absent (trusted proxy)', async () => {
       (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true });
       const req = makeRequest('GET', '/api/organisation', '', { 'x-real-ip': '10.0.0.5' });
       await middleware(req as any, makeFetchEvent());
       expect(NextResponse.next).toHaveBeenCalled();
+    });
+
+    it('ignores spoofed x-forwarded-for when no trusted proxy is configured', async () => {
+      // Secure default: without TRUST_PROXY_HEADERS, a fresh X-Forwarded-For per
+      // request must NOT create a new bucket, so an attacker cannot evade the
+      // limit by rotating the header — all requests share one bucket and 429.
+      delete process.env.TRUST_PROXY_HEADERS;
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true });
+      // Pin a single connection ip so the bucket is isolated from other tests;
+      // the varying X-Forwarded-For must not change the key.
+      const connIp = 'conn-secure-default';
+      for (let i = 0; i < 1200; i++) {
+        await middleware(
+          { ...makeRequest('GET', '/api/organisation', '', { 'x-forwarded-for': `203.0.113.${i % 256}#${i}` }), ip: connIp } as any,
+          makeFetchEvent()
+        );
+      }
+      (NextResponse.json as jest.Mock).mockClear();
+      await middleware(
+        { ...makeRequest('GET', '/api/organisation', '', { 'x-forwarded-for': '198.51.100.77#final' }), ip: connIp } as any,
+        makeFetchEvent()
+      );
+      expect(NextResponse.json).toHaveBeenCalledWith(
+        { error: 'Too many requests' },
+        { status: 429 }
+      );
     });
 
     it('falls back to "unknown" when no client ip headers are present', async () => {
@@ -519,6 +554,76 @@ describe('checkAuth', () => {
       (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: false });
       const req = makeRequest('POST', '/api/db-config/current/db-1');
       await middleware(req as any, makeFetchEvent());
+      expect(NextResponse.next).toHaveBeenCalled();
+      expect(NextResponse.json).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('instance admin area', () => {
+    it('redirects a signed-in user who is not the instance admin away from /admin pages', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true, isInstanceAdmin: false });
+      for (const path of ['/admin', '/admin/auth']) {
+        (NextResponse.redirect as jest.Mock).mockClear();
+        await middleware(makeRequest('GET', path) as any, makeFetchEvent());
+        const redirectCall = (NextResponse.redirect as jest.Mock).mock.calls[0][0];
+        expect(redirectCall.toString()).toBe('http://localhost/home');
+      }
+    });
+
+    it('treats a token without the admin claim as not admin', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true });
+      await middleware(makeRequest('GET', '/admin/auth') as any, makeFetchEvent());
+      expect(NextResponse.redirect).toHaveBeenCalled();
+      expect(NextResponse.next).not.toHaveBeenCalled();
+    });
+
+    it('lets the instance admin open /admin pages', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true, isInstanceAdmin: true });
+      await middleware(makeRequest('GET', '/admin/auth') as any, makeFetchEvent());
+      expect(NextResponse.next).toHaveBeenCalled();
+      expect(NextResponse.redirect).not.toHaveBeenCalled();
+    });
+
+    it('does not treat lookalike paths as the admin area', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true, isInstanceAdmin: false });
+      await middleware(makeRequest('GET', '/administrators') as any, makeFetchEvent());
+      expect(NextResponse.redirect).not.toHaveBeenCalled();
+    });
+
+    it('sends signed-out visitors to login with the admin page as callback', async () => {
+      (getToken as jest.Mock).mockResolvedValue(null);
+      await middleware(makeRequest('GET', '/admin/auth') as any, makeFetchEvent());
+      const redirectCall = (NextResponse.redirect as jest.Mock).mock.calls[0][0];
+      expect(redirectCall.toString()).toContain(`/login?callbackUrl=${encodeURIComponent('/admin/auth')}`);
+    });
+
+    it('returns 401 for signed-out admin API calls', async () => {
+      (getToken as jest.Mock).mockResolvedValue(null);
+      await middleware(makeRequest('PATCH', '/api/admin/auth') as any, makeFetchEvent());
+      expect(NextResponse.json).toHaveBeenCalledWith({ error: 'Unauthorized' }, { status: 401 });
+    });
+
+    it('returns 403 for admin API calls from a user who is not the instance admin', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true, isInstanceAdmin: false });
+      await middleware(makeRequest('PATCH', '/api/admin/auth') as any, makeFetchEvent());
+      expect(NextResponse.json).toHaveBeenCalledWith(
+        { error: expect.any(String) },
+        { status: 403 }
+      );
+      expect(NextResponse.next).not.toHaveBeenCalled();
+    });
+
+    it('rejects API keys on admin API routes', async () => {
+      await middleware(
+        makeRequest('GET', '/api/admin/auth', '', { Authorization: 'Bearer key-1' }) as any,
+        makeFetchEvent()
+      );
+      expect(NextResponse.json).toHaveBeenCalledWith({ error: 'Forbidden' }, { status: 403 });
+    });
+
+    it('passes admin API calls from the instance admin through to the route', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true, isInstanceAdmin: true });
+      await middleware(makeRequest('GET', '/api/admin/auth') as any, makeFetchEvent());
       expect(NextResponse.next).toHaveBeenCalled();
       expect(NextResponse.json).not.toHaveBeenCalled();
     });
