@@ -18,6 +18,8 @@ The Go SDK in this repository already does it the other way:
 These tests drive the real `process_chunk` with anthropic-shaped events.
 """
 
+import pytest
+
 from openlit.instrumentation.anthropic.utils import process_chunk
 
 
@@ -233,3 +235,23 @@ def test_message_delta_zero_input_tokens_keeps_message_start_value():
 
     assert scope._input_tokens == 50
     assert scope._output_tokens == 30
+
+
+@pytest.mark.parametrize("usage", [{}, {"input_tokens": 12}, {"output_tokens": None}])
+def test_partial_delta_keeps_the_latest_output_token_count(usage):
+    scope = _Scope()
+    process_chunk(scope, {"type": "message_start", "message": {"usage": {"output_tokens": 1}}})
+    partial = {"type": "message_delta", "usage": usage}
+    process_chunk(scope, partial)
+    assert scope._output_tokens == 1
+
+    process_chunk(scope, MESSAGE_DELTA_WITHOUT_CACHE)
+    process_chunk(scope, partial)
+    assert scope._output_tokens == 25
+
+
+def test_delta_can_explicitly_report_zero_output_tokens():
+    scope = _Scope()
+    process_chunk(scope, MESSAGE_DELTA_WITHOUT_CACHE)
+    process_chunk(scope, {"type": "message_delta", "usage": {"output_tokens": 0}})
+    assert scope._output_tokens == 0

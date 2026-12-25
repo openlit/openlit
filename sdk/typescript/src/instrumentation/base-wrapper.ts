@@ -20,7 +20,7 @@ export type BaseSpanAttributes = {
 export default class BaseWrapper {
   static setBaseSpanAttributes(
     span: Span,
-    { genAIEndpoint: _genAIEndpoint, model, user, cost, aiSystem, serverAddress, serverPort }: BaseSpanAttributes
+    { genAIEndpoint: _genAIEndpoint, model, user, cost, aiSystem, serverAddress, serverPort, errorType }: BaseSpanAttributes
   ) {
     const applicationName = OpenlitConfig.applicationName;
     const environment = OpenlitConfig.environment;
@@ -52,7 +52,9 @@ export default class BaseWrapper {
       span.setAttribute(SemanticConvention.GEN_AI_USAGE_COST, cost);
     }
     applyCustomSpanAttributes(span);
-    span.setStatus({ code: SpanStatusCode.OK });
+    if (!errorType) {
+      span.setStatus({ code: SpanStatusCode.OK });
+    }
   }
 
   static recordMetrics(span: Span, baseAttributes: BaseSpanAttributes) {

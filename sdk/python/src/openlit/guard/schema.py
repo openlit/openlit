@@ -11,7 +11,13 @@ import json
 from decimal import Decimal
 from typing import Any, Dict, NoReturn, Optional
 
-from openlit.guard._base import Guard, GuardPhase, GuardResult
+from openlit.guard._base import (
+    Guard,
+    GuardAction,
+    GuardConfigError,
+    GuardPhase,
+    GuardResult,
+)
 
 
 def _reject_json_constant(value: str) -> NoReturn:
@@ -61,23 +67,57 @@ def _validate_json_schema(
                 f"got {type(data).__name__}"
             )
 
-    if "object" in types and isinstance(data, dict):
-        for field_name in schema.get("required", []):
-            if field_name not in data:
-                return f"Missing required field '{field_name}' at {path or 'root'}"
+    # JSON Schema applies the object and array keywords to any value of the matching
+    # shape, whether or not the schema also names that type. A schema written as
+    # ``{"properties": ..., "required": [...]}`` with no ``type`` is still an object
+    # schema, so gating these checks on the declared type let such a schema pass
+    # anything through.
+    if isinstance(data, dict) and (
+        "object" in types or "properties" in schema or "required" in schema
+    ):
+        # A keyword with an unexpected shape is skipped rather than raising: the guard
+        # reports on the model's output, and a malformed schema must not turn that into
+        # an exception for the caller.
+        required = schema.get("required")
+        if isinstance(required, list):
+            for field_name in required:
+                if field_name not in data:
+                    return f"Missing required field '{field_name}' at {path or 'root'}"
 
-        properties = schema.get("properties", {})
-        for prop_name, prop_schema in properties.items():
-            if prop_name in data:
-                err = _validate_json_schema(
-                    data[prop_name], prop_schema, f"{path}.{prop_name}"
-                )
+        properties = schema.get("properties")
+        if isinstance(properties, dict):
+            for prop_name, prop_schema in properties.items():
+                if prop_name in data and isinstance(prop_schema, dict):
+                    err = _validate_json_schema(
+                        data[prop_name], prop_schema, f"{path}.{prop_name}"
+                    )
+                    if err:
+                        return err
+
+    if isinstance(data, list) and ("array" in types or "items" in schema):
+        items_schema = schema.get("items")
+        if isinstance(items_schema, list):
+            additional_items = schema.get("additionalItems", True)
+            for i, item in enumerate(data):
+                if i < len(items_schema):
+                    item_schema = items_schema[i]
+                    if item_schema is False:
+                        return f"Value not allowed at {path}[{i}]"
+                    if not isinstance(item_schema, dict):
+                        continue
+                elif additional_items is False:
+                    return f"Additional item not allowed at {path}[{i}]"
+                elif isinstance(additional_items, dict):
+                    item_schema = additional_items
+                else:
+                    continue
+                err = _validate_json_schema(item, item_schema, f"{path}[{i}]")
                 if err:
                     return err
-
-    if "array" in types and isinstance(data, list):
-        items_schema = schema.get("items")
-        if items_schema:
+        elif items_schema is False:
+            if data:
+                return f"Value not allowed at {path}[0]"
+        elif isinstance(items_schema, dict) and items_schema:
             for i, item in enumerate(data):
                 err = _validate_json_schema(item, items_schema, f"{path}[{i}]")
                 if err:
@@ -114,6 +154,10 @@ class Schema(Guard):
         **kwargs,
     ):
         super().__init__(action=action, **kwargs)
+        if self._action == GuardAction.REDACT:
+            raise GuardConfigError(
+                "Schema does not support action='redact'; use 'deny' or 'warn'."
+            )
         self._json_mode = json_mode
         self._schema = schema
 

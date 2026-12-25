@@ -16,13 +16,22 @@ import {
   runWithAgentVersion,
   getCurrentAgentVersion,
 } from './helpers';
-import { runEval, runEvalBatch, fetchEvalTypes } from './evals';
+import {
+  runEval,
+  runEvalBatch,
+  fetchEvalTypes,
+  isPassed,
+  getFailedEvals,
+  isAllPassed,
+  getPassRate,
+} from './evals';
 import { logScore } from './score';
 import { TracedSpan, startTrace, trace as traceManual } from './manual-trace';
 import Metrics from './otel/metrics';
 import GpuMetricsCollector from './instrumentation/gpu';
 import SemanticConvention from './semantic-convention';
 import { parseBoolEnv } from './otel/utils';
+import { getInconclusiveEvals, isInconclusive } from './evals';
 import { setupAutoGuards } from './guard/integration';
 import { PII } from './guard/pii';
 import { PromptInjection } from './guard/prompt-injection';
@@ -258,6 +267,16 @@ export { TracedSpan, startTrace, traceManual as trace };
 export type { OpenlitOptions } from './types';
 export type { LogScoreOptions } from './score';
 
+// Eval helpers for named imports: import openlit, { isPassed, getFailedEvals } from 'openlit'
+export { isPassed, getFailedEvals, isAllPassed, getPassRate };
+export type {
+  OfflineEvaluation,
+  OfflineEvalResult,
+  BatchEvalResult,
+  EvalOptions,
+  EvalBatchOptions,
+} from './evals';
+
 // Guard re-exports for named imports: import { PII, Pipeline } from 'openlit'
 export {
   PII,
@@ -278,3 +297,6 @@ export {
   PipelineResult,
 };
 export type { GuardResult } from './guard/base';
+
+// Undecided-result helpers: import { getInconclusiveEvals, isInconclusive } from 'openlit'
+export { getInconclusiveEvals, isInconclusive };

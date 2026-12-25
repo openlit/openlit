@@ -542,7 +542,7 @@ def get_prompt(
     # Prepare the payload
     payload = {
         "name": name,
-        "promptId": prompt_id,
+        "id": prompt_id,
         "version": version,
         "shouldCompile": should_compile,
         "variables": variables,
@@ -1034,7 +1034,7 @@ def trace(wrapped):
         __trace = t.get_tracer_provider()
         tracer = __trace.get_tracer(__name__)
     except Exception as tracer_exception:
-        logging.error(
+        logger.error(
             "Failed to initialize tracer: %s", tracer_exception, exc_info=True
         )
         raise
@@ -1051,7 +1051,7 @@ def trace(wrapped):
             except (Exception, CancelledError) as e:
                 span.record_exception(e)
                 span.set_status(status=Status(StatusCode.ERROR), description=str(e))
-                logging.error("Error in %s: %s", wrapped.__name__, e, exc_info=True)
+                logger.error("Error in %s: %s", wrapped.__name__, e, exc_info=True)
                 raise
 
             finally:
@@ -1065,7 +1065,7 @@ def trace(wrapped):
                     )
                     span.set_attribute(DEPLOYMENT_ENVIRONMENT, OpenlitConfig.environment)
                 except Exception as meta_exception:
-                    logging.error(
+                    logger.error(
                         "Failed to set metadata for %s: %s",
                         wrapped.__name__,
                         meta_exception,

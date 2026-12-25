@@ -26,7 +26,10 @@ from openlit.instrumentation.langgraph.utils import (
     _get_graph_name,
     SemanticConvention,
 )
-from openlit.instrumentation.langgraph.langgraph import _LANGGRAPH_SUPPRESS_KEY
+from openlit.instrumentation.langgraph.langgraph import (
+    _LANGGRAPH_SUPPRESS_KEY,
+    _subgraph_agent_span,
+)
 
 
 def async_general_wrap(
@@ -111,9 +114,16 @@ def async_general_wrap(
         Wraps the async LangGraph operation with telemetry.
         """
         # Check for OTel-level or LangGraph-level suppression
-        if context_api.get_value(
-            context_api._SUPPRESS_INSTRUMENTATION_KEY
-        ) or context_api.get_value(_LANGGRAPH_SUPPRESS_KEY):
+        if context_api.get_value(context_api._SUPPRESS_INSTRUMENTATION_KEY):
+            return await wrapped(*args, **kwargs)
+        if context_api.get_value(_LANGGRAPH_SUPPRESS_KEY):
+            # A compiled graph added as a node runs through its own ainvoke().
+            agent_name = getattr(instance, "_openlit_agent_name", None)
+            if agent_name and gen_ai_endpoint == "graph_ainvoke":
+                with _subgraph_agent_span(
+                    tracer, agent_name, environment, application_name, version
+                ):
+                    return await wrapped(*args, **kwargs)
             return await wrapped(*args, **kwargs)
 
         # Get server address and port
