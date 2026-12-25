@@ -288,6 +288,8 @@ export default class OllamaWrapper extends BaseWrapper {
 
     const responseModel = result.model || requestModel;
     const pricingInfo = OpenlitConfig.pricingInfo || {};
+    // prompt_eval_count includes the prompt tokens served from the KV cache,
+    // which Ollama v0.33.3+ reports as prompt_eval_cached_count.
     const inputTokens = result.prompt_eval_count || 0;
     const outputTokens = result.eval_count || 0;
     const cacheReadReported =
@@ -622,6 +624,8 @@ export default class OllamaWrapper extends BaseWrapper {
 
     const responseModel = result.model || requestModel;
     const pricingInfo = OpenlitConfig.pricingInfo || {};
+    // prompt_eval_count includes the prompt tokens served from the KV cache,
+    // which Ollama v0.33.3+ reports as prompt_eval_cached_count.
     const inputTokens = result.prompt_eval_count || 0;
     const outputTokens = result.eval_count || 0;
     const cacheReadReported =
