@@ -150,9 +150,10 @@ export OPENLIT_API_KEY="openlit-xxxxx"
 | Property | Type | Description |
 |----------|------|-------------|
 | `success` | `bool` | Whether the evaluation completed without errors. |
-| `passed` | `bool` | `True` if no evaluation types returned a "yes" verdict. |
+| `passed` | `bool` | `True` if the evaluation succeeded and every evaluation type returned a "no" verdict. An empty `evaluations` list or a verdict other than "yes"/"no" is not a pass. |
 | `evaluations` | `list[OfflineEvaluation]` | Individual evaluation results per type. |
 | `failed_evals` | `list[OfflineEvaluation]` | Evaluations that returned a "yes" verdict. |
+| `inconclusive_evals` | `list[OfflineEvaluation]` | Evaluations whose verdict is neither "yes" nor "no". |
 | `context_applied` | `ContextInfo` | Information about rule-matched context. |
 | `metadata` | `dict` | Model, run ID, token usage, and cost metadata. |
 | `error` | `str` | Error message if `success` is `False`. |
@@ -163,7 +164,7 @@ Each `OfflineEvaluation` contains:
 |-------|------|-------------|
 | `type` | `str` | The evaluation type (e.g. "hallucination"). |
 | `score` | `float` | The evaluation score (0.0 to 1.0). |
-| `verdict` | `str` | "yes" if detected, "no" otherwise. |
+| `verdict` | `str` | "yes" if the issue was detected, "no" if it was checked and not found. Any other value (empty or unexpected) means no decision was made; such evaluations are listed in `inconclusive_evals`. |
 | `classification` | `str` | Category of the detection or "none". |
 | `explanation` | `str` | Brief explanation of the evaluation result. |
 
