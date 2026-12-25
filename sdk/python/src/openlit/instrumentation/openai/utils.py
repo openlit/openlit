@@ -444,7 +444,7 @@ def build_input_messages(messages):
     return otel_messages
 
 
-def build_output_messages(response_text, finish_reason, tool_calls=None):
+def build_output_messages(response_text, finish_reason, tool_calls=None, output_parts=None):
     """
     Convert OpenAI response to OTel output message structure.
     Follows https://github.com/open-telemetry/semantic-conventions/blob/main/docs/gen-ai/gen-ai-output-messages.json
@@ -460,12 +460,32 @@ def build_output_messages(response_text, finish_reason, tool_calls=None):
     parts = []
 
     try:
+        # Preserve provider output ordering when the Responses API supplied
+        # an ordered list of message and function-call items.
+        if output_parts is not None:
+            for output_part in output_parts:
+                if output_part.get("type") == "text":
+                    parts.append(
+                        {"type": "text", "content": output_part.get("content", "")}
+                    )
+                elif output_part.get("type") == "function_call":
+                    parts.append(
+                        {
+                            "type": "tool_call",
+                            "id": output_part.get("id", ""),
+                            "name": output_part.get("name", ""),
+                            "arguments": _tool_arguments(
+                                output_part.get("arguments", "")
+                            ),
+                        }
+                    )
+
         # Add text content if present
-        if response_text:
+        elif response_text:
             parts.append({"type": "text", "content": response_text})
 
         # Add tool calls if present
-        if tool_calls:
+        if output_parts is None and tool_calls:
             if isinstance(tool_calls, list):
                 for tool_call in tool_calls:
                     try:
@@ -1199,6 +1219,7 @@ def common_response_logic(
         scope._llmresponse,
         scope._finish_reason,
         scope._response_tools if hasattr(scope, "_response_tools") else None,
+        getattr(scope, "_response_output_parts", None),
     )
 
     if capture_message_content:
@@ -1351,18 +1372,26 @@ def process_response_response(
     # Extract content from responses API structure with reasoning support
     output = response_dict.get("output", [])
     scope._llmresponse = ""
-    scope._response_tools = None
+    scope._response_tools = []
+    scope._response_output_parts = []
 
     if output:
-        # Find the message item in the output array (might not be first if reasoning is present)
+        # Responses output can contain reasoning, messages, and multiple
+        # function calls in any order. Collect every function call while
+        # retaining the first message for the output text.
         message_item = None
         for item in output:
             if item.get("type") == "message":
-                message_item = item
-                break
-            if item.get("type") == "function_call":
-                # Handle tool call
-                scope._response_tools = [
+                if message_item is None:
+                    message_item = item
+                for content_part in item.get("content", []):
+                    if content_part.get("type") in ("text", "output_text"):
+                        scope._response_output_parts.append(
+                            {"type": "text", "content": content_part.get("text", "")}
+                        )
+            elif item.get("type") == "function_call":
+                scope._response_output_parts.append(item)
+                scope._response_tools.append(
                     {
                         "id": item.get("id", ""),
                         "call_id": item.get("call_id", ""),
@@ -1371,7 +1400,7 @@ def process_response_response(
                         "arguments": item.get("arguments", ""),
                         "status": item.get("status", ""),
                     }
-                ]
+                )
 
         # Extract content from message item if found
         if message_item:
