@@ -543,4 +543,147 @@ describe('BedrockWrapper', () => {
       );
     });
   });
+
+  describe('_handleConverseStreamCommand', () => {
+    const runStream = async (events: any[]) => {
+      jest.spyOn(BaseWrapper, 'recordMetrics').mockImplementation(() => {});
+      (OpenlitConfig as any).pricingInfo = {};
+      (OpenlitConfig as any).disableEvents = true;
+      const originalMethod = jest.fn().mockResolvedValue({
+        stream: (async function* () {
+          for (const event of events) yield event;
+        })(),
+        $metadata: { requestId: 'req-stream' },
+      });
+      const tracer: any = { startSpan: jest.fn().mockReturnValue(span) };
+      const response = await BedrockWrapper._handleConverseStreamCommand(tracer, originalMethod, {}, [
+        { input: { modelId: 'anthropic.claude-3-haiku', messages: [{ role: 'user', content: [{ text: 'hi' }] }] } },
+      ]);
+      const seen: any[] = [];
+      for await (const event of response.stream) {
+        seen.push(event);
+      }
+      return { setAttributeSpy: span.setAttribute as jest.Mock, seen };
+    };
+
+    it('records tool calls streamed through contentBlockStart and contentBlockDelta', async () => {
+      const { setAttributeSpy, seen } = await runStream([
+        { contentBlockStart: { contentBlockIndex: 0, start: { toolUse: { toolUseId: 't1', name: 'lookup' } } } },
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { toolUse: { input: '{"q":' } } } },
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { toolUse: { input: '1}' } } } },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { contentBlockStart: { contentBlockIndex: 1, start: { toolUse: { toolUseId: 't2', name: 'fetch' } } } },
+        { contentBlockDelta: { contentBlockIndex: 1, delta: { toolUse: { input: '{"u":"x"}' } } } },
+        { contentBlockStop: { contentBlockIndex: 1 } },
+        { messageStop: { stopReason: 'tool_use' } },
+        { metadata: { usage: { inputTokens: 4, outputTokens: 6 } } },
+      ]);
+
+      expect(seen).toHaveLength(9);
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_NAME, 'lookup, fetch');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_CALL_ID, 't1, t2');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_ARGS, '{"q":1}, {"u":"x"}');
+    });
+
+    it('keeps the streamed text, finish reason and usage next to the tool calls', async () => {
+      (OpenlitConfig as any).captureMessageContent = true;
+      jest.spyOn(OpenLitHelper, 'getChatModelCost').mockReturnValue(0);
+      jest.spyOn(OpenLitHelper, 'buildInputMessages').mockReturnValue('[]');
+      const buildOutput = jest.spyOn(OpenLitHelper, 'buildOutputMessages').mockReturnValue('[]');
+
+      const { setAttributeSpy } = await runStream([
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { text: 'Checking.' } } },
+        { contentBlockStart: { contentBlockIndex: 1, start: { toolUse: { toolUseId: 't1', name: 'lookup' } } } },
+        { contentBlockDelta: { contentBlockIndex: 1, delta: { toolUse: { input: '{"q":1}' } } } },
+        { contentBlockStop: { contentBlockIndex: 1 } },
+        { contentBlockStart: { contentBlockIndex: 2, start: { toolUse: { toolUseId: 't2', name: 'fetch' } } } },
+        { contentBlockDelta: { contentBlockIndex: 2, delta: { toolUse: { input: '{"u":"x"}' } } } },
+        { contentBlockStop: { contentBlockIndex: 2 } },
+        { messageStop: { stopReason: 'tool_use' } },
+        { metadata: { usage: { inputTokens: 4, outputTokens: 6 } } },
+      ]);
+
+      expect(buildOutput).toHaveBeenCalledTimes(1);
+      const [text, finishReason, toolCalls] = buildOutput.mock.calls[0];
+      expect(text).toBe('Checking.');
+      expect(finishReason).toBe('tool_calls');
+      expect(toolCalls).toEqual([
+        { id: 't1', name: 'lookup', arguments: { q: 1 } },
+        { id: 't2', name: 'fetch', arguments: { u: 'x' } },
+      ]);
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_OUTPUT_MESSAGES, '[]');
+      expect(setAttributeSpy).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_OUTPUT_TYPE,
+        SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON
+      );
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_NAME, 'lookup, fetch');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_RESPONSE_FINISH_REASON, ['tool_calls']);
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_INPUT_TOKENS, 4);
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_USAGE_OUTPUT_TOKENS, 6);
+    });
+
+    it('records a completed tool block with empty args when its input is missing or malformed', async () => {
+      const { setAttributeSpy, seen } = await runStream([
+        { contentBlockStart: { contentBlockIndex: 0, start: { toolUse: { toolUseId: 'bad', name: 'b' } } } },
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { toolUse: { input: '{"q":' } } } },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { contentBlockStart: { contentBlockIndex: 1, start: { toolUse: { toolUseId: 'none', name: 'n' } } } },
+        { contentBlockStop: { contentBlockIndex: 1 } },
+        { messageStop: { stopReason: 'tool_use' } },
+      ]);
+
+      expect(seen).toHaveLength(6);
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_CALL_ID, 'bad, none');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_ARGS, '{}, {}');
+      expect(BaseWrapper.recordMetrics).toHaveBeenCalled();
+    });
+
+    it('omits a tool block whose input never completed', async () => {
+      const { setAttributeSpy } = await runStream([
+        { contentBlockStart: { contentBlockIndex: 0, start: { toolUse: { toolUseId: 'done', name: 'a' } } } },
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { toolUse: { input: '{"x":1}' } } } },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { contentBlockStart: { contentBlockIndex: 1, start: { toolUse: { toolUseId: 'cut', name: 'b' } } } },
+        { contentBlockDelta: { contentBlockIndex: 1, delta: { toolUse: { input: '{"q":' } } } },
+      ]);
+
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_CALL_ID, 'done');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_NAME, 'a');
+      expect(setAttributeSpy).toHaveBeenCalledWith(SemanticConvention.GEN_AI_TOOL_ARGS, '{"x":1}');
+    });
+
+    it('keeps content blocks in stream order and labels tool-call output as json', async () => {
+      const setter = jest.spyOn(BedrockWrapper, '_converseCommonSetter');
+      const { setAttributeSpy } = await runStream([
+        { contentBlockStart: { contentBlockIndex: 0, start: { toolUse: { toolUseId: 't1', name: 'lookup' } } } },
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { toolUse: { input: '{}' } } } },
+        { contentBlockStop: { contentBlockIndex: 0 } },
+        { contentBlockDelta: { contentBlockIndex: 1, delta: { text: 'after' } } },
+        { contentBlockStop: { contentBlockIndex: 1 } },
+        { messageStop: { stopReason: 'tool_use' } },
+      ]);
+
+      const content = setter.mock.calls[0][0].result.output.message.content;
+      expect(content).toEqual([
+        { toolUse: { toolUseId: 't1', name: 'lookup', input: {} } },
+        { text: 'after' },
+      ]);
+      expect(setAttributeSpy).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_OUTPUT_TYPE,
+        SemanticConvention.GEN_AI_OUTPUT_TYPE_JSON
+      );
+    });
+
+    it('labels a text-only stream as text', async () => {
+      const { setAttributeSpy } = await runStream([
+        { contentBlockDelta: { contentBlockIndex: 0, delta: { text: 'hi' } } },
+        { messageStop: { stopReason: 'end_turn' } },
+      ]);
+
+      expect(setAttributeSpy).toHaveBeenCalledWith(
+        SemanticConvention.GEN_AI_OUTPUT_TYPE,
+        SemanticConvention.GEN_AI_OUTPUT_TYPE_TEXT
+      );
+    });
+  });
 });
