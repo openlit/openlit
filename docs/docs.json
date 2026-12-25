@@ -519,7 +519,8 @@
                   "latest/sdk/destinations/oodle",
                   "latest/sdk/destinations/langfuse",
                   "latest/sdk/destinations/murnitur",
-                  "latest/sdk/destinations/victoriametrics-stack"
+                  "latest/sdk/destinations/victoriametrics-stack",
+                  "latest/sdk/destinations/agnost"
                 ]
               }
             ]
