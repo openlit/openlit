@@ -6,8 +6,8 @@ export default class RuleEngine {
   static async evaluateRule(
     options: RuleEngineOptions
   ): Promise<RuleEngineResult | { err: string }> {
-    const url = process.env.OPENLIT_URL || options.url || OPENLIT_URL;
-    const apiKey = process.env.OPENLIT_API_KEY || options.apiKey || '';
+    const url = options.url || process.env.OPENLIT_URL || OPENLIT_URL;
+    const apiKey = options.apiKey || process.env.OPENLIT_API_KEY || '';
 
     const metaProperties = {
       applicationName: OpenlitConfig.applicationName,

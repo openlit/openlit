@@ -29,7 +29,7 @@ def _dispatch(sync_chat_wrap, sync_generate_wrap, sync_emb_wrap):
                 return sync_chat_wrap(wrapped, instance, args, kwargs)
             if op == "generate":
                 return sync_generate_wrap(wrapped, instance, args, kwargs)
-            if op == "embeddings":
+            if op in ("embeddings", "embed"):
                 return sync_emb_wrap(wrapped, instance, args, kwargs)
         return wrapped(*args, **kwargs)
 
@@ -44,7 +44,7 @@ def _dispatch_async(async_chat_wrap, async_generate_wrap, async_emb_wrap):
                 return await async_chat_wrap(wrapped, instance, args, kwargs)
             if op == "generate":
                 return await async_generate_wrap(wrapped, instance, args, kwargs)
-            if op == "embeddings":
+            if op in ("embeddings", "embed"):
                 return await async_emb_wrap(wrapped, instance, args, kwargs)
         return await wrapped(*args, **kwargs)
 

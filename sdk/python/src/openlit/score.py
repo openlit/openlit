@@ -143,7 +143,7 @@ def record_evaluation_score(
         raise ValueError("name is required")
 
     target_span = _resolve_target_span(span=span, trace_id=trace_id, span_id=span_id)
-    if not target_span:
+    if not target_span or not target_span.get_span_context().is_valid:
         return False
 
     event_attributes = {
