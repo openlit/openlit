@@ -39,7 +39,7 @@ EVENTS = [
             "id": "msg_01",
             "model": "claude-3-5-sonnet-latest",
             "role": "assistant",
-            "usage": {"input_tokens": 10},
+            "usage": {"input_tokens": 10, "output_tokens": 1},
         },
     },
     {
@@ -208,6 +208,7 @@ def test_sync_early_break_inside_with_ends_span():
     time.sleep(0.1)
     spans = exporter.get_finished_spans()
     assert len(spans) == 1, "early exit must still end and export the span"
+    assert spans[0].attributes["gen_ai.usage.output_tokens"] == 1
 
 
 def test_sync_full_consumption_exports_exactly_one_span():
@@ -221,7 +222,10 @@ def test_sync_full_consumption_exports_exactly_one_span():
             pass
 
     time.sleep(0.1)
-    assert len(exporter.get_finished_spans()) == 1
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1
+    # The final count includes the tokens reported at message_start.
+    assert spans[0].attributes["gen_ai.usage.output_tokens"] == 5
 
 
 def test_sync_close_finalizes_span():
@@ -252,6 +256,7 @@ async def test_async_early_break_inside_with_ends_span():
     time.sleep(0.1)
     spans = exporter.get_finished_spans()
     assert len(spans) == 1, "early async exit must still end and export the span"
+    assert spans[0].attributes["gen_ai.usage.output_tokens"] == 1
 
 
 @pytest.mark.asyncio
@@ -266,7 +271,10 @@ async def test_async_full_consumption_exports_exactly_one_span():
             pass
 
     time.sleep(0.1)
-    assert len(exporter.get_finished_spans()) == 1
+    spans = exporter.get_finished_spans()
+    assert len(spans) == 1
+    # The final count includes the tokens reported at message_start.
+    assert spans[0].attributes["gen_ai.usage.output_tokens"] == 5
 
 
 @pytest.mark.asyncio

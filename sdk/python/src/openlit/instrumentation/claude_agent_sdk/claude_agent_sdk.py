@@ -10,6 +10,7 @@ cannot be injected.
 """
 
 import time
+from dataclasses import replace
 
 from opentelemetry import context as context_api
 from opentelemetry import trace as trace_api
@@ -37,6 +38,21 @@ from openlit.instrumentation.claude_agent_sdk.utils import (
 # Attribute key stored on client instances to pass prompt between wrappers
 _PROMPT_ATTR = "_openlit_last_prompt"
 _HOOKS_INJECTED_ATTR = "_openlit_hooks_injected"
+_TOOL_TRACKER_ATTR = "_openlit_tool_tracker"
+_SUBAGENT_TRACKER_ATTR = "_openlit_subagent_tracker"
+
+
+def _client_options(instance):
+    """Return a client's options across Claude Agent SDK versions."""
+    return getattr(instance, "_options", None) or getattr(instance, "options", None)
+
+
+def _set_client_options(instance, options):
+    """Store instrumented options on the attribute the SDK version uses."""
+    if hasattr(instance, "_options"):
+        instance._options = options
+    else:
+        instance.options = options
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +78,10 @@ class _ToolSpanTracker:
         self._capture_message_content = capture_message_content
         self._in_flight: dict = {}
         self._completed: set = set()
+
+    def set_parent(self, parent_span):
+        """Re-parent subsequent tool spans under the active turn span."""
+        self._parent_span = parent_span
 
     def start_tool(self, tool_name, tool_input, tool_use_id):
         """Create and track a new tool span."""
@@ -284,9 +304,10 @@ def _build_subagent_hooks(subagent_tracker):
 # Hook injection — merges OpenLIT hooks into user-provided options
 # ---------------------------------------------------------------------------
 def _inject_hooks(options, tracker, subagent_tracker=None):
-    """Merge tracing hooks into *options*, preserving user-defined hooks.
+    """Return a copy of *options* with tracing hooks merged in.
 
-    Modifies ``options.hooks`` in place and returns *options*.
+    The caller owns *options* and may reuse it for later ``query()`` calls, so
+    instrumentation hooks are never written back into it.
     """
     try:
         from claude_agent_sdk.types import HookMatcher
@@ -295,8 +316,9 @@ def _inject_hooks(options, tracker, subagent_tracker=None):
 
     pre, post, failure = _build_tool_hooks(tracker)
 
-    if options.hooks is None:
-        options.hooks = {}
+    hooks = {
+        event: list(matchers) for event, matchers in (options.hooks or {}).items()
+    }
 
     hook_pairs = [
         ("PreToolUse", pre),
@@ -314,27 +336,36 @@ def _inject_hooks(options, tracker, subagent_tracker=None):
         )
 
     for event, callback in hook_pairs:
-        matcher = HookMatcher(matcher=None, hooks=[callback])
-        if event in options.hooks:
-            options.hooks[event].append(matcher)
-        else:
-            options.hooks[event] = [matcher]
+        hooks.setdefault(event, []).append(
+            HookMatcher(matcher=None, hooks=[callback])
+        )
 
-    return options
+    return replace(options, hooks=hooks)
 
 
-def _get_or_create_options(kwargs):
-    """Return the ClaudeAgentOptions from *kwargs*, creating one if absent."""
+def _get_or_create_options(args, kwargs):
+    """Return ``(options, args, kwargs)`` with an options object in place.
+
+    Older SDKs accept ``query(prompt, options, transport)`` positionally while
+    newer ones make the parameters keyword-only, so a created options object
+    must go back into the slot the caller used.
+    """
     try:
         from claude_agent_sdk.types import ClaudeAgentOptions
     except ImportError:
-        return kwargs.get("options"), kwargs
+        return kwargs.get("options"), args, kwargs
+
+    if len(args) > 1:
+        if args[1] is None:
+            options = ClaudeAgentOptions()
+            return options, (args[0], options, *args[2:]), kwargs
+        return args[1], args, kwargs
 
     options = kwargs.get("options")
     if options is None:
         options = ClaudeAgentOptions()
         kwargs["options"] = options
-    return options, kwargs
+    return options, args, kwargs
 
 
 # ---------------------------------------------------------------------------
@@ -610,7 +641,7 @@ def wrap_query(
                 yield msg
             return
 
-        options, kwargs = _get_or_create_options(kwargs)
+        options, args, kwargs = _get_or_create_options(args, kwargs)
         agent_entity = resolve_agent_display_name(options)
         span_name = generate_span_name("query", agent_entity)
         span = tracer.start_span(span_name, kind=SpanKind.INTERNAL)
@@ -637,7 +668,7 @@ def wrap_query(
         aggregate_usage = {"input_tokens": 0, "output_tokens": 0}
 
         try:
-            prompt = kwargs.get("prompt")
+            prompt = args[0] if args else kwargs.get("prompt")
 
             if prompt and capture_message_content:
                 chat_state["pending_input"] = [
@@ -647,7 +678,11 @@ def wrap_query(
                     }
                 ]
 
-            _inject_hooks(options, tool_tracker, subagent_tracker)
+            options = _inject_hooks(options, tool_tracker, subagent_tracker)
+            if len(args) > 1:
+                args = (args[0], options, *args[2:])
+            else:
+                kwargs["options"] = options
 
             set_initial_span_attributes(
                 span,
@@ -749,7 +784,7 @@ def wrap_connect(
         except Exception:
             pass
 
-        options = kwargs.get("options")
+        options = _client_options(instance)
         agent_entity = resolve_agent_display_name(options)
         span_entity = agent_entity or SemanticConvention.GEN_AI_SYSTEM_CLAUDE_AGENT_SDK
         span_name = generate_span_name("create_agent", span_entity)
@@ -763,6 +798,33 @@ def wrap_connect(
             )
             _apply_custom_span_attributes(span)
             try:
+                # Connect builds the transport with the client's current
+                # options, so hooks must be injected before the call.
+                if options is not None and not getattr(
+                    instance, _HOOKS_INJECTED_ATTR, False
+                ):
+                    tool_tracker = _ToolSpanTracker(
+                        tracer,
+                        span,
+                        version,
+                        environment,
+                        application_name,
+                        capture_message_content,
+                    )
+                    subagent_tracker = _SubagentSpanTracker(
+                        tracer,
+                        tool_tracker,
+                        version,
+                        environment,
+                        application_name,
+                    )
+                    _set_client_options(
+                        instance,
+                        _inject_hooks(options, tool_tracker, subagent_tracker),
+                    )
+                    setattr(instance, _TOOL_TRACKER_ATTR, tool_tracker)
+                    setattr(instance, _SUBAGENT_TRACKER_ATTR, subagent_tracker)
+                    setattr(instance, _HOOKS_INJECTED_ATTR, True)
                 result = await wrapped(*args, **kwargs)
                 span.set_status(Status(StatusCode.OK))
                 return result
@@ -823,7 +885,7 @@ def wrap_receive_response(
                 yield msg
             return
 
-        options = getattr(instance, "_options", None)
+        options = _client_options(instance)
         agent_entity = resolve_agent_display_name(options)
         span_name = generate_span_name("receive_response", agent_entity)
         span = tracer.start_span(span_name, kind=SpanKind.INTERNAL)
@@ -832,21 +894,30 @@ def wrap_receive_response(
         start_time = time.time()
         chat_state = {"last_boundary_ns": time.time_ns()}
 
-        tool_tracker = _ToolSpanTracker(
-            tracer,
-            span,
-            version,
-            environment,
-            application_name,
-            capture_message_content,
-        )
-        subagent_tracker = _SubagentSpanTracker(
-            tracer,
-            tool_tracker,
-            version,
-            environment,
-            application_name,
-        )
+        tool_tracker = getattr(instance, _TOOL_TRACKER_ATTR, None)
+        subagent_tracker = getattr(instance, _SUBAGENT_TRACKER_ATTR, None)
+        if tool_tracker is None or subagent_tracker is None:
+            tool_tracker = _ToolSpanTracker(
+                tracer,
+                span,
+                version,
+                environment,
+                application_name,
+                capture_message_content,
+            )
+            subagent_tracker = _SubagentSpanTracker(
+                tracer,
+                tool_tracker,
+                version,
+                environment,
+                application_name,
+            )
+        else:
+            # Hooks injected at connect() keep the tracker for the session;
+            # point its tool spans at this turn's span.
+            tool_tracker.set_parent(span)
+        setattr(instance, _TOOL_TRACKER_ATTR, tool_tracker)
+        setattr(instance, _SUBAGENT_TRACKER_ATTR, subagent_tracker)
         aggregate_usage = {"input_tokens": 0, "output_tokens": 0}
 
         try:
@@ -862,7 +933,12 @@ def wrap_receive_response(
 
             if not getattr(instance, _HOOKS_INJECTED_ATTR, False):
                 if options is not None:
-                    _inject_hooks(options, tool_tracker, subagent_tracker)
+                    # Keep the instrumented copy on the client; never mutate
+                    # the caller's options object.
+                    _set_client_options(
+                        instance,
+                        _inject_hooks(options, tool_tracker, subagent_tracker),
+                    )
                     setattr(instance, _HOOKS_INJECTED_ATTR, True)
 
             set_initial_span_attributes(

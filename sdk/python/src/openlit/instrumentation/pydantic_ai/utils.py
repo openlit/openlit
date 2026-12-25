@@ -538,7 +538,7 @@ def add_business_intelligence_attributes(
                 )
 
         # Enhanced content capture
-        if capture_message_content and hasattr(response, "output") and response.output:
+        if capture_message_content and hasattr(response, "output"):
             span.set_attribute(
                 SemanticConvention.GEN_AI_OUTPUT_MESSAGES, str(response.output)
             )
