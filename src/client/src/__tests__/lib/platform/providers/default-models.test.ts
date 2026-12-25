@@ -66,7 +66,14 @@ describe('default-models', () => {
     );
 
     const minimaxModels = DEFAULT_MODELS_BY_PROVIDER.minimax;
-    expect(minimaxModels).toHaveLength(2);
+    expect(minimaxModels).toHaveLength(3);
+    expect(minimaxModels.find((m) => m.id === 'MiniMax-M4')).toMatchObject({
+      contextWindow: 1000000,
+      inputPricePerMToken: 0.8,
+      outputPricePerMToken: 3.1,
+      cacheReadPricePerMToken: 0.05,
+      capabilities: ['function-calling', 'vision', 'streaming', 'thinking'],
+    });
 
     const m3 = minimaxModels.find((m) => m.id === 'MiniMax-M3');
     expect(m3).toMatchObject({
