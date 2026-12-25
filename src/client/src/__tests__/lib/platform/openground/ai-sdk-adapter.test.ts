@@ -72,3 +72,24 @@ it('routes Runcrate through the OpenAI-compatible endpoint', async () => {
     apiKey: 'key',
   });
 });
+
+it('routes Keln through the OpenAI-compatible endpoint', async () => {
+  const model = {};
+  (createOpenAI as jest.Mock).mockReturnValue(() => model);
+  (generateText as jest.Mock).mockResolvedValue({
+    text: 'response',
+    usage: { inputTokens: 1, outputTokens: 1 },
+    finishReason: 'stop',
+  });
+
+  await AISdkAdapter.generateCompletion({
+    provider: 'keln',
+    model: 'zai-org/glm-5.3',
+    apiKey: 'key',
+  });
+
+  expect(createOpenAI).toHaveBeenCalledWith({
+    baseURL: 'https://api.keln.ai/v1',
+    apiKey: 'key',
+  });
+});

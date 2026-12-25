@@ -462,6 +462,30 @@ export function RuncrateSvg({ className }: SvgProps) {
 	);
 }
 
+/**
+ * Keln's cube mark, drawn inline from the brand SVG.
+ */
+export function KelnSvg({ className }: SvgProps) {
+	return (
+		<svg
+			role="img"
+			aria-label="Keln"
+			viewBox="-0.07 -0.07 1.14 1.2585"
+			xmlns="http://www.w3.org/2000/svg"
+			className={className}
+		>
+			<polygon
+				points="0.5000,0.0000 0.9730,0.3015 0.5988,0.5364 0.5000,0.4730 0.4012,0.5364 0.0270,0.3015"
+				fill="#1325C3"
+			/>
+			<polygon
+				points="0.0000,0.3129 0.5000,0.6299 1.0000,0.3129 1.0000,0.8096 0.5000,1.1179 0.0000,0.8096"
+				fill="#1325C3"
+			/>
+		</svg>
+	);
+}
+
 const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	openai: OpenAISvg,
 	anthropic: AnthropicSvg,
@@ -472,6 +496,7 @@ const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	orcarouter: OrcaRouterSvg,
 	atlascloud: AtlasCloudSvg,
 	runcrate: RuncrateSvg,
+	keln: KelnSvg,
 	azure_openai: AzureSvg,
 	azure_inference: AzureSvg,
 	bedrock: BedrockSvg,
