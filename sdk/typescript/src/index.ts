@@ -23,6 +23,7 @@ import Metrics from './otel/metrics';
 import GpuMetricsCollector from './instrumentation/gpu';
 import SemanticConvention from './semantic-convention';
 import { parseBoolEnv } from './otel/utils';
+import { getInconclusiveEvals, isInconclusive } from './evals';
 import { setupAutoGuards } from './guard/integration';
 import { PII } from './guard/pii';
 import { PromptInjection } from './guard/prompt-injection';
@@ -278,3 +279,6 @@ export {
   PipelineResult,
 };
 export type { GuardResult } from './guard/base';
+
+// Undecided-result helpers: import { getInconclusiveEvals, isInconclusive } from 'openlit'
+export { getInconclusiveEvals, isInconclusive };

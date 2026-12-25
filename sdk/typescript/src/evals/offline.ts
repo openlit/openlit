@@ -2,7 +2,7 @@ import OpenlitConfig from '../config';
 import { decodePercentEscapes } from '../helpers';
 import {
   OfflineEvalResult, OfflineEvaluation, ContextInfo, EvalType, BatchEvalResult,
-  EvalOptions, EvalBatchOptions, EvalTypesOptions, isPassed,
+  EvalOptions, EvalBatchOptions, EvalTypesOptions, isPassed, getFailedEvals, isInconclusive,
 } from './types';
 
 const HTTP_TIMEOUT = 120_000;
@@ -76,13 +76,20 @@ export function formatSummary(result: OfflineEvalResult): string {
     return lines.join('\n');
   }
 
-  const passed = isPassed(result);
-  const status = passed ? c('32', 'PASSED') : c('31', 'FAILED');
+  let status: string;
+  if (getFailedEvals(result).length > 0) status = c('31', 'FAILED');
+  else if (isPassed(result)) status = c('32', 'PASSED');
+  else status = c('33', 'INCONCLUSIVE');
   lines.push(`\n${c('1', 'OpenLIT Offline Evaluation')} — ${status}`);
   lines.push(c('2', '─'.repeat(50)));
 
+  if (result.evaluations.length === 0) {
+    lines.push(c('33', '  No evaluations were returned.'));
+  }
+
   for (const e of result.evaluations) {
-    const flag = e.verdict.toLowerCase() !== 'yes' ? c('32', '✓') : c('31', '✗');
+    const verdict = (e.verdict || '').toLowerCase();
+    const flag = verdict === 'no' ? c('32', '✓') : verdict === 'yes' ? c('31', '✗') : c('33', '?');
     lines.push(
       `  ${flag} ${c('1', e.type)}: score=${e.score.toFixed(2)}  ` +
       `verdict=${e.verdict}  class=${e.classification}`
@@ -114,16 +121,27 @@ export function formatBatchSummary(batch: BatchEvalResult): string {
   const lines: string[] = [];
   const total = batch.results.length;
   const passedCount = batch.results.filter(r => isPassed(r)).length;
-  const failed = total - passedCount;
-  const allPassed = total > 0 && failed === 0;
+  // An item that ran but has no decision is undecided, not a detected failure.
+  const inconclusive = batch.results.filter(r => isInconclusive(r)).length;
+  const failed = total - passedCount - inconclusive;
+  const allPassed = total > 0 && passedCount === total;
   const rate = total > 0 ? passedCount / total : 0;
 
-  const status = allPassed ? c('32', 'ALL PASSED') : c('31', `${failed} FAILED`);
+  let status: string;
+  if (allPassed) {
+    status = c('32', 'ALL PASSED');
+  } else {
+    const parts: string[] = [];
+    if (failed) parts.push(c('31', `${failed} FAILED`));
+    if (inconclusive) parts.push(c('33', `${inconclusive} INCONCLUSIVE`));
+    status = parts.length ? parts.join(', ') : c('31', `${failed} FAILED`);
+  }
   lines.push(`\n${c('1', 'OpenLIT Batch Evaluation')} — ${status}`);
   lines.push(c('2', '═'.repeat(50)));
   lines.push(
     `  Total: ${total}  Passed: ${c('32', String(passedCount))}  ` +
     `Failed: ${c('31', String(failed))}  ` +
+    (inconclusive ? `Inconclusive: ${c('33', String(inconclusive))}  ` : '') +
     `Rate: ${(rate * 100).toFixed(0)}%`
   );
   if (batch.runId) lines.push(`  Run ID: ${batch.runId}`);
@@ -131,7 +149,7 @@ export function formatBatchSummary(batch: BatchEvalResult): string {
 
   for (let i = 0; i < batch.results.length; i++) {
     const r = batch.results[i];
-    const flag = isPassed(r) ? c('32', '✓') : c('31', '✗');
+    const flag = isPassed(r) ? c('32', '✓') : isInconclusive(r) ? c('33', '?') : c('31', '✗');
     if (r.success) {
       const typesStr = r.evaluations.map(e => e.type).join(', ');
       lines.push(`  ${flag} [${i + 1}/${total}] ${typesStr}`);
