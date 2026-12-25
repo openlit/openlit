@@ -568,6 +568,80 @@ class TestPostflightIntegration:
         with pytest.raises(GuardDeniedError):
             _apply_postflight(pipeline, response, _extract_openai_output)
 
+    def test_postflight_denies_when_a_match_spans_anthropic_blocks(self):
+        """A value split across two text blocks cannot be redacted in place."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            content=[
+                types.SimpleNamespace(text="card 4111 1111"),
+                types.SimpleNamespace(text="1111 1111 expiry 12/29"),
+            ]
+        )
+
+        with pytest.raises(GuardDeniedError):
+            _apply_postflight(pipeline, response, _extract_anthropic_output)
+
+    def test_postflight_redacts_each_openai_choice_independently(self):
+        """Every choice keeps its own text instead of the joined redaction."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Email alice@example.com")
+                ),
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Call bob@example.com now")
+                ),
+            ]
+        )
+
+        _apply_postflight(pipeline, response, _extract_openai_output)
+
+        assert response.choices[0].message.content == "Email [REDACTED:email]"
+        assert response.choices[1].message.content == "Call [REDACTED:email] now"
+
+    def test_postflight_deny_in_a_later_openai_choice(self):
+        """A deny in a single choice blocks the response on its own.
+
+        The pattern is anchored, so it matches the later choice's text but not
+        the joined output the aggregate pass sees. That way the test fails if
+        the per-choice deny handling is removed.
+        """
+        pipeline = Pipeline(
+            guards=[Custom(action="deny", pattern=r"^Email alice@example\.com$")],
+            fail_open=True,
+        )
+        response = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Nothing to see")
+                ),
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="Email alice@example.com")
+                ),
+            ]
+        )
+
+        with pytest.raises(GuardDeniedError):
+            _apply_postflight(pipeline, response, _extract_openai_output)
+
+    def test_postflight_denies_when_a_match_spans_choices(self):
+        """A value split across choices cannot be redacted in place."""
+        pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
+        response = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="card 4111 1111")
+                ),
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(content="1111 1111 expiry 12/29")
+                ),
+            ]
+        )
+
+        with pytest.raises(GuardDeniedError):
+            _apply_postflight(pipeline, response, _extract_openai_output)
+
     def test_postflight_redacts_later_block_past_scan_limit(self):
         """A long earlier block must not hide PII in a later block."""
         pipeline = Pipeline(guards=[PII(action="redact")], fail_open=True)
