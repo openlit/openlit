@@ -69,9 +69,8 @@ jest.mock('@/utils/error', () => ({
     if (condition) throw new Error(msg);
   }),
 }));
-jest.mock('@/clickhouse/migrations', () => ({
-  __esModule: true,
-  default: jest.fn(),
+jest.mock('@/lib/platform/clickhouse/helpers', () => ({
+  migrateClickhouseConfig: jest.fn(),
 }));
 jest.mock('@/utils/log', () => ({
   consoleLog: jest.fn(),
@@ -94,7 +93,7 @@ import prisma from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/session';
 import { getCurrentOrganisation, getCurrentProjectForOrganisation } from '../../lib/organisation';
 import asaw from '@/utils/asaw';
-import migrations from '@/clickhouse/migrations';
+import { migrateClickhouseConfig } from '@/lib/platform/clickhouse/helpers';
 
 const mockUser = { id: 'u1', email: 'user@example.com' };
 const mockOrg = { id: 'org1', name: 'Test Org' };
@@ -392,7 +391,7 @@ describe('upsertDBConfig', () => {
 
     const result = await upsertDBConfig(validConfig);
     expect(result).toBe('Added db details successfully');
-    expect(migrations).toHaveBeenCalledWith('new-db');
+    expect(migrateClickhouseConfig).toHaveBeenCalledWith('new-db');
   });
 
   it('creates config without project (no-project create path)', async () => {
