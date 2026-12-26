@@ -627,6 +627,10 @@
       "destination": "/latest/openlit/quickstart-ai-observability"
     },
     {
+      "source": "/latest/quickstart-observability",
+      "destination": "/latest/openlit/quickstart-ai-observability"
+    },
+    {
       "source": "/latest/destinations/intro",
       "destination": "/latest/sdk/destinations/overview"
     },
