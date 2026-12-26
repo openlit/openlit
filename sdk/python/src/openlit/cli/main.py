@@ -13,6 +13,8 @@ import os
 import sys
 import argparse
 import logging
+import signal
+import subprocess
 from shutil import which
 
 from openlit.cli.config import get_cli_parameters
@@ -172,13 +174,25 @@ def run() -> None:
             )
             # Fallback: try to execute directly (user's PATH might have it)
             try:
-                os.execvpe(target_command[0], target_command, os.environ)
+                if sys.platform == "win32":
+                    with subprocess.Popen(target_command) as process:
+                        signal.signal(signal.SIGINT, signal.SIG_IGN)
+                        sys.exit(process.wait())
+                else:
+                    os.execvpe(target_command[0], target_command, os.environ)
             except (FileNotFoundError, OSError) as e:
                 logger.error("Failed to execute command %s: %s", target_command[0], e)
                 logger.error(
                     "OpenLIT instrumentation failed, but this should not break your application"
                 )
                 return
+        elif sys.platform == "win32":
+            # exec on Windows starts a new process and exits at once, and joins
+            # the arguments without quoting. Run a child and wait for it.
+            with subprocess.Popen([executable, *target_command[1:]]) as process:
+                # Ctrl+C also reaches the child, which decides when to exit
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                sys.exit(process.wait())
         else:
             os.execl(executable, executable, *target_command[1:])
 
