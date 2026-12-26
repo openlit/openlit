@@ -84,5 +84,19 @@
       ]
     },
     "expected": "5251890b73aa4ed6"
+  },
+  {
+    "name": "whole numbers in a schema",
+    "input": {
+      "toolDefinitions": [
+        {
+          "name": "a",
+          "parameters": {
+            "maximum": 1.0
+          }
+        }
+      ]
+    },
+    "expected": "515b1562e1b03936"
   }
 ]

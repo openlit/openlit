@@ -3,6 +3,7 @@ package genai
 import (
 	"crypto/sha1" //nolint:gosec // A fingerprint, not a secret.
 	"encoding/hex"
+	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ func VersionHash(definition Definition) string {
 	tools := []tool{}
 	for _, item := range definition.Tools {
 		if item.Name != "" {
-			tools = append(tools, tool{item.Name, item.Parameters})
+			tools = append(tools, tool{item.Name, plain(item.Parameters)})
 		}
 	}
 	slices.SortStableFunc(tools, func(a, b tool) int { return strings.Compare(a.Name, b.Name) })
@@ -46,6 +47,15 @@ func VersionHash(definition Definition) string {
 	}
 	sum := sha1.Sum([]byte(canonical(payload))) //nolint:gosec // As above.
 	return hex.EncodeToString(sum[:])[:16]
+}
+
+// plain reads a schema as JavaScript does, which writes 1.0 as 1.
+func plain(schema any) any {
+	var value any
+	if json.Unmarshal([]byte(Encode(schema)), &value) != nil {
+		return schema
+	}
+	return value
 }
 
 // lineSeparators undoes the one escape that Go adds to JSON and the others do not.

@@ -105,6 +105,8 @@ def _plain(value: Any) -> Any:
         return {str(k): _plain(v) for k, v in value.items()}
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
         return [_plain(v) for v in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)  # JavaScript has no 1.0, so its JSON says 1
     return (
         value if isinstance(value, (str, int, float, bool, type(None))) else str(value)
     )

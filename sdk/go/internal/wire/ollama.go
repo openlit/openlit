@@ -18,7 +18,10 @@ func startOllama(call *exchange, operation string) {
 	body := maps.Clone(call.body)
 	options, _ := body["options"].(object)
 	maps.Copy(body, options)
-	body["max_tokens"] = options["num_predict"]
+	// A negative num_predict means no limit.
+	if limit := integer(options["num_predict"]); limit != nil && *limit > 0 {
+		body["max_tokens"] = options["num_predict"]
+	}
 	call.startChat(genai.KindInference, ollama, operation, body)
 	call.reader = newChatReader(ollamaAnswer)
 }

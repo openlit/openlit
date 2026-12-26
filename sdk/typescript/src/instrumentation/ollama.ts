@@ -7,7 +7,8 @@ const findServer: FindServer = ({ instance }) => server(instance?.config?.host);
 
 const request = (params: any) => ({
   ...params,
-  max_tokens: params.options?.num_predict,
+  // A negative num_predict means no limit.
+  max_tokens: params.options?.num_predict > 0 ? params.options.num_predict : undefined,
   ...params.options,
 });
 

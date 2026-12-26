@@ -184,13 +184,13 @@ func TestProviders(t *testing.T) {
 				"gen_ai.output.messages":[{"role":"assistant","finish_reason":"stop","parts":[{"type":"text","content":"Hello"}]}]}`,
 		},
 		"Ollama, streamed as lines": {
-			url: "http://localhost:11434/api/chat", request: `{"model":"llama3","messages":[{"role":"user","content":"Hi"}]}`,
+			url: "http://localhost:11434/api/chat", request: `{"model":"llama3","messages":[{"role":"user","content":"Hi"}],"options":{"num_predict":-1}}`,
 			server: &reply{contentType: "application/x-ndjson", body: `{"model":"llama3","message":{"role":"assistant","content":"Hel"},"done":false}
 {"model":"llama3","message":{"role":"assistant","content":"lo"},"done":false}
 {"model":"llama3","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":10,"eval_count":5}
 `},
 			span: "chat llama3",
-			want: `{"gen_ai.provider.name":"ollama","gen_ai.request.stream":true,"server.address":"localhost","server.port":11434,
+			want: `{"gen_ai.provider.name":"ollama","gen_ai.request.stream":true,"gen_ai.request.max_tokens":null,"server.address":"localhost","server.port":11434,
 				"gen_ai.usage.input_tokens":10,"gen_ai.usage.output_tokens":5,
 				"gen_ai.output.messages":[{"role":"assistant","finish_reason":"stop","parts":[{"type":"text","content":"Hello"}]}]}`,
 		},

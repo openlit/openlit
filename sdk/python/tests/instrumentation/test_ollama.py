@@ -36,15 +36,15 @@ def test_generate(telemetry, server, stream):
     client._client = httpx.Client(
         transport=httpx.MockTransport(handle), base_url=server.url
     )
-    result = client.generate(
-        "llama", "Say hello", stream=stream, options={"temperature": 0.1}
-    )
+    options = {"temperature": 0.1, "num_predict": -1}
+    result = client.generate("llama", "Say hello", stream=stream, options=options)
     if stream:
         assert len(list(result)) == 2
     (span,) = telemetry.spans()
     assert span.name == "text_completion llama"
     assert span.attributes["gen_ai.usage.input_tokens"] == 7
     assert span.attributes["gen_ai.request.temperature"] == 0.1
+    assert "gen_ai.request.max_tokens" not in span.attributes
     assert span.attributes["server.address"] == "127.0.0.1"
     (message,) = span.attributes["gen_ai.output.messages"]
     assert message["parts"][0]["content"] == ("Hello" if stream else "lo")

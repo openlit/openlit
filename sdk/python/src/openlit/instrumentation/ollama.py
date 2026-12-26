@@ -34,7 +34,9 @@ def _start(call: Call) -> Any:
     invocation.top_p = number(get(options, "top_p"))
     invocation.top_k = number(get(options, "top_k"))
     invocation.seed = number(get(options, "seed"))
-    invocation.max_tokens = number(get(options, "num_predict"))
+    # A negative num_predict means no limit.
+    if (limit := number(get(options, "num_predict"))) and limit > 0:
+        invocation.max_tokens = limit
     if call.capture_content:
         if prompt := params.get("prompt"):
             invocation.input_messages = [InputMessage("user", [TextPart(prompt)])]

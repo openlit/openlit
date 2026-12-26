@@ -42,8 +42,10 @@ it('records streams', async () => {
 
 it('records text generation', async () => {
   api.answers = () => ({ ...totals, response: 'It is sunny' });
-  await client.generate({ model, prompt: 'Weather?', system: 'Be brief' });
+  const options = { num_predict: -1 };
+  await client.generate({ model, prompt: 'Weather?', system: 'Be brief', options });
   const span = onlySpan();
+  assert.equal(span.attributes['gen_ai.request.max_tokens'], undefined);
   assert.equal(span.name, `text_completion ${model}`);
   assert.equal(span.attributes['gen_ai.output.messages'][0].parts[0].content, 'It is sunny');
   assert.equal(span.attributes['gen_ai.system_instructions'][0].content, 'Be brief');
