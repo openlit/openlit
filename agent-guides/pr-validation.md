@@ -135,7 +135,7 @@ Follow `agent-guides/security-testing.md` and the checklist in `.claude/commands
 ### Lane H: Cross-agent testing
 
 - **Independent verification:** hand every finding from lanes A to G to a separate agent (or a fresh pass) that tries to **disprove** it by reading the code path and reproducing it. Keep only findings it confirms. Mark the rest **Unconfirmed**, with the reason.
-- **Coding agent integrations:** if the PR touches coding-agent hooks, telemetry conventions, or the coding agents pages (`cli/internal/coding/**`, `agent-guides/coding-agents-*.md`, coding agents dashboards), test the change with every supported coding agent, not only one, and compare the spans each produces.
+- **Coding agent integrations:** if the PR touches coding-agent hooks, telemetry conventions, or the coding agents pages (`plugins/hermes/**`, `agent-guides/coding-agents-*.md`, coding agents dashboards), test the change with every supported coding agent, not only one, and compare the spans each produces.
 - **Agent instructions:** if the PR changes `AGENTS.md`, `agent-guides/`, `.cursor/rules/`, or `.claude/`, check that each tool's wrapper still points to the same canonical guide.
 
 ## 2. Required checks

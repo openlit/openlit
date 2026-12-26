@@ -1,0 +1,110 @@
+---
+title: "Migrate to Python SDK 2"
+sidebarTitle: "Migrate to Python SDK 2"
+description: "What changed in version 2 of the OpenLIT Python SDK, and how to update your code"
+---
+
+Version 2 of the Python SDK is rebuilt on the OpenTelemetry GenAI instrumentations. OpenLIT uses the upstream instrumentation wherever one exists, provides its own for the rest, and adds cost and agent versions to all of them.
+
+<Info>
+Version 2 needs Python 3.11 or later. To stay on version 1, install `openlit<2`.
+</Info>
+
+## Update your code
+
+| Version 1 | Version 2 |
+|-----------|-----------|
+| `openlit.init(application_name="app")` | `openlit.init(service_name="app")` |
+| `openlit.init(custom_span_attributes={...})` | `openlit.init(custom_attributes={...})` |
+| `openlit.using_attributes(team="x")` | `openlit.attributes(team="x")` |
+| `openlit.inject_additional_attributes(fn, {...})` | `with openlit.attributes({...}): fn()` |
+| `openlit.agent_version_context(version="v3")` | `openlit.agent_version("v3")` |
+| `openlit.agent_context(name="support")` | `openlit.attributes({"gen_ai.agent.name": "support"})` |
+| `openlit.init("app")` | `openlit.init(service_name="app")`: every argument is now passed by name |
+
+These environment variables are gone:
+
+| Version 1 | Version 2 |
+|-----------|-----------|
+| `OTEL_DEPLOYMENT_ENVIRONMENT=production` | `OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production` |
+| `OPENLIT_CUSTOM_SPAN_ATTRIBUTES` | `OPENLIT_CUSTOM_ATTRIBUTES` |
+| `OPENLIT_DISABLED_INSTRUMENTORS` | `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` |
+| `OTEL_EXPORTER_OTLP_HEADERS` as JSON | `OTEL_EXPORTER_OTLP_HEADERS=key=value,key2=value2` |
+
+Values passed to `openlit.init()` now win over environment variables.
+
+Telemetry is sent over OTLP/HTTP. To send it over gRPC with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, install the extra:
+
+```bash
+pip install "openlit[grpc]"
+```
+
+You can also set the environment with `environment=` in `openlit.init()`.
+
+## Removed features
+
+These are no longer part of the Python SDK. The OpenLIT platform still has them, and you can call its [API](/latest/openlit/developer-resources/api-reference/introduction) directly.
+
+- Evaluations: `openlit.eval()` and `openlit.eval_batch()`
+- Guardrails: `openlit.guard` and `openlit.PII`
+- Prompt Hub and Vault: `openlit.get_prompt()` and `openlit.get_secrets()`
+- Rule engine and scores: `openlit.evaluate_rule()` and `openlit.log_score()`
+- Controller mode: `OPENLIT_CONTROLLER_MODE`
+
+<Warning>
+If you relied on `openlit.PII` to redact captured content, turn on [`redact_content`](/latest/sdk/configuration#hide-secrets-and-personal-data) before you upgrade. It changes what is recorded, not what is sent to the model.
+</Warning>
+
+What providers have retired is no longer recorded: OpenAI's videos and image variations, and the `vertexai.generative_models` classes (use `google-genai`). Models that nobody serves any more are no longer in the default price list; add them to [your own](/latest/sdk/features/pricing) if you need them.
+
+## Library versions
+
+Version 2 supports current releases of each library. These need a newer version than before:
+
+| Library | Minimum version |
+|---------|-----------------|
+| `ag2` | 1.4 (the older `autogen` agents are not supported) |
+| `agent-framework-core` | 1.29 |
+| `browser-use` | 1.0 |
+| `crewai` | 1.15 |
+| `dynamiq` | 0.77 |
+| `firecrawl-py` | 4.0 |
+| `haystack-ai` | 3.6 |
+| `mcp` | 2.3 |
+| `pinecone` | 10.0 |
+| `pydantic-ai-slim` | 2.66 |
+| `strands-agents` | 1.71 |
+
+OpenLIT leaves an older version alone and logs a message. Some frameworks, such as CrewAI, still install `mcp` 1.x, so their MCP requests get no spans of their own.
+
+Google ADK records its own OpenTelemetry traces, so OpenLIT no longer instruments it. Installing it next to version 2 needs an [override](/latest/sdk/integrations/google-adk). ControlFlow is no longer supported.
+
+## Changes to your telemetry
+
+Update dashboards and alerts that use these names:
+
+| Version 1 | Version 2 |
+|-----------|-----------|
+| `gen_ai.usage.total_tokens` | Add `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` |
+| `gen_ai.application_name` | `service.name` on the resource |
+| `gen_ai.environment`, and `deployment.environment` on the resource | `deployment.environment.name` on the resource |
+| `telemetry.sdk.name` set to `openlit` on the resource | `telemetry.distro.name` set to `openlit`; `telemetry.sdk.name` is now `opentelemetry` |
+| `gen_ai.provider.name` set to `mistral_ai` | `mistral` |
+| `gen_ai.tool.call.result` holding what the tool returned | An object: `value` holds data and `parts` holds content blocks, such as text from an MCP tool |
+| `error.type` set to `tool_error` | `_OTHER` |
+| `@openlit.trace` recording values as Python text | JSON. A generator's span now stays open until the generator finishes |
+| Tokens and cost on answers from LiteLLM's cache | `gen_ai.response.cached` set to `true`, without tokens or cost |
+| `gen_ai.operation.name` set to `chat` for Google's models | `generate_content` |
+| Finish reasons in each provider's words, such as `tool_calls` or `end_turn` | `tool_call`, `stop` or `length` |
+| Cost of `0` for a model without a price | No `gen_ai.usage.cost` attribute |
+| Metric `gen_ai.client.token.usage` | `gen_ai.client.inference.usage.input_tokens` and `gen_ai.client.inference.usage.output_tokens` |
+| Metric `gen_ai.client.operation.duration` | `gen_ai.client.inference.duration` |
+| Metric `gpu.utilization` (percent) | `hw.gpu.utilization` (0 to 1), with `hw.gpu.task` set to `general`, `encoder` or `decoder` |
+| Metrics `gpu.memory.total` and `gpu.memory.used` (MB) | `hw.gpu.memory.limit` and `hw.gpu.memory.usage` (bytes) |
+| Metrics `gpu.memory.free` and `gpu.memory.available` | Subtract usage from the limit |
+| Metrics `gpu.temperature` and `gpu.power.draw` | `hw.temperature` and `hw.power` |
+| Metric `gpu.fan_speed` (percent) | `hw.fan.speed_ratio` (0 to 1) |
+| Metric `gpu.power.limit` | Removed. It has no standard name; the [GPU collector](/latest/gpu-collector/metrics) still reports it |
+| `gpu.uuid` and `gpu.name` on GPU metrics | `hw.id` and `hw.name` |
+
+A model call made through a framework is now recorded once, so request counts and cost can be lower than before for apps that use one.

@@ -19,7 +19,7 @@
 
 </div>
 
-OpenLIT is the open-source agent harness engineering platform. This Python SDK is the OpenTelemetry-native auto-instrumentation library for tracing, evaluating, and guarding LLMs, agents, vector databases, and GPUs — with one line of code. Send traces and metrics to OpenLIT or to existing tools like Grafana, Datadog, and New Relic.
+OpenLIT is the open-source agent harness engineering platform. This Python SDK is the OpenTelemetry-native auto-instrumentation library for tracing LLMs, agents, vector databases, and GPUs — with one line of code. Send traces and metrics to OpenLIT or to existing tools like Grafana, Datadog, and New Relic.
 
 The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](https://github.com/open-telemetry/semantic-conventions/tree/main/docs/gen-ai) with the OpenTelemetry community.
 
@@ -28,11 +28,9 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 - 🔎 **Auto Instrumentation**: Works with 50+ LLM providers, Agents, Vector databases, and GPUs with just one line of code.
 - 🔭 **OpenTelemetry-Native Observability SDKs**: Vendor-neutral SDKs that can send traces and metrics to your existing observability tool like Prometheus and Jaeger.
 - 💲 **Cost Tracking for Custom and Fine-Tuned Models**: Pass custom pricing files for accurate budgeting of custom and fine-tuned models.
-- 🚀 **Support for OpenLIT Features**: Includes support for prompt management and secrets management features available in OpenLIT.
+- 🧩 **Built on Upstream OpenTelemetry**: Uses the OpenTelemetry GenAI instrumentations where they exist, and adds cost, agent versions and more libraries.
 
 ## Auto Instrumentation Capabilities
-
-[Gnani AI](https://docs.openlit.io/latest/sdk/integrations/gnani) supports Prisma transcription (REST, WebSocket, batch) and Timbre synthesis (REST, SSE, WebSocket), plus Evon chat completions through the OpenAI client.
 
 | LLMs                                                                      | Vector DBs                                   | Frameworks                                      | GPUs          |
 |--------------------------------------------------------------------------|----------------------------------------------|-------------------------------------------------|---------------|
@@ -48,9 +46,9 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ HuggingFace Transformers](https://docs.openlit.io/latest/sdk/integrations/huggingface) |                                                                          | [✅ Dynamiq](https://docs.openlit.io/latest/sdk/integrations/dynamiq)          |               |
 | [✅ Amazon Bedrock](https://docs.openlit.io/latest/sdk/integrations/bedrock)             |                                                                          | [✅ Phidata](https://docs.openlit.io/latest/sdk/integrations/phidata)          |               |
 | [✅ AI21](https://docs.openlit.io/latest/sdk/integrations/ai21)                          |                                                                          | [✅ mem0](https://docs.openlit.io/latest/sdk/integrations/mem0)                |               |
-| [✅ Vertex AI](https://docs.openlit.io/latest/sdk/integrations/vertexai)                 |                                                                          | [✅ MultiOn](https://docs.openlit.io/latest/sdk/integrations/multion)          |               |
+|                                                                                         |                                                                          | [✅ MultiOn](https://docs.openlit.io/latest/sdk/integrations/multion)          |               |
 | [✅ Groq](https://docs.openlit.io/latest/sdk/integrations/groq)                          |                                                                          | [✅ Julep AI](https://docs.openlit.io/latest/sdk/integrations/julep-ai)        |               |
-| [✅ ElevenLabs](https://docs.openlit.io/latest/sdk/integrations/elevenlabs)              |                                                                          | [✅ ControlFlow](https://docs.openlit.io/latest/sdk/integrations/controlflow)  |               |
+| [✅ ElevenLabs](https://docs.openlit.io/latest/sdk/integrations/elevenlabs)              |                                                                          |   |               |
 | [✅ vLLM](https://docs.openlit.io/latest/sdk/integrations/vllm)                          |                                                                          | [✅ Crawl4AI](https://docs.openlit.io/latest/sdk/integrations/crawl4ai)        |               |
 | [✅ OLA Krutrim](https://docs.openlit.io/latest/sdk/integrations/krutrim)                |                                                                          | [✅ FireCrawl](https://docs.openlit.io/latest/sdk/integrations/firecrawl)      |               |
 | [✅ Google AI Studio](https://docs.openlit.io/latest/sdk/integrations/google-ai-studio)  |                                                                          | [✅ Letta](https://docs.openlit.io/latest/sdk/integrations/letta)              |               |
@@ -65,6 +63,11 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 | [✅ DeepSeek](https://docs.openlit.io/latest/sdk/integrations/deepseek)                                                                     |                                                                          |                                                |               |
 | [✅ DigitalOcean (pydo)](https://docs.openlit.io/latest/sdk/integrations/digitalocean)                                                  |                                                                          |                                                |               |
 | [✅ DigitalOcean Gradient](https://docs.openlit.io/latest/sdk/integrations/digitalocean-gradient)                                       |                                                                          |                                                |               |
+| [✅ Hugging Face Inference](https://docs.openlit.io/latest/sdk/integrations/huggingface) |  |  |  |
+| [✅ Replicate](https://docs.openlit.io/latest/sdk/integrations/replicate) |  |  |  |
+| [✅ Portkey](https://docs.openlit.io/latest/sdk/integrations/portkey) |  |  |  |
+| [✅ Sarvam AI](https://docs.openlit.io/latest/sdk/integrations/sarvam) |  |  |  |
+| [✅ OCI Generative AI](https://docs.openlit.io/latest/sdk/integrations/oci) |  |  |  |
 
 For Qdrant, positional and keyword calls to operations such as `upsert` and
 `query_points` record the same collection name and request attributes for both
@@ -123,6 +126,8 @@ Configure the telemetry data destination as follows:
 
 > 💡 Info: If the `otlp_endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` is not provided, the OpenLIT SDK will output traces directly to your console, which is recommended during the development phase.
 
+> 💡 Info: Telemetry is sent as OTLP over HTTP. For gRPC, install `pip install "openlit[grpc]"` and set `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`.
+
 #### Example
 
 ---
@@ -136,11 +141,8 @@ Configure the telemetry data destination as follows:
   
   ```python
   import openlit
-  
-  openlit.init(
-    otlp_endpoint="YOUR_OTEL_ENDPOINT", 
-    otlp_headers ="YOUR_OTEL_ENDPOINT_AUTH"
-  )
+
+  openlit.init(otlp_endpoint="YOUR_OTEL_ENDPOINT", otlp_headers="YOUR_OTEL_ENDPOINT_AUTH")
   ```
 
 </details>
@@ -190,130 +192,43 @@ Below is a detailed overview of the configuration options available, allowing yo
 
 | Argument                | Description                                                                                   | Default Value  | Required |
 |-------------------------|-----------------------------------------------------------------------------------------------|----------------|----------|
-| `environment`           | The deployment environment of the application.                                                | `"default"`    |    Yes   |
-| `application_name`      | Identifies the name of your application.                                                      | `"default"`    |    Yes   |
+| `environment`           | The deployment environment of the application.                                                | `"default"`    |    No    |
+| `service_name`          | Identifies the name of your application.                                                      | `"default"`    |    No    |
 | `otlp_endpoint`         | Specifies the OTLP endpoint for transmitting telemetry data.                                  | `None`         |    No    |
-| `otlp_headers`          | Defines headers for the OTLP exporter, useful for backends requiring authentication.          | `None`         |    No    |
+| `otlp_headers`          | Headers for the OTLP exporter, such as an API key: a dict, or text like `OTEL_EXPORTER_OTLP_HEADERS` (`key=value,key2=value2`). | `None`         |    No    |
 | `disable_batch`         | A flag to disable batch span processing, favoring immediate dispatch.                         | `False`        |    No    |
 | `capture_message_content`         | Enables tracing of content for deeper insights.                                               | `True`         |    No    |
 | `disabled_instrumentors`| List of instrumentors to disable. | `None` |    No    |
 | `disable_metrics`       | If set, disables the collection of metrics.                                                   | `False`        |    No    |
-| `pricing_json`          | URL or file path of the pricing JSON file. Chat models it does not list cost 0, unless you install the optional offline fallback with `pip install "openlit[pricing]"`. | `https://github.com/openlit/openlit/blob/main/assets/pricing.json`        |    No    |
+| `pricing_json`          | URL or file path of the pricing JSON file. Models it does not list get no cost, unless you install the optional offline fallback with `pip install "openlit[pricing]"`. | `https://github.com/openlit/openlit/blob/main/assets/pricing.json`        |    No    |
 | `collect_gpu_stats`          | Flag to enable or disable GPU metrics collection.                                         | `False`        |    No    |
+| `custom_attributes`     | Custom key-value attributes added to every span and event. | `None` |    No    |
 | `custom_metrics_attributes`  | Custom key-value attributes applied to every metric recording. Useful for grouping metrics by custom tags (e.g., client ID, team, project). | `None` |    No    |
-
-With `capture_message_content` enabled, OpenAI Chat Completions input spans include assistant function calls from the conversation history. Match each call to its tool reply by ID, including when replies arrive in a different order.
 
 OpenLIT does not accept `tracer` / `meter` arguments. If your application already configures an OpenTelemetry SDK `TracerProvider` or `MeterProvider` globally, `openlit.init()` detects and reuses it.
 
-### OpenLIT Prompt Hub - `openlit.get_prompt()`
-
-Below are the parameters for use with the SDK for OpenLIT Prompt Hub for prompt management:
-
-| Parameter         | Description                                                                                                                        |
-|-------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`             | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable.                                                          |
-| `api_key`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `name`            | Sets the name to fetch a unique prompt. Use this or `prompt_id`.                                                                    |
-| `prompt_id`       | Sets the ID to fetch a unique prompt. Use this or `name`. Optional                                                                 |
-| `version`         | Selects the prompt version to retrieve. Optional                                                                                  |
-| `should_compile`       | Boolean value that compiles the prompt using the provided variables. Optional                                                      |
-| `variables`       | Sets the variables for prompt compilation. Optional                                                                                |
-| `meta_properties` | Sets the meta-properties for storing in the prompt's access history metadata. Optional                                             |
-
-Use `should_compile=True` to substitute variables; `version` selects the version to fetch. With `OPENLIT_URL` and `OPENLIT_API_KEY` configured, retrieve version `1.0.0` of an existing `greeting` prompt and fill its `name` variable:
+### Attributes, sessions and agent versions
 
 ```python
 import openlit
 
-prompt = openlit.get_prompt(
-    name="greeting",
-    version="1.0.0",
-    should_compile=True,
-    variables={"name": "Ada"},
-)
+openlit.init(service_name="support", custom_attributes={"team": "search"})
+
+with openlit.session("chat-42"), openlit.attributes({"user.id": "u1"}):
+    client.chat.completions.create(...)
+
+
+@openlit.agent_version("v3")
+async def handler(): ...
 ```
 
-### OpenLIT Vault - `openlit.get_secrets()`
+- `custom_attributes` go on every span and event. `openlit.attributes()` covers one block or function.
+- `openlit.session()` records your session ID as `gen_ai.conversation.id`. OpenLIT never makes one up.
+- `openlit.agent.version_hash` is added automatically and changes when the system prompt, tools, model or settings change.
 
-Below are the parameters for use with the SDK for OpenLIT Vault for secret management:
+### Upgrading from version 1
 
-| Parameter         | Description                                                                                                                        |
-|-------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`             | Sets the Openlit URL. Defaults to the `OPENLIT_URL` environment variable.                                                          |
-| `api_key`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `key`            | Sets the key to fetch a specific secret.     Optional                                                   |
-| `should_set_env`        | Boolean value that sets all the secrets as environment variables for the application. Optional                                                     |
-| `tags`       | Sets the tags for fetching only the secrets that have the mentioned tags assigned. Optional                                                                                |
-
-
-### OpenLIT Rule Engine - `openlit.evaluate_rule()`
-
-Evaluate trace attributes against the OpenLIT Rule Engine to retrieve matching rules and associated entities (contexts, prompts, evaluation configurations).
-
-| Parameter             | Description                                                                                                                        |
-|-----------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`                 | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable.                                                          |
-| `api_key`             | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `entity_type`         | Type of entity to match: `"context"`, `"prompt"`, or `"evaluation"`.                                                               |
-| `fields`              | Dictionary of trace attributes to evaluate against rules. e.g. `{"gen_ai.system": "openai", "gen_ai.request.model": "gpt-4"}`     |
-| `include_entity_data` | If `True`, include full entity data in the response. Default: `False`. Optional                                                    |
-| `entity_inputs`       | Optional dictionary of inputs for entity resolution (e.g. prompt variables, version).                                              |
-
-#### Example
-
-```python
-import openlit
-
-# Evaluate rules to get matching contexts
-result = openlit.evaluate_rule(
-    entity_type="context",
-    fields={
-        "gen_ai.system": "openai",
-        "gen_ai.request.model": "gpt-4",
-        "service.name": "my-app",
-    },
-    include_entity_data=True,
-)
-
-if result:
-    print("Matching rules:", result["matchingRuleIds"])
-    print("Entities:", result["entities"])
-    # Use with evaluations:
-    # contexts = result.get("entity_data", {})
-```
-
-### Score ingestion - `openlit.log_score()`
-
-Attach numeric, boolean, or categorical scores and user feedback to a GenAI span. When called inside an instrumented LLM request, the score auto-attaches to the active span.
-
-| Parameter | Description |
-|-----------|-------------|
-| `name` | Score name, for example `user_feedback` or `quality`. |
-| `value` | Numeric, boolean, or categorical score value. |
-| `span` | Optional explicit OpenTelemetry span. |
-| `trace_id` | Optional trace ID for async feedback against a past trace. |
-| `span_id` | Optional span ID for async feedback against a past trace. |
-| `comment` | Optional explanation or reviewer comment. |
-| `idempotency_key` | Optional key to deduplicate score updates. |
-| `metadata` | Optional dictionary of extra event attributes. |
-
-#### Example
-
-```python
-import openlit
-
-openlit.init()
-
-# Thumbs up/down style feedback on the current span
-openlit.log_score("user_feedback", True, comment="Helpful response")
-
-# Numeric reviewer score
-openlit.log_score("quality", 0.85, metadata={"reviewer": "human"})
-
-# Categorical label
-openlit.log_score("category", "accurate")
-```
+Version 2 needs Python 3.11 or later and focuses on instrumentation. Evaluations, guardrails, Prompt Hub, Vault, the rule engine and scores are not included. See the [migration guide](https://docs.openlit.io/latest/sdk/migrate-python-2).
 
 ## Manual tracing
 
@@ -330,8 +245,6 @@ We are dedicated to continuously improving OpenLIT SDKs. Here's a look at what's
 | [OpenTelmetry auto-instrumentation for Vector databases like Pinecone, Chroma]()             | ✅ Completed  |
 | [OpenTelmetry auto-instrumentation for LLM Frameworks like LangChain, LlamaIndex]()          | ✅ Completed  |
 | [OpenTelemetry-native auto-instrumentation for NVIDIA GPU Monitoring](https://docs.openlit.io/latest/sdk/features/gpu)           | ✅ Completed  |
-| [Real-Time Guardrails Implementation](https://docs.openlit.io/latest/sdk/features/guardrails)                                                      | ✅ Completed    |
-| [Programmatic Evaluation for LLM Response](https://docs.openlit.io/latest/sdk/features/evaluations)                                                      | ✅ Completed    |
 | [OpenTelemetry-native AI Agent Observability]()             | ✅ Completed  |
 
 

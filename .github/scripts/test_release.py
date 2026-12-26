@@ -26,8 +26,6 @@ class ReleaseTests(unittest.TestCase):
             "py-1.2.3": ("python", "1.2.3"),
             "ts-2.0.0": ("typescript", "2.0.0"),
             "go-0.3.0": ("go", "0.3.0"),
-            "cli-1.0.0": ("cli", "1.0.0"),
-            "controller-1.2.0": ("controller", "1.2.0"),
             "otel-gpu-collector-0.0.8": ("gpu-collector", "0.0.8"),
             "openlit-2.0.0": ("openlit", "2.0.0"),
         }
@@ -41,8 +39,6 @@ class ReleaseTests(unittest.TestCase):
             "python",
             "typescript",
             "go",
-            "cli",
-            "controller",
             "gpu-collector",
             "openlit",
         }

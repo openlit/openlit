@@ -5,23 +5,20 @@ sidebarTitle: 'Anthropic'
 ---
 
 import IntegrationMethods from '/snippets/integration-methods.mdx';
+import GoSdk from '/snippets/go-sdk.mdx';
 
 OpenLIT uses OpenTelemetry instrumentation to help you monitor LLM applications built using Anthropic models. This includes tracking performance, token usage, costs, and how users interact with the application.
 
 The integration is compatible with:
 - Anthropic Python SDK client `>= 0.21.0`
-- Anthropic Typescript SDK client `>= 0.21.0`
-- Anthropic Go SDK, via OpenLIT's `InstrumentedClient` wrapper
+- Anthropic Go SDK `github.com/anthropics/anthropic-sdk-go`
+- Anthropic JavaScript/TypeScript SDK `@anthropic-ai/sdk >= 0.27`
 
 ## Get started
 
 <Tabs>
   <Tab title="Python / TypeScript">
     Auto-instrumentation means you don't have to set up monitoring manually for different LLMs, frameworks, or databases. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
-
-    <Note>
-      With Python `anthropic >= 1.14.0`, OpenLIT sets `ANTHROPIC_OPEN_TELEMETRY=false` when it instruments Anthropic so the SDK's native span does not duplicate OpenLIT's chat span. If you set that variable yourself, OpenLIT leaves your value unchanged. Clients created before OpenLIT starts keep the tracing setting they resolved at construction. OpenLIT instruments `messages.create`/`stream` and their async variants, so other Anthropic SDK operations are not traced while native tracing is disabled.
-    </Note>
 
     <Steps>
       <Step title="Install OpenLIT">
@@ -32,15 +29,9 @@ The integration is compatible with:
             pip install openlit
             ```
 
-            Starting with version 1.14.0, the Anthropic Python SDK also emits a span with token usage. A dashboard that sums both spans counts each Messages call twice. OpenLIT sets this environment variable for you; set it yourself before creating Anthropic clients if you want to choose explicitly.
+            The Anthropic Python SDK 1.14.0 and later also emits its own span with token usage. OpenLIT 2 drops that span for calls it already records, so tokens are counted once. With `openlit<2`, set `ANTHROPIC_OPEN_TELEMETRY=false` before creating Anthropic clients.
 
-            ```bash
-            export ANTHROPIC_OPEN_TELEMETRY=false
-            ```
-
-            To configure a single client, pass `open_telemetry=False` to `anthropic.Anthropic(...)` or `anthropic.AsyncAnthropic(...)`.
-
-            Anthropic 1.x and 2.x use HTTPX2 for HTTP requests. OpenLIT can also record a child span for each HTTP request when `opentelemetry-instrumentation-httpx` 0.65b0 or later is installed.
+            Anthropic 1.x and 2.x use HTTPX2 for HTTP requests. OpenLIT 2 also records a child span for each HTTP request.
           </Tab>
           <Tab title="Typescript">
             ```shell
@@ -52,211 +43,30 @@ The integration is compatible with:
       <IntegrationMethods />
     </Steps>
 
-    In Python, if you stop iterating over `messages.stream()` before the first `message_delta`, the span keeps the output token count from `message_start`. Each `message_delta` that reports an output token count replaces the previous count with its cumulative total.
-
     When an `AsyncAnthropic` client requests a Message with `messages.with_streaming_response.create(...)` and the default `stream=False`, the response body stays unread until your application consumes it. Calling `await response.parse()` records the message ID, finish reason, and token counts. Closing an unread response records the operation duration and leaves token usage unset.
   </Tab>
 
   <Tab title="Go">
-    The Go SDK wraps your Anthropic client with an `InstrumentedClient` that automatically emits traces and metrics for every API call - with zero changes to your application logic.
-
-    The integration supports:
-    - Messages (standard and streaming)
-    - Prompt caching token tracking (`cache_creation_input_tokens`, `cache_read_input_tokens`)
-    - Tool use
-
     <Steps>
-      <Step title="Install the Go SDK">
-        Open your terminal and run:
+      <GoSdk />
 
-        <Tabs>
-          <Tab title="Latest Version">
-            ```shell
-            go get github.com/openlit/openlit/sdk/go
-            ```
-          </Tab>
-          <Tab title="Specific Version">
-            ```shell
-            go get github.com/openlit/openlit/sdk/go@v1.2.3
-            ```
-            Replace `v1.2.3` with the version you want to install.
-          </Tab>
-        </Tabs>
-      </Step>
-
-      <Step title="Initialize OpenLIT">
-        Add this once at the start of your application (e.g. in `main()`):
-
-        <Tabs>
-          <Tab title="Via Config Struct">
-            ```go
-            import (
-                "context"
-                openlit "github.com/openlit/openlit/sdk/go"
-            )
-
-            if err := openlit.Init(openlit.Config{
-                OtlpEndpoint:    "YOUR_OTEL_ENDPOINT",
-                ApplicationName: "my-ai-app",
-                Environment:     "production",
-            }); err != nil {
-                log.Fatal(err)
-            }
-            defer openlit.Shutdown(context.Background())
-            ```
-          </Tab>
-          <Tab title="Via Environment Variable">
-            ```go
-            import (
-                "context"
-                openlit "github.com/openlit/openlit/sdk/go"
-            )
-
-            if err := openlit.Init(openlit.Config{
-                ApplicationName: "my-ai-app",
-            }); err != nil {
-                log.Fatal(err)
-            }
-            defer openlit.Shutdown(context.Background())
-            ```
-
-            Then set your OTLP endpoint via environment variable:
-            ```shell
-            export OTEL_EXPORTER_OTLP_ENDPOINT=YOUR_OTEL_ENDPOINT
-            ```
-          </Tab>
-        </Tabs>
-
-        **Replace** `YOUR_OTEL_ENDPOINT` with the URL of your OpenTelemetry backend, such as `http://127.0.0.1:4318` for a local OpenLIT deployment.
-      </Step>
-
-      <Step title="Create an instrumented client">
-        Replace your existing Anthropic client creation with the OpenLIT instrumented client:
-
+      <Step title="Give your client OpenLIT's HTTP client">
         ```go
-        import "github.com/openlit/openlit/sdk/go/instrumentation/anthropic"
-
-        client := anthropic.NewClient("your-anthropic-api-key")
-        ```
-
-        Optional configuration:
-        ```go
-        // Custom API version or base URL
-        client := anthropic.NewClient("your-api-key",
-            anthropic.WithAPIVersion("2023-06-01"),
-            anthropic.WithBaseURL("https://api.anthropic.com/v1"),
+        import (
+            "github.com/anthropics/anthropic-sdk-go"
+            "github.com/anthropics/anthropic-sdk-go/option"
         )
-        ```
-      </Step>
 
-      <Step title="Use the client">
-        Use the instrumented client exactly as you would a normal Anthropic client:
-
-        **Message:**
-        ```go
-        resp, err := client.CreateMessage(ctx, anthropic.MessageRequest{
-            Model:     "claude-opus-4-5",
-            MaxTokens: 256,
-            System:    "You are a helpful assistant.",
-            Messages: []anthropic.Message{
-                {Role: "user", Content: "What is OpenTelemetry?"},
-            },
-        })
-        if err != nil {
-            return err
-        }
-
-        for _, block := range resp.Content {
-            if block.Type == "text" {
-                fmt.Println(block.Text)
-            }
-        }
+        client := anthropic.NewClient(option.WithHTTPClient(openlit.HTTPClient()))
         ```
 
-        **Streaming:**
-        ```go
-        stream, err := client.CreateMessageStream(ctx, anthropic.MessageRequest{
-            Model:     "claude-opus-4-5",
-            MaxTokens: 1024,
-            Messages: []anthropic.Message{
-                {Role: "user", Content: "Tell me a story."},
-            },
-        })
-        if err != nil {
-            return err
-        }
-        defer stream.Close()
-
-        for {
-            event, err := stream.Recv()
-            if err == io.EOF {
-                break
-            }
-            if err != nil {
-                return err
-            }
-            if event.Type == "content_block_delta" && event.Delta != nil {
-                fmt.Print(event.Delta.Text)
-            }
-        }
-        ```
-
-        **Tool use:**
-        ```go
-        resp, err := client.CreateMessage(ctx, anthropic.MessageRequest{
-            Model:     "claude-opus-4-5",
-            MaxTokens: 512,
-            Messages: []anthropic.Message{
-                {Role: "user", Content: "What is the weather in San Francisco?"},
-            },
-            Tools: []anthropic.Tool{
-                {
-                    Name:        "get_weather",
-                    Description: "Get the current weather in a location",
-                    InputSchema: map[string]interface{}{
-                        "type": "object",
-                        "properties": map[string]interface{}{
-                            "location": map[string]interface{}{
-                                "type":        "string",
-                                "description": "The city and state",
-                            },
-                        },
-                        "required": []string{"location"},
-                    },
-                },
-            },
-        })
-        ```
+        Use the client as you would without OpenLIT, on Anthropic's own API, Amazon Bedrock or Vertex AI.
       </Step>
     </Steps>
 
-    ### What gets collected
+    Every call gives one span with the model, tokens, cost, messages and tool calls, the same as in Python and TypeScript. See the [Go SDK](/latest/sdk/go-overview) for agents, tools and other settings.
 
-    Every call to the instrumented client automatically records:
-
-    | Data | Attribute |
-    |------|-----------|
-    | Operation name | `gen_ai.operation.name` |
-    | Model requested | `gen_ai.request.model` |
-    | Model used | `gen_ai.response.model` |
-    | Response ID | `gen_ai.response.id` |
-    | Input tokens | `gen_ai.usage.input_tokens` |
-    | Output tokens | `gen_ai.usage.output_tokens` |
-    | Cache creation tokens | `gen_ai.usage.cache_creation.input_tokens` |
-    | Cache read tokens | `gen_ai.usage.cache_read.input_tokens` |
-    | Estimated cost | `gen_ai.usage.cost` |
-    | Finish reason | `gen_ai.response.finish_reasons` |
-    | Tool calls | `gen_ai.tool.name`, `gen_ai.tool.call.id` |
-    | Time to first token | `gen_ai.server.time_to_first_token` (streaming) |
-    | Time per output token | `gen_ai.server.time_per_output_token` (streaming) |
-
-    Metrics emitted:
-    - `gen_ai.client.token.usage` - token usage histogram (input/output)
-    - `gen_ai.client.operation.duration` - total operation duration
-    - `gen_ai.server.time_to_first_token` - TTFT for streaming
-    - `gen_ai.client.operation.time_to_first_chunk` - client-side TTFT
-    - `gen_ai.client.operation.time_per_output_chunk` - per-chunk latency
-    - `gen_ai.server.request.duration` - estimated server processing time
+    Recent versions of Anthropic's Go SDK also record a span for each call. OpenLIT adds cost, content and an agent version to that span instead of recording a second one, so tokens are counted once.
   </Tab>
 </Tabs>
 

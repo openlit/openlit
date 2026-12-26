@@ -60,7 +60,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: '20.x'
+          node-version: '24.x'
           cache: npm
           registry-url: https://registry.npmjs.org
           cache-dependency-path: sdk/typescript/package-lock.json

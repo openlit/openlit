@@ -40,8 +40,8 @@ from dataclasses import dataclass, field
 import openlit
 
 openlit.init(
-    application_name="agent-memory-tracing-demo",
-    environment=os.environ.get("OTEL_DEPLOYMENT_ENVIRONMENT", "development"),
+    service_name="agent-memory-tracing-demo",
+    environment="development",
     otlp_endpoint=os.environ.get(
         "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"
     ),

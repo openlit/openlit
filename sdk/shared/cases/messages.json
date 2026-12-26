@@ -1,0 +1,197 @@
+[
+  {
+    "name": "text",
+    "input": [
+      {
+        "role": "user",
+        "content": "Hi"
+      }
+    ],
+    "expected": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "content": "Hi",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a bare string",
+    "input": "Hi",
+    "expected": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "content": "Hi",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a tool call and its result",
+    "input": [
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "c1",
+            "type": "function",
+            "function": {
+              "name": "f",
+              "arguments": "{\"a\": 1}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "done"
+      }
+    ],
+    "expected": [
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "arguments": {
+              "a": 1
+            },
+            "name": "f",
+            "id": "c1",
+            "type": "tool_call"
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "parts": [
+          {
+            "response": "done",
+            "id": "c1",
+            "type": "tool_call_response"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "reasoning",
+    "input": [
+      {
+        "role": "assistant",
+        "reasoning_content": "Hmm",
+        "content": "Yes"
+      }
+    ],
+    "expected": [
+      {
+        "role": "assistant",
+        "parts": [
+          {
+            "content": "Hmm",
+            "type": "reasoning"
+          },
+          {
+            "content": "Yes",
+            "type": "text"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "images",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "https://example.test/a.png"
+            }
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,AAAA"
+            }
+          }
+        ]
+      }
+    ],
+    "expected": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "modality": "image",
+            "uri": "https://example.test/a.png",
+            "type": "uri"
+          },
+          {
+            "mime_type": "image/png",
+            "modality": "image",
+            "content": "AAAA",
+            "type": "blob"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "parts without text keep their type, not their data",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "hologram",
+            "data": "secret"
+          },
+          {
+            "type": "input_audio",
+            "input_audio": {
+              "data": "secret"
+            }
+          },
+          {
+            "type": "file",
+            "file": {
+              "file_id": "f1"
+            }
+          }
+        ]
+      }
+    ],
+    "expected": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "_OTHER",
+            "type_original": "hologram"
+          },
+          {
+            "modality": "audio",
+            "type": "blob"
+          },
+          {
+            "modality": "document",
+            "file_id": "f1",
+            "type": "file"
+          }
+        ]
+      }
+    ]
+  }
+]

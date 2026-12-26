@@ -12,7 +12,7 @@ Auto-instrumentation means you don't have to set up monitoring manually for diff
 
 The integration is compatible with
 - Ollama Python SDK client `>=0.2.0`
-- Ollama TypeScript/JavaScript SDK client `>=0.5.0`
+- Ollama JavaScript/TypeScript SDK `ollama >= 0.5.8`
 
 For the Python SDK, failed non-streaming `chat` and `generate` calls, both sync and async, record one `gen_ai.client.operation.duration` observation with `error.type` when metrics are enabled. The original provider exception is re-raised. These observations are disabled with `disable_metrics=True`.
 

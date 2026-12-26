@@ -44,8 +44,8 @@ Replace the host and database config id with values from your OpenLIT deployment
 
     func main() {
         openlit.Init(openlit.Config{
-            OtlpEndpoint: "http://<openlit-host>:4318",
-            PricingJson:  "https://<your-openlit-host>/api/pricing/export/<your-db-config-id>",
+            OTLPEndpoint: "http://<openlit-host>:4318",
+            PricingJSON:  "https://<your-openlit-host>/api/pricing/export/<your-db-config-id>",
         })
     }
     ```

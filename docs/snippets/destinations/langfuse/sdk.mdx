@@ -48,7 +48,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"
           export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic $LANGFUSE_AUTH"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           ```
 
           Replace:
@@ -97,7 +97,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"
           export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic $LANGFUSE_AUTH"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           
           # Run your application
           openlit-instrument python app.py

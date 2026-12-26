@@ -11,6 +11,7 @@ OpenLIT uses OpenTelemetry Auto-Instrumentation to help you monitor AI applicati
 Auto-instrumentation means you don't have to set up monitoring manually for different models or providers. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
 
 The integration is compatible with  
+- Replicate Python SDK client `>= 1.0.0`
 - Replicate JavaScript/TypeScript SDK client
 
 ## Get started 
@@ -18,9 +19,18 @@ The integration is compatible with
 <Steps>
     <Step title="Install OpenLIT">
       Open your command line or terminal and run:
-      ```shell
-      npm install openlit
-      ```
+      <Tabs>
+        <Tab title="Python">
+          ```shell
+          pip install openlit
+          ```
+        </Tab>
+        <Tab title="TypeScript">
+          ```shell
+          npm install openlit
+          ```
+        </Tab>
+      </Tabs>
     </Step>
     <IntegrationMethods />
 </Steps>

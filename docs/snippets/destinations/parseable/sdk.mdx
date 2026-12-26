@@ -50,7 +50,7 @@ openlit-instrument \
 ```shell
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://YOUR_OTELCOL_HOST:4318"
 export OTEL_SERVICE_NAME="my-ai-service"
-export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
 openlit-instrument python app.py
 ```

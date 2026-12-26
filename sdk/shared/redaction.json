@@ -1,0 +1,181 @@
+{
+  "patterns": [
+    {
+      "label": "anthropic-api-key",
+      "regex": "sk-ant-[A-Za-z0-9_-]{20,}",
+      "needles": [
+        "sk-ant-"
+      ]
+    },
+    {
+      "label": "openai-api-key",
+      "regex": "sk-(?:proj-)?[A-Za-z0-9_-]{20,}",
+      "needles": [
+        "sk-"
+      ]
+    },
+    {
+      "label": "aws-access-key",
+      "regex": "(?<![A-Za-z0-9/+=])AKIA[0-9A-Z]{16}(?![A-Za-z0-9/+=])",
+      "needles": [
+        "AKIA"
+      ]
+    },
+    {
+      "label": "gcp-api-key",
+      "regex": "AIza[0-9A-Za-z_-]{35}",
+      "needles": [
+        "AIza"
+      ]
+    },
+    {
+      "label": "github-token",
+      "regex": "(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36,}",
+      "needles": [
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_"
+      ]
+    },
+    {
+      "label": "github-fine-grained",
+      "regex": "github_pat_[A-Za-z0-9_]{22,}",
+      "needles": [
+        "github_pat_"
+      ]
+    },
+    {
+      "label": "stripe-key",
+      "regex": "(?:sk|pk)_(?:live|test)_[A-Za-z0-9]{24,}",
+      "needles": [
+        "k_live_",
+        "k_test_"
+      ]
+    },
+    {
+      "label": "slack-token",
+      "regex": "xox[bpoas]-[A-Za-z0-9-]{10,}",
+      "needles": [
+        "xox"
+      ]
+    },
+    {
+      "label": "slack-webhook",
+      "regex": "https://hooks\\.slack\\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+",
+      "needles": [
+        "hooks.slack.com"
+      ]
+    },
+    {
+      "label": "twilio-api-key",
+      "regex": "SK[0-9a-fA-F]{32}",
+      "needles": [
+        "SK"
+      ]
+    },
+    {
+      "label": "sendgrid-api-key",
+      "regex": "SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
+      "needles": [
+        "SG."
+      ]
+    },
+    {
+      "label": "mailgun-api-key",
+      "regex": "key-[0-9a-zA-Z]{32}",
+      "needles": [
+        "key-"
+      ]
+    },
+    {
+      "label": "azure-key",
+      "regex": "(?<![0-9A-Za-z])[0-9a-f]{32}(?![0-9A-Za-z])"
+    },
+    {
+      "label": "heroku-api-key",
+      "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    },
+    {
+      "label": "email",
+      "regex": "(?<![a-zA-Z0-9_.+-])[a-zA-Z0-9_.+-]+@(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}",
+      "needles": [
+        "@"
+      ]
+    },
+    {
+      "label": "phone-us",
+      "regex": "(?<!\\d)(?:\\+?1[-.\\s]?)?(?:\\(?\\d{3}\\)?[-.\\s]?)\\d{3}[-.\\s]?\\d{4}(?!\\d)"
+    },
+    {
+      "label": "ssn",
+      "regex": "(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)"
+    },
+    {
+      "label": "credit-card",
+      "regex": "(?<!\\d)(?:(?:4\\d{3}|5[1-5]\\d{2}|6(?:011|5\\d{2}))[-\\s]?\\d{4}[-\\s]?\\d{4}[-\\s]?\\d{4}|3[47]\\d{2}[-\\s]?\\d{6}[-\\s]?\\d{5})(?!\\d)"
+    },
+    {
+      "label": "ipv4",
+      "regex": "(?<!\\d)(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)(?:\\.(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)){3}(?!\\d)"
+    },
+    {
+      "label": "bearer-token",
+      "regex": "Bearer\\s+[A-Za-z0-9_\\-.~+/]{16,}=*",
+      "ignoreCase": true,
+      "needles": [
+        "bearer"
+      ]
+    },
+    {
+      "label": "basic-auth",
+      "regex": "[Bb]asic\\s+(?=[A-Za-z0-9+/]+[A-Z0-9+/=])[A-Za-z0-9+/]{8,}=*",
+      "needles": [
+        "asic"
+      ]
+    },
+    {
+      "label": "private-key",
+      "regex": "-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----(?:BEGIN|END) )[\\s\\S])*-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:\\s|\\\\[rn])+(?:[-+>|#][ \\t]*)?(?:(?:Proc-Type|DEK-Info|Version|Comment): [^\\r\\n\\\\]*|[A-Za-z0-9+/=]{20,}))*(?:(?<=[A-Za-z0-9+/=]{20})(?:\\r?\\n|(?:\\\\r)?\\\\n)(?:[-+>|#][ \\t]*)?[A-Za-z0-9+/]{1,19}={0,2}(?=[ \\t]*(?:[\\r\\n\\\\\\\"'`]|(?![\\s\\S]))))?)",
+      "needles": [
+        "PRIVATE KEY"
+      ]
+    },
+    {
+      "label": "connection-string",
+      "regex": "(?:mongodb(?:\\+srv)?|postgres(?:ql)?|mysql|redis|amqp)://\\S+",
+      "needles": [
+        "://"
+      ]
+    },
+    {
+      "label": "env-secret",
+      "regex": "(?:password|passwd|secret|token|api[_-]?key)\\\\*[\"']?\\s*[=:]\\s*(?:\"(?:[^\"\\\\]|\\\\.)*|\\\\+\"[^\"\\\\]*|'[^']*|[^\\s\"'\\\\]\\S*)",
+      "ignoreCase": true,
+      "needles": [
+        "passw",
+        "secret",
+        "token",
+        "api_key",
+        "api-key",
+        "apikey"
+      ]
+    }
+  ],
+  "secretKeys": [
+    "password",
+    "passwd",
+    "secret",
+    "apikey",
+    "authorization",
+    "accesstoken",
+    "authtoken",
+    "refreshtoken",
+    "bearertoken",
+    "sessiontoken",
+    "idtoken",
+    "privatekey",
+    "credentials"
+  ]
+}

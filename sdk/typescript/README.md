@@ -24,51 +24,41 @@ The SDK follows and maintains the [OpenTelemetry GenAI Semantic Conventions](htt
 
 ## ⚡ Features
 
-- 🔎 **Auto Instrumentation**: Works with 12+ LLM providers, vector databases, and AI frameworks with just one line of code.
-- 🔭 **OpenTelemetry-Native Observability SDKs**: Vendor-neutral SDKs that can send traces and metrics to your existing observability tool like Prometheus and Jaeger.
-- 💲 **Cost Tracking for Custom and Fine-Tuned Models**: Pass custom pricing files for accurate budgeting of custom and fine-tuned models.
-- 🚀 **Support for OpenLIT Features**: Includes support for prompt management and secrets management features available in OpenLIT.
-
+- 🔎 **Auto Instrumentation**: Works with 40+ LLM providers, agent frameworks, vector databases and web frameworks with one line of code.
+- 🔭 **OpenTelemetry-Native**: Vendor-neutral. Send traces and metrics to your existing observability tool like Prometheus and Jaeger.
+- 💲 **Cost Tracking**: Records what each model call costs, with your own prices for custom and fine-tuned models.
+- 🧩 **Built on Upstream OpenTelemetry**: Uses the OpenTelemetry GenAI instrumentations where they exist, and adds cost, agent versions and more libraries.
+- 🔒 **Redaction**: Hides secrets and personal data in what is recorded, if you turn it on.
 
 ## Auto Instrumentation Capabilities
 
-[Gnani AI](https://docs.openlit.io/latest/sdk/integrations/gnani) supports Prisma transcription (REST, WebSocket, batch) and Timbre synthesis (REST, SSE, WebSocket), plus Evon chat completions through the OpenAI client.
-
-| LLMs                                                                                        |
-| ------------------------------------------------------------------------------------------- |
-| [✅ OpenAI](https://docs.openlit.io/latest/sdk/integrations/openai)                         |
-| [✅ Anthropic](https://docs.openlit.io/latest/sdk/integrations/anthropic)                   |
-| [✅ Cohere](https://docs.openlit.io/latest/sdk/integrations/cohere)                         |
-| [✅ Groq](https://docs.openlit.io/latest/sdk/integrations/groq)                             |
-| [✅ Mistral](https://docs.openlit.io/latest/sdk/integrations/mistral)                       |
-| [✅ Google AI Studio](https://docs.openlit.io/latest/sdk/integrations/google-ai-studio)     |
-| [✅ Google Vertex AI](https://docs.openlit.io/latest/sdk/integrations/vertexai) *(via `@google-cloud/vertexai`)* |
-| [✅ Together AI](https://docs.openlit.io/latest/sdk/integrations/together)                  |
-| [✅ Ollama](https://docs.openlit.io/latest/sdk/integrations/ollama)                         |
-| [✅ AWS Bedrock](https://docs.openlit.io/latest/sdk/integrations/bedrock)                    |
-| [✅ Hugging Face](https://docs.openlit.io/latest/sdk/integrations/huggingface) *(Inference API + local Transformers.js)* |
-| [✅ Replicate](https://docs.openlit.io/latest/sdk/integrations/replicate)                  |
-| [✅ Azure OpenAI](https://docs.openlit.io/latest/sdk/integrations/azure-openai) *(via OpenAI SDK)* |
-| [✅ TypeSafe Jev](https://docs.openlit.io/latest/sdk/integrations/typesafe) *(System One `systemOne`)* |
-
-| Audio / Speech                                                                              |
-| ------------------------------------------------------------------------------------------- |
-| [✅ ElevenLabs](https://docs.openlit.io/latest/sdk/integrations/elevenlabs)                   |
-
-| Vector Databases                                                                            |
-| ------------------------------------------------------------------------------------------- |
-| [✅ Chroma](https://docs.openlit.io/latest/sdk/integrations/chromadb)                       |
-| [✅ Pinecone](https://docs.openlit.io/latest/sdk/integrations/pinecone)                     |
-| [✅ Qdrant](https://docs.openlit.io/latest/sdk/integrations/qdrant)                         |
-| [✅ Milvus](https://docs.openlit.io/latest/sdk/integrations/milvus)                         |
-
-| Frameworks                                                                                  |
-| ------------------------------------------------------------------------------------------- |
-| [✅ LangChain](https://docs.openlit.io/latest/sdk/integrations/langchain)                   |
-| [✅ LlamaIndex](https://docs.openlit.io/latest/sdk/integrations/llama-index)                |
-| [✅ Vercel AI SDK](https://docs.openlit.io/latest/sdk/integrations/vercel-ai)               |
-
-With `captureMessageContent` enabled, integrations that use the shared message formatter, including OpenAI Chat Completions and Groq, record tool replies in `gen_ai.input.messages`. For `role: "tool"` messages with a string `tool_call_id` and string or array `content`, the `tool_call_response` part preserves the ID. Its `response` field keeps strings intact, including empty strings, and represents arrays as a list of message parts. Match each reply's `id` to the assistant's `tool_call` ID even when replies arrive out of order.
+| LLMs | Agents and frameworks | Databases | Web |
+| --- | --- | --- | --- |
+| [✅ OpenAI](https://docs.openlit.io/latest/sdk/integrations/openai) | [✅ OpenAI Agents](https://docs.openlit.io/latest/sdk/integrations/openai-agents) | [✅ Chroma](https://docs.openlit.io/latest/sdk/integrations/chromadb) | ✅ HTTP and fetch |
+| [✅ Anthropic](https://docs.openlit.io/latest/sdk/integrations/anthropic) | [✅ Claude Agent SDK](https://docs.openlit.io/latest/sdk/integrations/claude-agent-sdk) | [✅ Pinecone](https://docs.openlit.io/latest/sdk/integrations/pinecone) | ✅ Express |
+| [✅ Azure OpenAI](https://docs.openlit.io/latest/sdk/integrations/azure-openai) | [✅ LangChain](https://docs.openlit.io/latest/sdk/integrations/langchain) | [✅ Qdrant](https://docs.openlit.io/latest/sdk/integrations/qdrant) | ✅ Fastify |
+| [✅ Azure AI Inference](https://docs.openlit.io/latest/sdk/integrations/azure-ai-inference) | [✅ LangGraph](https://docs.openlit.io/latest/sdk/integrations/langgraph) | [✅ Milvus](https://docs.openlit.io/latest/sdk/integrations/milvus) | ✅ Koa |
+| [✅ AWS Bedrock](https://docs.openlit.io/latest/sdk/integrations/bedrock) | [✅ LlamaIndex](https://docs.openlit.io/latest/sdk/integrations/llama-index) | [✅ Astra DB](https://docs.openlit.io/latest/sdk/integrations/astradb) | ✅ Hapi |
+| [✅ Google AI Studio](https://docs.openlit.io/latest/sdk/integrations/google-ai-studio) | [✅ Vercel AI SDK](https://docs.openlit.io/latest/sdk/integrations/vercel-ai) | ✅ PostgreSQL | ✅ NestJS |
+|  | [✅ Strands Agents](https://docs.openlit.io/latest/sdk/integrations/strands) |  |  |
+| [✅ Cohere](https://docs.openlit.io/latest/sdk/integrations/cohere) | ✅ BeeAI |  |  |
+| [✅ Mistral](https://docs.openlit.io/latest/sdk/integrations/mistral) | ✅ Cursor SDK |  |  |
+| [✅ Groq](https://docs.openlit.io/latest/sdk/integrations/groq) | [✅ Browser Use](https://docs.openlit.io/latest/sdk/integrations/browser-use) |  |  |
+| [✅ Together AI](https://docs.openlit.io/latest/sdk/integrations/together) | [✅ MCP](https://docs.openlit.io/latest/sdk/integrations/mcp) |  |  |
+| [✅ Ollama](https://docs.openlit.io/latest/sdk/integrations/ollama) | [✅ Mem0](https://docs.openlit.io/latest/sdk/integrations/mem0) |  |  |
+| [✅ vLLM](https://docs.openlit.io/latest/sdk/integrations/vllm) | [✅ Letta](https://docs.openlit.io/latest/sdk/integrations/letta) |  |  |
+| [✅ Hugging Face](https://docs.openlit.io/latest/sdk/integrations/huggingface) | [✅ Firecrawl](https://docs.openlit.io/latest/sdk/integrations/firecrawl) |  |  |
+| [✅ Replicate](https://docs.openlit.io/latest/sdk/integrations/replicate) |  |  |  |
+| [✅ AI21](https://docs.openlit.io/latest/sdk/integrations/ai21) |  |  |  |
+| [✅ TypeSafe Jev](https://docs.openlit.io/latest/sdk/integrations/typesafe) |  |  |  |
+| ✅ DigitalOcean Gradient |  |  |  |
+| [✅ ElevenLabs](https://docs.openlit.io/latest/sdk/integrations/elevenlabs) |  |  |  |
+| [✅ AssemblyAI](https://docs.openlit.io/latest/sdk/integrations/assemblyai) |  |  |  |
+| [✅ Portkey](https://docs.openlit.io/latest/sdk/integrations/portkey) |  |  |  |
+| [✅ Sarvam AI](https://docs.openlit.io/latest/sdk/integrations/sarvam) |  |  |  |
+| [✅ Prem AI](https://docs.openlit.io/latest/sdk/integrations/premai) |  |  |  |
+| [✅ Julep AI](https://docs.openlit.io/latest/sdk/integrations/julep-ai) |  |  |  |
+| [✅ OCI Generative AI](https://docs.openlit.io/latest/sdk/integrations/oci) |  |  |  |
 
 ## Supported Destinations
 
@@ -88,25 +78,25 @@ With `captureMessageContent` enabled, integrations that use the shared message f
 
 ## Supported Metrics
 
-The following metrics are supported across all integrations:
+Names follow the OpenTelemetry conventions:
 
-- **genaiClientUsageTokens**: Histogram for total input/output tokens used.
-- **genaiClientOperationDuration**: Histogram for GenAI operation duration.
-- **genaiServerTbt**: Histogram for time per output token after the first token.
-- **genaiServerTtft**: Histogram for time to first token for successful responses.
-- **genaiRequests**: Counter for number of GenAI requests.
-- **genaiPromptTokens**: Counter for number of prompt tokens processed.
-- **genaiCompletionTokens**: Counter for number of completion tokens processed.
-- **genaiReasoningTokens**: Counter for number of reasoning thought tokens processed.
-- **genaiCost**: Histogram for distribution of GenAI request costs (USD).
-
-These metrics allow you to monitor usage, performance, and cost for supported GenAI operations.
+- `gen_ai.client.inference.duration` and `gen_ai.client.embeddings.duration`
+- `gen_ai.client.inference.time_to_first_chunk` and `gen_ai.client.inference.time_per_output_chunk`
+- `gen_ai.client.inference.usage.input_tokens` and `gen_ai.client.inference.usage.output_tokens`
+- `gen_ai.invoke_agent.duration`, `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls`
+- `gen_ai.execute_tool.duration`, `gen_ai.retrieval.duration` and `gen_ai.client.operation.duration`
+- `mcp.client.operation.duration` and `mcp.server.operation.duration`
+- `db.client.operation.duration` and `http.client.request.duration`
+- `hw.gpu.*` with `collectGpuStats`
+- `gen_ai.usage.cost` in USD, which OpenLIT adds
 
 ## 💿 Installation
 
 ```bash
 npm install openlit
 ```
+
+Needs Node.js 22.15 or later. Coming from version 1? See [Migrate to TypeScript SDK 2](https://docs.openlit.io/latest/sdk/migrate-typescript-2).
 
 ## 🚀 Getting Started
 
@@ -123,9 +113,15 @@ npm install openlit
 Integrate OpenLIT into your AI applications by adding the following lines to your code.
 
 ```typescript
-import Openlit from 'openlit';
+import openlit from 'openlit';
 
-Openlit.init();
+openlit.init();
+```
+
+Do this before your app loads the libraries to record. For an app written as ES modules, start OpenLIT with Node instead:
+
+```bash
+node --import openlit/register app.mjs
 ```
 
 Configure the telemetry data destination as follows:
@@ -135,7 +131,7 @@ Configure the telemetry data destination as follows:
 | Send data to an HTTP OTLP endpoint        | `otlpEndpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` | `"http://127.0.0.1:4318"`     |
 | Authenticate telemetry backends           | `otlpHeaders` or `OTEL_EXPORTER_OTLP_HEADERS`   | Not required by default       |
 
-> 💡 Info: If the `otlp_endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` is not provided, the OpenLIT SDK will output traces directly to your console, which is recommended during the development phase.
+> 💡 Info: If `otlpEndpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` is not provided, the OpenLIT SDK will output traces directly to your console, which is recommended during the development phase.
 
 #### Example
 
@@ -149,11 +145,11 @@ Configure the telemetry data destination as follows:
 Add the following two lines to your application code:
 
 ```typescript
-import Openlit from 'openlit';
+import openlit from 'openlit';
 
-Openlit.init({ 
+openlit.init({ 
   otlpEndpoint: 'YOUR_OTEL_ENDPOINT',
-  otlpHeaders: 'YOUR_OTEL_ENDPOINT_AUTH'
+  otlpHeaders: { Authorization: 'YOUR_OTEL_ENDPOINT_AUTH' }
 });
 ```
 
@@ -170,16 +166,16 @@ Openlit.init({
 Add the following two lines to your application code:
 
 ```typescript
-import Openlit from "openlit"
+import openlit from "openlit"
 
-Openlit.init()
+openlit.init()
 ```
 
 Then, configure the your OTLP endpoint using environment variable:
 
 ```env
-export OTEL_EXPORTER_OTLP_ENDPOINT = "YOUR_OTEL_ENDPOINT"
-export OTEL_EXPORTER_OTLP_HEADERS = "YOUR_OTEL_ENDPOINT_AUTH"
+export OTEL_EXPORTER_OTLP_ENDPOINT="YOUR_OTEL_ENDPOINT"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=YOUR_OTEL_ENDPOINT_AUTH"
 ```
 
 </details>
@@ -197,120 +193,39 @@ If you're sending metrics and traces to other observability tools, take a look a
 
 ## Configuration
 
-### Observability - `Openlit.init()`
+The most used options of `openlit.init()`. See [all of them](https://docs.openlit.io/latest/sdk/configuration) with their environment variables.
 
-Below is a detailed overview of the configuration options available, allowing you to adjust OpenLIT's behavior and functionality to align with your specific observability needs:
+| Option | Description | Default |
+| --- | --- | --- |
+| `serviceName` | Names this service | `"default"` |
+| `environment` | Deployment environment, such as `"production"` | `"default"` |
+| `otlpEndpoint` | Where to send telemetry. Prints to the console if unset | |
+| `otlpHeaders` | Headers for the endpoint, such as an API key | |
+| `captureMessageContent` | Record prompts and responses | `true` |
+| `redactContent` | Hide secrets and personal data in what is recorded | `false` |
+| `customAttributes` | Added to every span | |
+| `disabledInstrumentors` | Libraries to leave alone, such as `["http"]` | |
+| `pricingJson` | File, URL or object with your own model prices | |
 
-| Argument                 | Description                                                                          | Default Value                                                      | Required |
-| ------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | -------- |
-| `environment`            | The deployment environment of the application.                                       | `"default"`                                                        | No      |
-| `applicationName`       | Identifies the name of your application.                                             | `"default"`                                                        | No      |
-| `tracer`                 | An instance of OpenTelemetry Tracer for tracing operations.                          | `undefined`                                                             | No       |
-| `otlpEndpoint`          | Specifies the OTLP endpoint for transmitting telemetry data.                         | `undefined`                                                             | No       |
-| `otlpHeaders`           | Defines headers for the OTLP exporter, useful for backends requiring authentication. | `undefined`                                                             | No       |
-| `disableBatch`          | A flag to disable batch span processing, favoring immediate dispatch.                | `true`                                                            | No       |
-| `traceContent`          | Enables tracing of content for deeper insights.                                      | `true`                                                             | No       |
-| `disabledInstrumentations` | List of instrumentations to disable.                                                    | `undefined`                                                             | No       |
-| `instrumentations`        | Object of instrumentation modules for manual patching                                          | `undefined`                                                            | No       |
-| `pricingJson`           | URL or file path of the pricing JSON file, or the pricing itself as an object or JSON string. | `https://github.com/openlit/openlit/blob/main/assets/pricing.json` | No       |
-| `collectGpuStats`       | Flag to enable or disable GPU metrics collection (NVIDIA via `nvidia-smi`, AMD via `rocm-smi`). | `false`                                                            | No       |
-
-### OpenLIT Prompt Hub - `Openlit.getPrompt()`
-
-Below are the parameters for use with the SDK for OpenLIT Prompt Hub for prompt management:
-
-| Parameter        | Description                                                                                                                        |
-|------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`            | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable or `http://127.0.0.1:3000` if not set.                    |
-| `apiKey`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `name`           | Sets the name to fetch a unique prompt. Use this or `promptId`.                                                                    |
-| `promptId`       | Sets the ID to fetch a unique prompt. Use this or `name`. Optional                                                                 |
-| `version`        | Sets the version to retrieve a specific prompt. Optional                                                                           | 
-| `shouldCompile`        | Boolean value that compiles the prompt using the provided variables. Optional                                                      |
-| `variables`      | Sets the variables for prompt compilation. Optional                                                                                | 
-| `metaProperties` | Sets the meta-properties for storing in the prompt's access history metadata.                                                      | 
-
-
-### OpenLIT Vault - `Openlit.getSecrets()`
-
-Below are the parameters for use with the SDK for OpenLIT Vault for secret management:
-
-| Parameter        | Description                                                                                                  |
-|------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`            | Sets the Openlit URL. Defaults to the `OPENLIT_URL` environment variable or `http://127.0.0.1:3000` if not set.                    |
-| `apiKey`         | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `key`            | Sets the key to fetch a specific secret.     Optional                                                   |
-| `tags`       | Sets the tags for fetching only the secrets that have the mentioned tags assigned. Optional                      |
-| `shouldSetEnv`        | Boolean value that sets all the secrets as environment variables for the application. Optional                                                      |
-
-
-
-### OpenLIT Rule Engine - `Openlit.evaluateRule()`
-
-Evaluate trace attributes against the OpenLIT Rule Engine to retrieve matching rules and associated entities (contexts, prompts, evaluation configurations).
-
-| Parameter          | Description                                                                                                                        |
-|--------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| `url`              | Sets the OpenLIT URL. Defaults to the `OPENLIT_URL` environment variable or `http://127.0.0.1:3000`.                               |
-| `apiKey`           | Sets the OpenLIT API Key. Can also be provided via the `OPENLIT_API_KEY` environment variable.                                     |
-| `entityType`       | Type of entity to match: `"context"`, `"prompt"`, or `"evaluation"`.                                                               |
-| `fields`           | Object of trace attributes to evaluate against rules. e.g. `{ "gen_ai.system": "openai" }`                                        |
-| `includeEntityData`| If `true`, include full entity data in the response. Default: `false`. Optional                                                    |
-| `entityInputs`     | Optional object of inputs for entity resolution (e.g. prompt variables).                                                           |
-
-#### Example
+### Add attributes, sessions and agent versions
 
 ```typescript
-import Openlit from 'openlit';
+await openlit.attributes({ 'user.id': 'u_123', feature: 'search' }, () => agent.run(question));
+await openlit.session('chat-42', () => agent.run(question));
+await openlit.agentVersion('v3', () => agent.run(question));
+```
 
-const result = await Openlit.evaluateRule({
-  entityType: 'context',
-  fields: {
-    'gen_ai.system': 'openai',
-    'gen_ai.request.model': 'gpt-4',
-    'service.name': 'my-app',
-  },
-  includeEntityData: true,
+OpenLIT also records `openlit.agent.version_hash`, which changes when the system prompt, tools, model or settings change.
+
+### Trace your own functions
+
+```typescript
+const search = openlit.trace(async function search(query: string) {
+  // ...
 });
-
-if (!('err' in result)) {
-  console.log('Matching rules:', result.matchingRuleIds);
-  console.log('Entities:', result.entities);
-}
 ```
 
-### Score ingestion - `Openlit.logScore()`
-
-Attach numeric, boolean, or categorical scores and user feedback to a GenAI span. When called inside an instrumented LLM request, the score auto-attaches to the active span.
-
-| Parameter | Description |
-|-----------|-------------|
-| `name` | Score name, for example `user_feedback` or `quality`. |
-| `value` | Numeric, boolean, or categorical score value. |
-| `span` | Optional explicit OpenTelemetry span. |
-| `traceId` | Optional trace ID for async feedback against a past trace. |
-| `spanId` | Optional span ID for async feedback against a past trace. |
-| `comment` | Optional explanation or reviewer comment. |
-| `idempotencyKey` | Optional key to deduplicate score updates. |
-| `metadata` | Optional object of extra event attributes. |
-
-#### Example
-
-```typescript
-import Openlit from 'openlit';
-
-Openlit.init();
-
-Openlit.logScore({ name: 'user_feedback', value: true, comment: 'Helpful response' });
-Openlit.logScore({ name: 'quality', value: 0.85, metadata: { reviewer: 'human' } });
-Openlit.logScore({ name: 'category', value: 'accurate' });
-```
-
-### Offline batch evaluation - `Openlit.evalBatch()`
-
-Set `maxConcurrent` to a positive integer to limit the number of simultaneous
-evaluation requests. Omitting it or passing `null` or `undefined` defaults to 5.
-Invalid numeric values raise a `RangeError` before any requests are sent.
+Call `await openlit.shutdown()` before `process.exit()`, so that nothing is lost.
 
 ## 🌱 Contributing
 

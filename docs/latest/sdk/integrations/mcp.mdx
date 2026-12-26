@@ -10,16 +10,27 @@ OpenLIT uses OpenTelemetry Auto-Instrumentation to help you monitor applications
 
 Auto-instrumentation means you don't have to set up monitoring manually for different LLMs, frameworks, or databases. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
 
-The integration is compatible with the `mcp` Python SDK `>= 0.1.0`.
+The integration is compatible with:
+- MCP Python SDK `mcp >= 2.3.0`
+- MCP TypeScript SDK `@modelcontextprotocol/sdk` 1.x, or `@modelcontextprotocol/client` and `@modelcontextprotocol/server` 2.x
 
 ## Get started
 
 <Steps>
   <Step title="Install OpenLIT">
     Open your command line or terminal and run:
-    ```shell
-    pip install openlit
-    ```
+    <Tabs>
+      <Tab title="Python">
+        ```shell
+        pip install openlit
+        ```
+      </Tab>
+      <Tab title="TypeScript">
+        ```shell
+        npm install openlit
+        ```
+      </Tab>
+    </Tabs>
   </Step>
   <IntegrationMethods />
 </Steps>

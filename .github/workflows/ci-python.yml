@@ -12,11 +12,15 @@ on:
     branches: [ "main" ]
     paths:
       - 'sdk/python/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-python.yml'
   push:
     branches: [ "main" ]
     paths:
       - 'sdk/python/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-python.yml'
   workflow_dispatch:
 
@@ -42,8 +46,8 @@ jobs:
     - name: Install dependencies
       working-directory: sdk/python
       run: |
-        python -m pip install --upgrade pip
-        python -m pip install -r tests/requirements.txt
+        python -m pip install uv
+        uv pip install --system -r tests/requirements.txt
 
     - name: Run Pylint
       working-directory: sdk/python
@@ -72,24 +76,40 @@ jobs:
           poetry check
           poetry build
 
-  # Python's provider tests currently require a broad set of live service
-  # credentials. Keep the intended job here until those tests are split into
-  # hermetic unit tests and explicitly triggered integration tests.
-  # test:
-  #   name: Test / Python 3.12
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - name: Checkout repository
-  #       uses: actions/checkout@v7
-  #     - name: Set up Python
-  #       uses: actions/setup-python@v7
-  #       with:
-  #         python-version: "3.12"
-  #     - name: Install dependencies
-  #       working-directory: sdk/python
-  #       run: |
-  #         python -m pip install --upgrade pip
-  #         python -m pip install -r tests/requirements.txt
-  #     - name: Run Pytest
-  #       working-directory: sdk/python
-  #       run: pytest
+  # These need no network access and no credentials: libraries talk to a local
+  # server that the tests start.
+  test:
+    name: Test / Python ${{ matrix.python }}, ${{ matrix.requirements }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Some libraries pin versions that cannot be installed together.
+        requirements: [requirements, requirements-agents, requirements-crawl4ai, requirements-pinned]
+        python: ["3.12"]
+        include:
+          - requirements: requirements-base
+            python: "3.11"
+          - requirements: requirements-base
+            python: "3.13"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install dependencies
+        working-directory: sdk/python
+        # uv, because pip gives up on some of these ("resolution-too-deep").
+        run: |
+          python -m pip install uv
+          uv pip install --system -r tests/${{ matrix.requirements }}.txt
+
+      - name: Run Pytest
+        working-directory: sdk/python
+        run: pytest

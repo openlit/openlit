@@ -82,7 +82,7 @@ flowchart TB;
                 # Set environment variables
                 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
                 export OTEL_SERVICE_NAME=my-vectordb-app
-                export OTEL_DEPLOYMENT_ENVIRONMENT=production
+                export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
                 
                 # Run your VectorDB application
                 openlit-instrument python your_vectordb_app.py
@@ -113,7 +113,7 @@ flowchart TB;
                 ```shell
                 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
                 export OTEL_SERVICE_NAME=my-vectordb-app
-                export OTEL_DEPLOYMENT_ENVIRONMENT=production
+                export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
                 ```
                 
                 Add the following two lines to your VectorDB application code:
@@ -136,11 +136,11 @@ flowchart TB;
                 Add the following initialization to your VectorDB application code:
 
                 ```javascript
-                import { Openlit } from 'openlit';
+                import openlit from 'openlit';
 
-                Openlit.init({
+                openlit.init({
                   otlpEndpoint: 'http://127.0.0.1:4318',
-                  applicationName: 'my-vectordb-app',
+                  serviceName: 'my-vectordb-app',
                   environment: 'production'
                 });
                 
@@ -153,18 +153,15 @@ flowchart TB;
                 ```shell
                 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
                 export OTEL_SERVICE_NAME=my-vectordb-app
-                export OTEL_DEPLOYMENT_ENVIRONMENT=production
+                export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
                 ```
                 
                 Add the following initialization to your VectorDB application code:
 
                 ```javascript
-                import { Openlit } from 'openlit';
+                import openlit from 'openlit';
 
-                Openlit.init({
-                  applicationName: process.env.OTEL_SERVICE_NAME,
-                  environment: process.env.OTEL_DEPLOYMENT_ENVIRONMENT
-                });
+                openlit.init();
                 ```
                 </Tab>
               </Tabs>

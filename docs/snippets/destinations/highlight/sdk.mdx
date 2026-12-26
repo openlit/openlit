@@ -9,7 +9,7 @@
           import openlit
 
           openlit.init(
-            otlp_endpoint="https://otel.highlight.io:4318/v1/traces", 
+            otlp_endpoint="https://otel.highlight.io:4318", 
             otlp_headers="x-highlight-project=YOUR_PROJECT_ID"
           )
           ```
@@ -28,7 +28,7 @@
 
           Set these environment variables:
           ```shell
-          export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.highlight.io:4318/v1/traces"
+          export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.highlight.io:4318"
           export OTEL_EXPORTER_OTLP_HEADERS="x-highlight-project=YOUR_PROJECT_ID"
           ```
 
@@ -49,7 +49,7 @@
           ```shell
           # Using CLI arguments
           openlit-instrument \
-            --otlp-endpoint "https://otel.highlight.io:4318/v1/traces" \
+            --otlp-endpoint "https://otel.highlight.io:4318" \
             --otlp-headers "x-highlight-project=YOUR_PROJECT_ID" \
             --service-name "my-ai-service" \
             --deployment-environment "production" \
@@ -64,10 +64,10 @@
           <Tab title="Environment Variables">
           ```shell
           # Set environment variables (takes precedence over CLI args)
-          export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.highlight.io:4318/v1/traces"
+          export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.highlight.io:4318"
           export OTEL_EXPORTER_OTLP_HEADERS="x-highlight-project=YOUR_PROJECT_ID"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           
           # Run your application
           openlit-instrument python app.py

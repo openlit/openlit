@@ -1,0 +1,10 @@
+[
+  { "name": "text", "limit": 3, "input": "abcdef", "expected": "abc..." },
+  { "name": "at the limit", "limit": 6, "input": "abcdef", "expected": "abcdef" },
+  {
+    "name": "inside a message",
+    "limit": 5,
+    "input": [{ "role": "user", "parts": [{ "type": "text", "content": "a long text" }], "n": 123456789 }],
+    "expected": [{ "role": "user", "parts": [{ "type": "text", "content": "a lon..." }], "n": 123456789 }]
+  }
+]

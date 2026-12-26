@@ -128,21 +128,7 @@
                   "latest/openlit/observability/agents/analytics",
                   "latest/openlit/observability/agents/monitoring",
                   "latest/openlit/observability/agents/definition",
-                  "latest/openlit/observability/agents/configuration",
                   "latest/openlit/observability/agents/versioning"
-                ]
-              },
-              {
-                "group": "Coding Agents",
-                "icon": "code",
-                "pages": [
-                  "latest/openlit/coding-agents/overview",
-                  "latest/openlit/coding-agents/setup-and-configure",
-                  "latest/openlit/coding-agents/analytics",
-                  "latest/openlit/coding-agents/sessions",
-                  "latest/openlit/coding-agents/users",
-                  "latest/openlit/coding-agents/privacy-and-governance",
-                  "latest/openlit/coding-agents/troubleshooting"
                 ]
               }
             ]
@@ -364,6 +350,9 @@
                 ]
               },
               "latest/sdk/configuration",
+              "latest/sdk/migrate-python-2",
+              "latest/sdk/migrate-typescript-2",
+              "latest/sdk/migrate-go-0-3",
               "latest/sdk/instrumentation-methods",
               "latest/sdk/go-overview"
             ]
@@ -404,7 +393,6 @@
                   "latest/sdk/integrations/huggingface",
                   "latest/sdk/integrations/bedrock",
                   "latest/sdk/integrations/oci",
-                  "latest/sdk/integrations/vertexai",
                   "latest/sdk/integrations/google-ai-studio",
                   "latest/sdk/integrations/groq",
                   "latest/sdk/integrations/nvidia-nim",
@@ -422,9 +410,9 @@
                   "latest/sdk/integrations/krutrim",
                   "latest/sdk/integrations/titan-ml",
                   "latest/sdk/integrations/sarvam",
-                  "latest/sdk/integrations/gnani",
                   "latest/sdk/integrations/premai",
-                  "latest/sdk/integrations/replicate"
+                  "latest/sdk/integrations/replicate",
+                  "latest/sdk/integrations/portkey"
                 ]
               },
               {
@@ -558,25 +546,6 @@
             ]
           }
         ]
-      },
-      {
-        "tab": "CLI",
-        "groups": [
-          {
-            "group": "Getting Started",
-            "pages": [
-              "latest/cli/overview",
-              "latest/cli/installation",
-              "latest/cli/configuration"
-            ]
-          },
-          {
-            "group": "Reference",
-            "pages": [
-              "latest/cli/commands"
-            ]
-          }
-        ]
       }
     ]
   },
@@ -695,11 +664,11 @@
     },
     {
       "source": "/latest/openlit/coding-agents/onboarding",
-      "destination": "/latest/openlit/coding-agents/setup-and-configure"
+      "destination": "/latest/openlit/observability/agents/overview"
     },
     {
       "source": "/latest/openlit/coding-agents/architecture",
-      "destination": "/latest/openlit/coding-agents/overview"
+      "destination": "/latest/openlit/observability/agents/overview"
     },
     {
       "source": "/latest/openlit/chat",
@@ -1010,8 +979,12 @@
       "destination": "/latest/sdk/integrations/vercel-ai"
     },
     {
+      "source": "/latest/sdk/integrations/vertexai",
+      "destination": "/latest/sdk/integrations/google-ai-studio"
+    },
+    {
       "source": "/latest/integrations/vertexai",
-      "destination": "/latest/sdk/integrations/vertexai"
+      "destination": "/latest/sdk/integrations/google-ai-studio"
     },
     {
       "source": "/latest/integrations/vllm",
@@ -1023,7 +996,7 @@
     },
     {
       "source": "/latest/integrations/vertex-ai",
-      "destination": "/latest/sdk/integrations/vertexai"
+      "destination": "/latest/sdk/integrations/google-ai-studio"
     },
     {
       "source": "/latest/integrations/overview",
@@ -1300,6 +1273,18 @@
     {
       "source": "/getting-started-with-llm-observability",
       "destination": "/latest/openlit/quickstart-ai-observability"
+    },
+    {
+      "source": "/latest/openlit/coding-agents/:slug*",
+      "destination": "/latest/openlit/observability/agents/overview"
+    },
+    {
+      "source": "/latest/cli/:slug*",
+      "destination": "/latest/sdk/instrumentation-methods"
+    },
+    {
+      "source": "/latest/openlit/observability/agents/configuration",
+      "destination": "/latest/openlit/observability/agents/overview"
     }
   ]
 }

@@ -39,28 +39,6 @@
     "version_files": ["sdk/go/version.go"],
     "publisher": "go"
   },
-  "cli": {
-    "name": "OpenLIT CLI",
-    "display_name": "CLI",
-    "release_name": "cli",
-    "tag_prefix": "cli-",
-    "paths": ["cli/**"],
-    "version_strategy": "none",
-    "working_directory": "cli",
-    "version_files": [],
-    "publisher": "cli"
-  },
-  "controller": {
-    "name": "OpenLIT Controller",
-    "display_name": "Controller",
-    "release_name": "controller",
-    "tag_prefix": "controller-",
-    "paths": ["openlit-controller/**"],
-    "version_strategy": "none",
-    "working_directory": "openlit-controller",
-    "version_files": [],
-    "publisher": "controller"
-  },
   "gpu-collector": {
     "name": "OpenTelemetry GPU Collector",
     "display_name": "OTel GPU Collector",

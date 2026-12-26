@@ -12,11 +12,15 @@ on:
     branches: ["main"]
     paths:
       - 'sdk/go/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-go.yml'
   pull_request:
     branches: ["main"]
     paths:
       - 'sdk/go/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-go.yml'
 
 permissions:
@@ -42,5 +46,17 @@ jobs:
         run: go mod download
       - name: Build
         run: go build ./...
+      - name: Vet
+        run: go vet ./...
       - name: Run tests
-        run: go test ./...
+        run: go test -race ./...
+      # A client may need a later Go than the SDK does.
+      - name: Set up Go for real clients
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go/tests/go.mod
+          cache: false
+      # The real clients of providers, which talk to answers kept in the tests.
+      - name: Run tests with real clients
+        working-directory: sdk/go/tests
+        run: go vet ./... && go test -race ./...

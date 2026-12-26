@@ -12,9 +12,7 @@ Auto-instrumentation means you don't have to set up monitoring manually for diff
 
 The integration is compatible with:
 - Groq Python SDK client `>= 0.5.0`
-- Groq TypeScript/JavaScript SDK client `>= 0.5.0`
-
-For streaming Python chat completions, OpenLIT records the token counts Groq reports, including zero. If you close a stream before usage arrives, the span has no token counts or cost. OpenLIT calculates the total and cost only when Groq reports both input and output counts.
+- Groq JavaScript/TypeScript SDK `groq-sdk`
 
 ## Get started 
 

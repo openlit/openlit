@@ -5,33 +5,29 @@ This module defines all openlit.init() parameters and their corresponding
 CLI arguments and environment variables in one place to ensure consistency.
 """
 
+import json
 import logging
 import os
-from typing import Dict, Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
+
+CONTENT_MODES = frozenset({"no_content", "span_only", "event_only", "span_and_event"})
 
 
 # Centralized parameter configuration - SINGLE SOURCE OF TRUTH
 # Add new parameters here ONLY - they will automatically appear in both CLI and openlit.init()
 PARAMETER_CONFIG = {
     "environment": {
-        "default": "default",
-        "env_var": "OTEL_DEPLOYMENT_ENVIRONMENT",
+        "default": None,
+        # Part of a standard variable, which init() and the CLI treat as such.
+        "resource_attribute": "deployment.environment.name",
         "cli_help": "Deployment environment",
         "cli_type": str,
-        "cli_aliases": ("--deployment-environment",),
-    },
-    "application_name": {
-        "default": "default",
-        "env_var": "OTEL_SERVICE_NAME",
-        "cli_help": "Application name for tracing (deprecated, use service_name)",
-        "cli_type": str,
-        "deprecated": True,  # Mark as deprecated for future removal
     },
     "service_name": {
-        "default": "default",
-        "env_var": "OTEL_SERVICE_NAME",  # Same env var as application_name
+        "default": None,
+        "env_var": "OTEL_SERVICE_NAME",
         "cli_help": "Service name for tracing",
         "cli_type": str,
     },
@@ -44,9 +40,8 @@ PARAMETER_CONFIG = {
     "otlp_headers": {
         "default": None,
         "env_var": "OTEL_EXPORTER_OTLP_HEADERS",
-        "cli_help": "OTLP headers as JSON string",
+        "cli_help": "OTLP headers as key=value pairs, separated by commas",
         "cli_type": str,
-        "parser": "json",  # Special handling needed
     },
     "disable_batch": {
         "default": False,
@@ -56,23 +51,20 @@ PARAMETER_CONFIG = {
     },
     "capture_message_content": {
         "default": True,
-        "env_var": "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
-        "cli_help": "Enable capture of message content",
+        "env_var": "OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT",
+        # The name OpenTelemetry's released packages read.
+        "other_env_var": "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+        "cli_help": "Record prompts and responses. Also takes a mode: span_only, event_only or span_and_event",
         "cli_type": bool,
+        "parser": "content",
         "has_negation": True,  # Supports --no_capture_message_content
     },
     "disabled_instrumentors": {
         "default": None,
-        "env_var": "OPENLIT_DISABLED_INSTRUMENTORS",
+        "env_var": "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS",
         "cli_help": "Comma-separated list of instrumentors to disable",
         "cli_type": str,
         "parser": "csv",  # Special handling needed
-    },
-    "controller_mode": {
-        "default": None,
-        "env_var": "OPENLIT_CONTROLLER_MODE",
-        "cli_help": "Controller-managed instrumentation profile",
-        "cli_type": str,
     },
     "disable_metrics": {
         "default": False,
@@ -116,10 +108,17 @@ PARAMETER_CONFIG = {
         "cli_help": "Maximum character length for captured content (None = no limit)",
         "cli_type": int,
     },
-    "custom_span_attributes": {
+    "redact_content": {
+        "default": False,
+        "env_var": "OPENLIT_REDACT_CONTENT",
+        "cli_help": 'Hide secrets and personal data in what is recorded. Also takes extra patterns as JSON: {"label": "regex"}',
+        "cli_type": str,
+        "parser": "flag_or_object",
+    },
+    "custom_attributes": {
         "default": None,
-        "env_var": "OPENLIT_CUSTOM_SPAN_ATTRIBUTES",
-        "cli_help": 'Custom span attributes as JSON object (e.g. \'{"team": "ml"}\')',
+        "env_var": "OPENLIT_CUSTOM_ATTRIBUTES",
+        "cli_help": 'Attributes to add to every span and event, attributes as JSON object (e.g. \'{"team": "ml"}\')',
         "cli_type": str,
         "parser": "json_object",  # Must decode to a dict; other shapes are rejected
     },
@@ -133,19 +132,12 @@ PARAMETER_CONFIG = {
 }
 
 
-def get_cli_parameters() -> Dict[str, Dict[str, Any]]:
-    """Get parameters that should be exposed in the CLI."""
-    return {
-        name: config
-        for name, config in PARAMETER_CONFIG.items()
-        if not config.get("internal", False)
-    }
-
-
-def get_env_var_for_parameter(param_name: str) -> Optional[str]:
-    """Get the environment variable name for a given parameter."""
-    config = PARAMETER_CONFIG.get(param_name, {})
-    return config.get("env_var")
+def positive_whole(value: Any, name: str) -> int | None:
+    """Return a positive whole number, or warn about what is not one."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    logger.warning("Ignoring %s: %r is not a positive whole number", name, value)
+    return None
 
 
 def parse_env_value(param_name: str, env_value: str) -> Any:
@@ -154,31 +146,26 @@ def parse_env_value(param_name: str, env_value: str) -> Any:
     parser = config.get("parser")
     cli_type = config.get("cli_type", str)
 
-    if cli_type == bool:
+    if parser == "content":
+        lowered = env_value.strip().lower()
+        if lowered in CONTENT_MODES:
+            return lowered
+        return lowered in {"true", "1", "yes"}
+    if cli_type is bool:
         return env_value.lower() in {"true", "1", "yes"}
-    elif cli_type == int:
+    if cli_type is int:
         try:
-            return int(env_value)
-        except (TypeError, ValueError):
-            env_var = config.get("env_var", param_name)
-            logger.warning(
-                "Ignoring %s: expected an integer, got %r", env_var, env_value
-            )
-            return None
-    elif parser == "json":
-        try:
-            import json
-
-            return json.loads(env_value)
-        except (json.JSONDecodeError, ImportError):
-            return None
-    elif parser == "json_object":
+            value: Any = int(env_value)
+        except ValueError:
+            value = env_value
+        return positive_whole(value, config["env_var"])
+    if parser == "json_object" or (
+        parser == "flag_or_object" and env_value.lstrip().startswith("{")
+    ):
         # Values that are consumed as attribute mappings (iterated with
         # .items()) must decode to a JSON object. Anything else - invalid JSON
         # or a valid array/string/number/bool/null - is rejected with a warning
         # instead of being passed through and crashing later.
-        import json
-
         env_var = config.get("env_var", param_name)
         try:
             parsed_value = json.loads(env_value)
@@ -189,41 +176,34 @@ def parse_env_value(param_name: str, env_value: str) -> Any:
             return None
         if not isinstance(parsed_value, dict):
             logger.warning(
-                "Ignoring %s: expected a JSON object such as "
-                '{"key": "value"}, got %s',
+                'Ignoring %s: expected a JSON object such as {"key": "value"}, got %s',
                 env_var,
                 type(parsed_value).__name__,
             )
             return None
         return parsed_value
-    elif parser == "csv":
+    if parser == "flag_or_object" and not env_value.lstrip().startswith("{"):
+        return env_value.strip().lower() in {"true", "1", "yes"}
+    if parser == "csv":
         return [item.strip() for item in env_value.split(",") if item.strip()]
-    else:
-        return env_value
+    return env_value
 
 
-def build_config_from_environment() -> Dict[str, Any]:
+def build_config_from_environment() -> dict[str, Any]:
     """Build OpenLIT configuration from environment variables."""
     config = {}
 
     for param_name, param_config in PARAMETER_CONFIG.items():
-        if param_config.get("internal", False):
-            continue
-
         env_var = param_config.get("env_var")
         if not env_var:
             continue
 
-        env_value = os.environ.get(env_var)
-        if env_value is None:
-            continue
-        # An empty integer value is invalid and should warn; for other
-        # parameters keep treating empty env vars as unset.
-        if env_value == "" and param_config.get("cli_type") is not int:
-            continue
-
-        parsed_value = parse_env_value(param_name, env_value)
-        if parsed_value is not None:
-            config[param_name] = parsed_value
+        env_value = os.environ.get(env_var) or os.environ.get(
+            param_config.get("other_env_var", "")
+        )
+        if env_value:
+            parsed_value = parse_env_value(param_name, env_value)
+            if parsed_value is not None:
+                config[param_name] = parsed_value
 
     return config
