@@ -76,6 +76,10 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    createModel('bf16', 'sk-bf16-v1-test', 'deepseek/deepseek-v4.1-flash-uncensored');
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.bf16.ai/v1' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {
