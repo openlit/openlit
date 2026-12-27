@@ -114,8 +114,8 @@ export default function EvaluationConfiguration() {
 		[providers, provider]
 	);
 	const selectedProviderApiKeyUrl = useMemo(
-		() => getProviderApiKeyUrl(provider, selectedProviderMeta?.apiKeyUrl),
-		[provider, selectedProviderMeta]
+		() => getProviderApiKeyUrl(provider),
+		[provider]
 	);
 	const modelOptions = useMemo(
 		() => (selectedProviderMeta?.supportedModels || []).filter(isChatModel),

@@ -17,16 +17,37 @@ const MIGRATION_ID = "seed-xindu-provider";
 const PROVIDER_ID = "xindu";
 const inflightByDatabase = new Map<string, Promise<Record<string, unknown>>>();
 
+function getMigrationLockId(databaseId: string): string {
+	return `${MIGRATION_ID}:${databaseId}`;
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+	if (!err) return false;
+	if (typeof err === "object") {
+		const code = (err as { code?: unknown }).code;
+		if (code === "P2002") return true;
+	}
+	const message =
+		typeof err === "object" && "message" in err
+			? String((err as { message?: unknown }).message ?? "")
+			: String(err);
+	return /unique constraint|duplicate key/i.test(message);
+}
+
 async function runSeedForDatabase(
 	databaseId: string
 ): Promise<Record<string, unknown>> {
+	const lockId = getMigrationLockId(databaseId);
 	const [, migrationExist] = await asaw(
 		prisma.clickhouseMigrations.findFirst({
 			where: {
-				AND: {
-					databaseConfigId: databaseId,
-					clickhouseMigrationId: MIGRATION_ID,
-				},
+				OR: [
+					{ id: lockId },
+					{
+						databaseConfigId: databaseId,
+						clickhouseMigrationId: MIGRATION_ID,
+					},
+				],
 			},
 		})
 	);
@@ -41,123 +62,154 @@ async function runSeedForDatabase(
 		return { err: getMessage().OPERATION_FAILED };
 	}
 
-	const { data: existingProviders, err: providerQueryErr } = await dataCollector(
-		{
-			query: `
-				SELECT provider_id
-				FROM ${OPENLIT_PROVIDER_METADATA_TABLE_NAME}
-				WHERE provider_id = '${PROVIDER_ID}'
-			`,
-		},
-		"query",
-		databaseId
-	);
-	if (providerQueryErr) {
-		consoleLog(providerQueryErr);
-		return { err: getMessage().OPERATION_FAILED };
-	}
-
-	if (!((existingProviders as { provider_id: string }[]) || []).length) {
-		const { err: insertProviderErr } = await dataCollector(
-			{
-				table: OPENLIT_PROVIDER_METADATA_TABLE_NAME,
-				values: [
-					{
-						provider_id: provider.providerId,
-						display_name: provider.displayName,
-						description: provider.description,
-						requires_vault: provider.requiresVault,
-						config_schema: JSON.stringify(provider.configSchema),
-						is_default: true,
-					},
-				],
+	let lockErr: unknown = null;
+	try {
+		await prisma.clickhouseMigrations.create({
+			data: {
+				id: lockId,
+				databaseConfigId: databaseId,
+				clickhouseMigrationId: MIGRATION_ID,
 			},
-			"insert",
-			databaseId
-		);
-		if (insertProviderErr) {
-			console.error("Error seeding Xindu provider metadata:", insertProviderErr);
-			return { err: getMessage().OPERATION_FAILED };
+		});
+	} catch (err) {
+		lockErr = err;
+	}
+	if (lockErr) {
+		if (isUniqueConstraintError(lockErr)) {
+			return { migrationExist: true };
 		}
-	}
-
-	const { data: existingModels, err: modelQueryErr } = await dataCollector(
-		{
-			query: `
-				SELECT model_id
-				FROM ${OPENLIT_PROVIDER_MODELS_TABLE_NAME}
-				WHERE provider = '${PROVIDER_ID}'
-			`,
-		},
-		"query",
-		databaseId
-	);
-	if (modelQueryErr) {
-		consoleLog(modelQueryErr);
-		return { err: getMessage().OPERATION_FAILED };
-	}
-
-	const existingModelIds = new Set(
-		((existingModels as { model_id: string }[]) || []).map((row) => row.model_id)
-	);
-	const toSeed = models
-		.filter((model) => !existingModelIds.has(model.id))
-		.map((model) => ({
-			provider: PROVIDER_ID,
-			model_id: model.id,
-			display_name: model.displayName,
-			model_type: "chat",
-			context_window: model.contextWindow,
-			input_price_per_m_token: model.inputPricePerMToken,
-			output_price_per_m_token: model.outputPricePerMToken,
-			cache_read_price_per_m_token: model.cacheReadPricePerMToken || 0,
-			cache_creation_price_per_m_token: model.cacheCreationPricePerMToken || 0,
-			capabilities: model.capabilities || [],
-			is_default: true,
-			created_by_user_id: "",
-		}));
-
-	if (toSeed.length > 0) {
-		const { err: seedErr } = await dataCollector(
-			{
-				table: OPENLIT_PROVIDER_MODELS_TABLE_NAME,
-				values: toSeed,
-			},
-			"insert",
-			databaseId
-		);
-		if (seedErr) {
-			console.error("Error seeding Xindu models:", seedErr);
-			return { err: getMessage().OPERATION_FAILED };
-		}
-	}
-
-	const [, alreadyRecorded] = await asaw(
-		prisma.clickhouseMigrations.findFirst({
-			where: {
-				AND: {
-					databaseConfigId: databaseId,
-					clickhouseMigrationId: MIGRATION_ID,
-				},
-			},
-		})
-	);
-	if (!alreadyRecorded?.id) {
-		const [recordErr] = await asaw(
-			prisma.clickhouseMigrations.create({
-				data: {
-					databaseConfigId: databaseId,
-					clickhouseMigrationId: MIGRATION_ID,
+		const [, concurrentRecord] = await asaw(
+			prisma.clickhouseMigrations.findFirst({
+				where: {
+					OR: [
+						{ id: lockId },
+						{
+							databaseConfigId: databaseId,
+							clickhouseMigrationId: MIGRATION_ID,
+						},
+					],
 				},
 			})
 		);
-		if (recordErr) {
-			console.error("Error recording Xindu migration completion:", recordErr);
-			return { err: getMessage().OPERATION_FAILED };
+		if (concurrentRecord?.id) {
+			return { migrationExist: true };
 		}
+		console.error("Error claiming Xindu migration lock:", lockErr);
+		return { err: getMessage().OPERATION_FAILED };
 	}
 
-	return { data: "Xindu provider seed successful" };
+	const releaseLock = async () => {
+		if (typeof prisma.clickhouseMigrations.delete === "function") {
+			await asaw(
+				prisma.clickhouseMigrations.delete({
+					where: { id: lockId },
+				})
+			);
+		}
+	};
+
+	try {
+		const { data: existingProviders, err: providerQueryErr } = await dataCollector(
+			{
+				query: `
+					SELECT provider_id
+					FROM ${OPENLIT_PROVIDER_METADATA_TABLE_NAME}
+					WHERE provider_id = '${PROVIDER_ID}'
+				`,
+			},
+			"query",
+			databaseId
+		);
+		if (providerQueryErr) {
+			consoleLog(providerQueryErr);
+			await releaseLock();
+			return { err: getMessage().OPERATION_FAILED };
+		}
+
+		if (!((existingProviders as { provider_id: string }[]) || []).length) {
+			const { err: insertProviderErr } = await dataCollector(
+				{
+					table: OPENLIT_PROVIDER_METADATA_TABLE_NAME,
+					values: [
+						{
+							provider_id: provider.providerId,
+							display_name: provider.displayName,
+							description: provider.description,
+							requires_vault: provider.requiresVault,
+							config_schema: JSON.stringify(provider.configSchema),
+							is_default: true,
+						},
+					],
+				},
+				"insert",
+				databaseId
+			);
+			if (insertProviderErr) {
+				console.error("Error seeding Xindu provider metadata:", insertProviderErr);
+				await releaseLock();
+				return { err: getMessage().OPERATION_FAILED };
+			}
+		}
+
+		const { data: existingModels, err: modelQueryErr } = await dataCollector(
+			{
+				query: `
+					SELECT model_id
+					FROM ${OPENLIT_PROVIDER_MODELS_TABLE_NAME}
+					WHERE provider = '${PROVIDER_ID}'
+				`,
+			},
+			"query",
+			databaseId
+		);
+		if (modelQueryErr) {
+			consoleLog(modelQueryErr);
+			await releaseLock();
+			return { err: getMessage().OPERATION_FAILED };
+		}
+
+		const existingModelIds = new Set(
+			((existingModels as { model_id: string }[]) || []).map((row) => row.model_id)
+		);
+		const toSeed = models
+			.filter((model) => !existingModelIds.has(model.id))
+			.map((model) => ({
+				provider: PROVIDER_ID,
+				model_id: model.id,
+				display_name: model.displayName,
+				model_type: "chat",
+				context_window: model.contextWindow,
+				input_price_per_m_token: model.inputPricePerMToken,
+				output_price_per_m_token: model.outputPricePerMToken,
+				cache_read_price_per_m_token: model.cacheReadPricePerMToken || 0,
+				cache_creation_price_per_m_token: model.cacheCreationPricePerMToken || 0,
+				capabilities: model.capabilities || [],
+				is_default: true,
+				created_by_user_id: "",
+			}));
+
+		if (toSeed.length > 0) {
+			const { err: seedErr } = await dataCollector(
+				{
+					table: OPENLIT_PROVIDER_MODELS_TABLE_NAME,
+					values: toSeed,
+				},
+				"insert",
+				databaseId
+			);
+			if (seedErr) {
+				console.error("Error seeding Xindu models:", seedErr);
+				await releaseLock();
+				return { err: getMessage().OPERATION_FAILED };
+			}
+		}
+
+		return { data: "Xindu provider seed successful" };
+	} catch (unexpectedErr) {
+		console.error("Unexpected error seeding Xindu provider:", unexpectedErr);
+		await releaseLock();
+		return { err: getMessage().OPERATION_FAILED };
+	}
 }
 
 /**

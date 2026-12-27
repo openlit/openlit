@@ -142,7 +142,7 @@ export default function ProviderConfigDialog({
 
 	const isUpdating = existingConfig && Array.isArray(existingConfig) &&
 		existingConfig.some((c: any) => c.provider === providerId);
-	const apiKeyUrl = getProviderApiKeyUrl(provider.providerId, provider.apiKeyUrl);
+	const apiKeyUrl = getProviderApiKeyUrl(provider.providerId);
 	const hasBrandIcon = Boolean(PROVIDER_ICON_MAP[provider.providerId.toLowerCase()]);
 
 	return (

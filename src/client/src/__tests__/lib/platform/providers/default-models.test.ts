@@ -250,10 +250,6 @@ describe('default-models', () => {
   it('validates and resolves provider API key URLs safely', () => {
     expect(getProviderApiKeyUrl('xindu')).toBe('https://xindu.xyz');
     expect(getProviderApiKeyUrl('  XINDU ')).toBe('https://xindu.xyz');
-    expect(getProviderApiKeyUrl('xindu', 'https://custom.example.com/keys')).toBe(
-      'https://custom.example.com/keys'
-    );
-    expect(getProviderApiKeyUrl('xindu', 'javascript:alert(1)')).toBe('https://xindu.xyz');
     expect(getProviderApiKeyUrl('openai-compatible')).toBeNull();
     expect(getProviderApiKeyUrl('unknown-provider')).toBeNull();
     expect(getProviderApiKeyUrl(null)).toBeNull();

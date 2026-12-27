@@ -11,6 +11,7 @@ jest.mock("@/lib/prisma", () => ({
 		clickhouseMigrations: {
 			findFirst: jest.fn(),
 			create: jest.fn(),
+			delete: jest.fn(),
 		},
 	},
 }));
@@ -90,6 +91,7 @@ describe("SeedXinduProviderMigration", () => {
 		]);
 		expect(prisma.clickhouseMigrations.create).toHaveBeenCalledWith({
 			data: {
+				id: "seed-xindu-provider:db-1",
 				databaseConfigId: "db-1",
 				clickhouseMigrationId: "seed-xindu-provider",
 			},
@@ -127,6 +129,13 @@ describe("SeedXinduProviderMigration", () => {
 		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-1" });
 		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockResolvedValue(null);
 
+		(prisma.clickhouseMigrations.create as jest.Mock).mockResolvedValue({
+			id: "seed-xindu-provider:db-1",
+		});
+		(prisma.clickhouseMigrations.delete as jest.Mock).mockResolvedValue({
+			id: "seed-xindu-provider:db-1",
+		});
+
 		(dataCollector as jest.Mock).mockResolvedValueOnce({
 			data: null,
 			err: "query err",
@@ -157,7 +166,76 @@ describe("SeedXinduProviderMigration", () => {
 			err: getMessage().OPERATION_FAILED,
 		});
 
+		expect(prisma.clickhouseMigrations.delete).toHaveBeenCalledTimes(4);
+		expect(prisma.clickhouseMigrations.delete).toHaveBeenCalledWith({
+			where: { id: "seed-xindu-provider:db-1" },
+		});
+
 		errorSpy.mockRestore();
+	});
+
+	it("prevents cross-instance duplicate ClickHouse inserts via deterministic primary-key lock", async () => {
+		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-multi-pod" });
+		const lockRows = new Map<string, { id: string }>();
+		const seededModels: Array<{ model_id: string }> = [];
+		const seededProviders: Array<{ provider_id: string }> = [];
+
+		// Simulate two independent app instances that both observe no existing row
+		// before racing on prisma.clickhouseMigrations.create(@id).
+		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockResolvedValue(null);
+		(prisma.clickhouseMigrations.create as jest.Mock).mockImplementation(
+			async ({ data }: { data: { id: string } }) => {
+				if (lockRows.has(data.id)) {
+					const conflict = Object.assign(new Error("Unique constraint failed on the fields: (`id`)"), {
+						code: "P2002",
+					});
+					throw conflict;
+				}
+				const row = { id: data.id };
+				lockRows.set(data.id, row);
+				return row;
+			}
+		);
+		(dataCollector as jest.Mock).mockImplementation(async (payload: any, op: string) => {
+			await new Promise((r) => setTimeout(r, 5));
+			if (op === "query" && String(payload.query).includes("provider_metadata")) {
+				return { data: [...seededProviders], err: null };
+			}
+			if (op === "query") {
+				return { data: [...seededModels], err: null };
+			}
+			if (op === "insert" && Array.isArray(payload.values)) {
+				if (payload.values[0]?.provider_id) {
+					seededProviders.push(...payload.values);
+				} else if (payload.values[0]?.model_id) {
+					seededModels.push(...payload.values);
+				}
+			}
+			return { data: "ok", err: null };
+		});
+
+		let instanceARunner!: typeof SeedXinduProviderMigration;
+		let instanceBRunner!: typeof SeedXinduProviderMigration;
+		jest.isolateModules(() => {
+			instanceARunner = require("@/clickhouse/migrations/seed-xindu-provider-migration").default;
+		});
+		jest.isolateModules(() => {
+			instanceBRunner = require("@/clickhouse/migrations/seed-xindu-provider-migration").default;
+		});
+
+		const [resA, resB] = await Promise.all([
+			instanceARunner("db-multi-pod"),
+			instanceBRunner("db-multi-pod"),
+		]);
+
+		expect([resA, resB]).toEqual(
+			expect.arrayContaining([
+				{ data: "Xindu provider seed successful" },
+				{ migrationExist: true },
+			])
+		);
+		expect(seededProviders).toHaveLength(1);
+		expect(seededModels).toHaveLength(7);
 	});
 
 	it("serializes concurrent migration runs per database so Xindu rows are not duplicated", async () => {

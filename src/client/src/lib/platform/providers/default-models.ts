@@ -3,8 +3,8 @@ import { ModelMetadata, ConfigField } from "@/types/openground";
 /**
  * Default (built-in) provider metadata and models. Seeded into ClickHouse tables
  * on first run (after seeding, provider and model rows are read from the DB and
- * remain editable; `getProviderApiKeyUrl` resolves static built-in key-creation
- * URLs alongside any explicit override).
+ * remain editable; `getProviderApiKeyUrl` resolves static console URLs for
+ * built-in providers).
  */
 
 export interface DefaultModelEntry extends ModelMetadata {
@@ -212,15 +212,11 @@ export function sanitizeProviderApiKeyUrl(rawUrl?: string | null): string | null
 }
 
 /**
- * Resolves the external API key creation page for a provider, preferring an
- * explicit override and falling back to the built-in provider catalog.
+ * Resolves the external API key creation page for a built-in provider.
  */
 export function getProviderApiKeyUrl(
-	providerId?: string | null,
-	explicitUrl?: string | null
+	providerId?: string | null
 ): string | null {
-	const direct = sanitizeProviderApiKeyUrl(explicitUrl);
-	if (direct) return direct;
 	if (!providerId || typeof providerId !== "string") return null;
 	const normalized = providerId.trim().toLowerCase();
 	const entry = DEFAULT_PROVIDERS.find(
