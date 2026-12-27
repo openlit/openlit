@@ -178,9 +178,15 @@ describe('default-models', () => {
     ]);
     expect(bf16Models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash-uncensored')).toMatchObject({
       contextWindow: 1048576,
-      inputPricePerMToken: 0.14,
-      outputPricePerMToken: 0.55,
-      cacheReadPricePerMToken: 0.045,
+      inputPricePerMToken: 0.0765,
+      outputPricePerMToken: 0.342,
+      cacheReadPricePerMToken: 0.03,
+    });
+    expect(bf16Models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash-uncensored-fast')).toMatchObject({
+      contextWindow: 1048576,
+      inputPricePerMToken: 0.108,
+      outputPricePerMToken: 0.405,
+      cacheReadPricePerMToken: 0.05,
     });
     expect(bf16Models.find((m) => m.id === 'zai-org/glm-5.4-uncensored')).toMatchObject({
       contextWindow: 1048576,
