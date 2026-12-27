@@ -238,6 +238,22 @@ func TestProviders(t *testing.T) {
 			server: responds(`{"id":"r1","choices":[{"message":{"content":"Hello"},"finish_reason":"stop"}]}`),
 			span:   "chat m", want: `{"gen_ai.provider.name":"groq","server.address":"api.groq.com","server.port":443}`,
 		},
+		"Groq, with counts of its cache": {
+			url: "https://api.groq.com/openai/v1/chat/completions", request: `{"model":"m","messages":[{"role":"user","content":"Hi"}]}`,
+			server: responds(`{"id":"r1","choices":[{"message":{"content":"Hello"},"finish_reason":"stop"}],
+				"usage":{"prompt_tokens":100,"completion_tokens":50},"x_groq":{"id":"req_1","usage":{"dram_cached_tokens":5}}}`),
+			span: "chat m", want: `{"gen_ai.usage.input_tokens":100,"gen_ai.usage.output_tokens":50}`,
+		},
+		"Groq, streamed": {
+			url:     "https://api.groq.com/openai/v1/chat/completions",
+			request: `{"model":"m","stream":true,"messages":[{"role":"user","content":"Hi"}]}`,
+			server: eventStream(parse(t, `[
+				{"id":"r1","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"}}],"x_groq":{"id":"req_1"}},
+				{"id":"r1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],
+					"x_groq":{"id":"req_1","usage":{"prompt_tokens":100,"completion_tokens":50}}},
+				{"id":"r1","choices":[]}]`).([]any)),
+			span: "chat m", want: `{"gen_ai.usage.input_tokens":100,"gen_ai.usage.output_tokens":50}`,
+		},
 		"Azure": {
 			url:     "https://x.openai.azure.com/openai/deployments/d/chat/completions?api-version=1",
 			request: `{"model":"m","messages":[{"role":"user","content":"Hi"}]}`,

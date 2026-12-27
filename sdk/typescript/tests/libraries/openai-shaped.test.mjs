@@ -166,6 +166,20 @@ it('keeps estimates out of the token metrics', async () => {
   }
 });
 
+it('records the usage that Groq streams under its own key', async () => {
+  const shape = openaiShape(model);
+  api.answers = (path, body) => {
+    const [first, second, { usage, ...last }] = shape(path, body);
+    const id = 'req-1';
+    return [{ ...first, x_groq: { id } }, second, { ...last, x_groq: { id, usage } }];
+  };
+  await readAll(await groq.chat.completions.create({ model, messages, stream: true }));
+  assertAttributes(onlySpan(), {
+    'gen_ai.usage.input_tokens': 12,
+    'gen_ai.usage.output_tokens': 5,
+  });
+});
+
 it('records embeddings', async () => {
   api.answers = openaiShape('e');
   for (const client of [openai, groq, together]) {

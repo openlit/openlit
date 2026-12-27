@@ -284,6 +284,9 @@ func (r *chatReader) add(event object) (output bool) {
 	}
 	if event["usage"] != nil {
 		r.response["usage"] = event["usage"]
+	} else if r.response["usage"] == nil {
+		// Groq's streams have it under a key of their own.
+		r.response["usage"] = get(event, "x_groq", "usage")
 	}
 	for _, choice := range list(event["choices"]) {
 		index := 0
