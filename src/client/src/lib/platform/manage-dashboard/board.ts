@@ -9,6 +9,7 @@ import Sanitizer from "@/utils/sanitizer";
 import { createWidget, deleteWidget, getWidgets } from "./widget";
 import { pluck } from "lodash/fp";
 import { jsonStringify } from "@/utils/json";
+import { escapeSingleQuotes } from "@/helpers/server/widget";
 import { normalizeImportedDashboard } from "./board-format";
 
 export function getBoardById(id: string) {
@@ -140,7 +141,7 @@ export async function updateBoard(board: Board & { updateParent?: boolean }) {
 		sanitizedBoard.description &&
 		`description = '${sanitizedBoard.description}'`,
 		board.updateParent && `parent_id = ${sanitizedBoard.parentId ? `'${sanitizedBoard.parentId}'` : 'NULL'}`,
-		sanitizedBoard.tags && `tags = '${jsonStringify(sanitizedBoard.tags)}'`,
+		sanitizedBoard.tags && `tags = '${escapeSingleQuotes(jsonStringify(sanitizedBoard.tags))}'`,
 	];
 
 	const query = `

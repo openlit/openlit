@@ -7,6 +7,7 @@ import {
 import { consoleLog } from "@/utils/log";
 import { getCurrentUser } from "@/lib/session";
 import { jsonStringify } from "@/utils/json";
+import { escapeSingleQuotes } from "@/helpers/server/widget";
 import getMessage from "@/constants/messages";
 import Sanitizer from "@/utils/sanitizer";
 import { throwIfError } from "@/utils/error";
@@ -28,9 +29,12 @@ export async function upsertPromptVersion(promptInputParams: PromptUpdate) {
 			promptInput.version && "version = '" + promptInput.version + "'",
 			promptInput.status && "status = '" + promptInput.status + "'",
 			promptInput.prompt && "prompt = '" + promptInput.prompt + "'",
-			promptInput.tags && "tags = '" + jsonStringify(promptInput.tags) + "'",
+			promptInput.tags &&
+				"tags = '" + escapeSingleQuotes(jsonStringify(promptInput.tags)) + "'",
 			promptInput.metaProperties &&
-				"meta_properties = '" + jsonStringify(promptInput.metaProperties) + "'",
+				"meta_properties = '" +
+					escapeSingleQuotes(jsonStringify(promptInput.metaProperties)) +
+					"'",
 		];
 		const updateQuery = `
       ALTER TABLE ${OPENLIT_PROMPT_VERSIONS_TABLE_NAME}

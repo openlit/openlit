@@ -28,10 +28,24 @@ describe("vault crypto utilities", () => {
 		expect(decryptValue(encrypted)).toBe("secret-value");
 	});
 
-	it("returns empty and already encrypted values unchanged", () => {
+	it("returns empty values unchanged", () => {
 		expect(encryptValue("")).toBe("");
 		expect(decryptValue("")).toBe("");
-		expect(encryptValue("enc:v1:already")).toBe("enc:v1:already");
+	});
+
+	it("re-encrypts input that already looks encrypted (ciphertext-copy defense)", () => {
+		// A member could read another user's `enc:v1:` ciphertext (e.g. from the
+		// vault table) and save it verbatim as their own secret. encryptValue must
+		// NOT return it unchanged: it has to encrypt the input again so that
+		// decrypting only ever yields back the ciphertext string, never the
+		// original owner's plaintext.
+		const copiedCiphertext = encryptValue("victim-plaintext");
+		const stored = encryptValue(copiedCiphertext);
+
+		expect(stored).not.toBe(copiedCiphertext);
+		expect(stored).toMatch(/^enc:v1:/);
+		expect(decryptValue(stored)).toBe(copiedCiphertext);
+		expect(decryptValue(stored)).not.toBe("victim-plaintext");
 	});
 
 	it("falls back to NEXTAUTH_SECRET when no dedicated vault key is set", () => {
