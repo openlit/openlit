@@ -118,14 +118,14 @@ Call `openlit.init()` once. Keep using the official TypeSafe client. No extra Op
 
 ## Configuration
 
-By default OpenLIT records metadata, usage, and cost but not the content of your System One calls. Enable `capture_message_content` (`captureMessageContent` in TypeScript) to include the state and questions on the span, for example while debugging. Leave it off if your inputs contain sensitive data.
+By default OpenLIT also records the state, questions and answers of your System One calls. If they contain sensitive data, turn off `capture_message_content` (`captureMessageContent` in TypeScript).
 
 <Tabs>
   <Tab title="Python">
     ```python
     openlit.init(
         otlp_endpoint="http://127.0.0.1:4318",
-        capture_message_content=True,
+        capture_message_content=False,
     )
     ```
   </Tab>
@@ -133,13 +133,13 @@ By default OpenLIT records metadata, usage, and cost but not the content of your
     ```typescript
     openlit.init({
       otlpEndpoint: "http://127.0.0.1:4318",
-      captureMessageContent: true,
+      captureMessageContent: false,
     })
     ```
   </Tab>
 </Tabs>
 
-You can also set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`. See [SDK configuration](/latest/sdk/configuration) for every option.
+You can also set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=false`. See [SDK configuration](/latest/sdk/configuration) for every option.
 
 ## Use Jev as an OpenLIT judge
 

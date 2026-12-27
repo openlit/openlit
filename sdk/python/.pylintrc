@@ -17,6 +17,13 @@ max-attributes=25
 
 [MESSAGES CONTROL]
 disable=
+    # Small adapters over base classes that set themselves up in _instrument().
+    too-few-public-methods,
+    too-many-ancestors,
+    attribute-defined-outside-init,
+    # Tests import a library after checking that it is installed.
+    wrong-import-order,
+    wrong-import-position,
     global-statement,
     duplicate-code,
     broad-exception-caught,

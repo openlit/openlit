@@ -12,11 +12,15 @@ on:
     branches: [ "main" ]
     paths:
       - 'sdk/typescript/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-typescript.yml'
   pull_request:
     branches: [ "main" ]
     paths:
       - 'sdk/typescript/**'
+      - 'sdk/shared/**'
+      - 'assets/pricing.json'
       - '.github/workflows/ci-typescript.yml'
   workflow_dispatch:
 
@@ -24,13 +28,16 @@ permissions:
   contents: read
 
 jobs:
+  # These need no network access and no credentials: libraries talk to a local
+  # server that the tests start.
   test:
-    name: Test / Node 20
+    name: Test / Node ${{ matrix.node-version }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["20"]
+        # The oldest version the SDK supports, and the current LTS.
+        node-version: ["22.15", "24"]
     defaults:
       run:
         working-directory: sdk/typescript
@@ -49,11 +56,12 @@ jobs:
     - name: Install dependencies
       run: npm ci
 
+    - name: Install the libraries under test
+      working-directory: sdk/typescript/tests
+      run: npm ci
+
     - name: Lint
       run: npm run lint
 
-    - name: Build TypeScript
-      run: npm run build
-
-    - name: Jest
+    - name: Build and test
       run: npm test

@@ -12,8 +12,9 @@ Auto-instrumentation means you don't have to set up monitoring manually for diff
 
 The integration is compatible with  
 - OCI Python SDK `oci >= 2.100.0`
+- OCI JavaScript/TypeScript SDK `oci-generativeaiinference`
 
-It instruments the `GenerativeAiInferenceClient` `chat`, `generate_text`, and `embed_text` calls, covering both the direct OCI SDK and LangChain's `ChatOCIGenAI` / `OCIGenAI` wrappers.
+In Python it instruments the `GenerativeAiInferenceClient` `chat`, `generate_text`, and `embed_text` calls, covering both the direct OCI SDK and LangChain's `ChatOCIGenAI` / `OCIGenAI` wrappers. In TypeScript it instruments `chat` and `embedText`.
 
 ## Get started 
 
@@ -24,6 +25,11 @@ It instruments the `GenerativeAiInferenceClient` `chat`, `generate_text`, and `e
       <Tab title="Python">
         ```shell
         pip install openlit
+        ```
+      </Tab>
+      <Tab title="TypeScript">
+        ```shell
+        npm install openlit
         ```
       </Tab>
     </Tabs>

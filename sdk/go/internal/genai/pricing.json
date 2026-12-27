@@ -1,0 +1,1000 @@
+{
+    "embeddings": {
+        "text-embedding-ada-002": 0.0001,
+        "text-embedding-3-small": 2e-05,
+        "text-embedding-3-large": 0.00013,
+        "ada-v2": 0.0001,
+        "azure_text-embedding-ada-002": 0.0001,
+        "azure_text-embedding-3-small": 2e-05,
+        "azure_text-embedding-3-large": 0.00013,
+        "azure_ada-v2": 0.0001,
+        "embed-english-v3.0": 0.0001,
+        "embed-multilingual-v3.0": 0.0001,
+        "embed-english-light-v3.0": 0.0001,
+        "embed-multilingual-light-v3.0": 0.0001,
+        "mistral-embed": 0.0001,
+        "amazon.titan-embed-text-v1": 0.0001,
+        "amazon.titan-embed-text-v2": 2e-05
+    },
+    "images": {
+        "black-forest-labs/FLUX.1-dev": {
+            "standard": {
+                "1000000": 0.025
+            }
+        },
+        "black-forest-labs/FLUX.1-canny": {
+            "standard": {
+                "1000000": 0.025
+            }
+        },
+        "black-forest-labs/FLUX.1-depth": {
+            "standard": {
+                "1000000": 0.025
+            }
+        },
+        "black-forest-labs/FLUX.1-redux": {
+            "standard": {
+                "1000000": 0.025
+            }
+        },
+        "black-forest-labs/FLUX.1-schnell": {
+            "standard": {
+                "1000000": 0.0027
+            }
+        },
+        "black-forest-labs/FLUX.1-pro": {
+            "standard": {
+                "1000000": 0.04
+            }
+        },
+        "black-forest-labs/FLUX.1.1-pro": {
+            "standard": {
+                "1000000": 0.05
+            }
+        },
+        "stabilityai/stable-diffusion-xl-base-1.0": {
+            "standard": {
+                "512X512": 0.001,
+                "1024x1024": 0.01
+            }
+        },
+        "amazon.titan-image-generator-v1": {
+            "standard": {
+                "512x512": 0.008,
+                "1024x1024": 0.01
+            },
+            "premium": {
+                "512x512": 0.01,
+                "1024x1024": 0.012
+            }
+        }
+    },
+    "videos": {
+        "veo-3.1-generate-001": 0.4,
+        "veo-3.1-fast-generate-001": 0.1
+    },
+    "audio": {
+        "tts-1": 0.015,
+        "tts-1-hd": 0.03,
+        "eleven_multilingual_v2": 0.24,
+        "eleven_multilingual_v1": 0.24,
+        "eleven_monolingual_v1": 0.24,
+        "eleven_english_v1": 0.24,
+        "eleven_turbo_v2": 0.24,
+        "eleven_english_sts_v2": 0.24,
+        "eleven_multilingual_sts_v2": 0.24,
+        "best": 0.00010277777,
+        "nano": 3.333333e-05,
+        "whisper-large-v3": 3.083333e-05,
+        "whisper-large-v3-turbo": 1.111111e-05,
+        "canopylabs/orpheus-v1-english": 0.022,
+        "canopylabs/orpheus-arabic-saudi": 0.04
+    },
+    "chat": {
+        "gpt-oss-20b": {
+            "promptPrice": 1.7e-05,
+            "completionPrice": 8.5e-05
+        },
+        "qwen/qwen3-30b-a3b": {
+            "promptPrice": 5.8512e-05,
+            "completionPrice": 0.0002438
+        },
+        "qwen/qwen3-vl-30b-a3b-instruct": {
+            "promptPrice": 0.00014,
+            "completionPrice": 0.00057
+        },
+        "gemma-4-26b-a4b-it": {
+            "promptPrice": 4e-05,
+            "completionPrice": 0.00021
+        },
+        "qwen3-coder-30b": {
+            "promptPrice": 6.75e-05,
+            "completionPrice": 0.00027
+        },
+        "jev-latest": {
+            "promptPrice": 4.2e-05,
+            "completionPrice": 0
+        },
+        "jev-1.13.0": {
+            "promptPrice": 4.2e-05,
+            "completionPrice": 0
+        },
+        "jev-preview": {
+            "promptPrice": 4.2e-05,
+            "completionPrice": 0
+        },
+        "gpt-4.1-nano-2025-04-14": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0004
+        },
+        "gpt-4.1-nano": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0004,
+            "cacheReadPrice": 2.5e-05
+        },
+        "gpt-4.1-mini-2025-04-14": {
+            "promptPrice": 0.0004,
+            "completionPrice": 0.0016,
+            "cacheReadPrice": 0.0001
+        },
+        "gpt-4.1-mini": {
+            "promptPrice": 0.0004,
+            "completionPrice": 0.0016,
+            "cacheReadPrice": 0.0001
+        },
+        "gpt-4.1-2025-04-14": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.008,
+            "cacheReadPrice": 0.0005
+        },
+        "gpt-4.1": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.008,
+            "cacheReadPrice": 0.0005
+        },
+        "gpt-4o": {
+            "promptPrice": 0.0025,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.00125
+        },
+        "gpt-4o-2024-08-06": {
+            "promptPrice": 0.0025,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.00125
+        },
+        "gpt-4o-2024-05-13": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.015
+        },
+        "gpt-4o-mini": {
+            "promptPrice": 0.00015,
+            "completionPrice": 0.0006,
+            "cacheReadPrice": 7.5e-05
+        },
+        "gpt-4o-mini-2024-07-18": {
+            "promptPrice": 0.00015,
+            "completionPrice": 0.0006,
+            "cacheReadPrice": 7.5e-05
+        },
+        "claude-haiku-4-5-20251001": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.005,
+            "cacheReadPrice": 0.0001,
+            "cacheCreationPrice": 0.00125,
+            "cacheCreation1hPrice": 0.002
+        },
+        "claude-haiku-4-5": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.005,
+            "cacheReadPrice": 0.0001,
+            "cacheCreationPrice": 0.00125,
+            "cacheCreation1hPrice": 0.002
+        },
+        "claude-sonnet-4-0": {
+            "promptPrice": 0.003,
+            "completionPrice": 0.015,
+            "cacheReadPrice": 0.0003,
+            "cacheCreationPrice": 0.00375,
+            "cacheCreation1hPrice": 0.006
+        },
+        "claude-opus-4-0": {
+            "promptPrice": 0.015,
+            "completionPrice": 0.075,
+            "cacheReadPrice": 0.0015,
+            "cacheCreationPrice": 0.01875,
+            "cacheCreation1hPrice": 0.03
+        },
+        "claude-sonnet-4-5": {
+            "promptPrice": 0.003,
+            "completionPrice": 0.015,
+            "cacheReadPrice": 0.0003,
+            "cacheCreationPrice": 0.00375,
+            "cacheCreation1hPrice": 0.006
+        },
+        "claude-sonnet-4-6": {
+            "promptPrice": 0.003,
+            "completionPrice": 0.015,
+            "cacheReadPrice": 0.0003,
+            "cacheCreationPrice": 0.00375,
+            "cacheCreation1hPrice": 0.006
+        },
+        "claude-sonnet-4-7": {
+            "promptPrice": 0.003,
+            "completionPrice": 0.015,
+            "cacheReadPrice": 0.0003,
+            "cacheCreationPrice": 0.00375,
+            "cacheCreation1hPrice": 0.006
+        },
+        "claude-opus-4-1": {
+            "promptPrice": 0.015,
+            "completionPrice": 0.075,
+            "cacheReadPrice": 0.0015,
+            "cacheCreationPrice": 0.01875,
+            "cacheCreation1hPrice": 0.03
+        },
+        "claude-opus-4-5": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-6": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-7": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-7-thinking-xhigh": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-7-thinking-high": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-7-thinking-medium": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-7-thinking-low": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-fable-5-2": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.04,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.01,
+            "cacheCreation1hPrice": 0.016
+        },
+        "claude-mythos-5-2": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.04,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.01,
+            "cacheCreation1hPrice": 0.016
+        },
+        "claude-fable-5-1": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.00025,
+            "cacheCreationPrice": 0.0125,
+            "cacheCreation1hPrice": 0.02
+        },
+        "claude-mythos-5-1": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.00025,
+            "cacheCreationPrice": 0.0125,
+            "cacheCreation1hPrice": 0.02
+        },
+        "claude-fable-5": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.001,
+            "cacheCreationPrice": 0.0125,
+            "cacheCreation1hPrice": 0.02
+        },
+        "claude-mythos-5": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.001,
+            "cacheCreationPrice": 0.0125,
+            "cacheCreation1hPrice": 0.02
+        },
+        "claude-opus-5-6": {
+            "promptPrice": 0.004,
+            "completionPrice": 0.02,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.005,
+            "cacheCreation1hPrice": 0.008
+        },
+        "claude-opus-5": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-opus-4-8": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.025,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "cacheCreation1hPrice": 0.01
+        },
+        "claude-sonnet-5-6": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0001,
+            "cacheCreationPrice": 0.0025,
+            "cacheCreation1hPrice": 0.004
+        },
+        "claude-sonnet-5": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.0025,
+            "cacheCreation1hPrice": 0.004
+        },
+        "claude-opus-5-5": {
+            "promptPrice": 0.004,
+            "completionPrice": 0.02,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.005,
+            "cacheCreation1hPrice": 0.008
+        },
+        "claude-sonnet-5-5": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0001,
+            "cacheCreationPrice": 0.0025,
+            "cacheCreation1hPrice": 0.004
+        },
+        "claude-haiku-5-5": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0005,
+            "cacheReadPrice": 1e-05,
+            "cacheCreationPrice": 0.000125,
+            "cacheCreation1hPrice": 0.0002,
+            "longContext": {
+                "threshold": 100000,
+                "promptPrice": 0.0005,
+                "completionPrice": 0.0025,
+                "cacheReadPrice": 5e-05,
+                "cacheCreationPrice": 0.000625,
+                "cacheCreation1hPrice": 0.001
+            }
+        },
+        "gpt-5": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.000125
+        },
+        "gpt-5-codex": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.000125
+        },
+        "gpt-5-mini": {
+            "promptPrice": 0.00025,
+            "completionPrice": 0.002,
+            "cacheReadPrice": 2.5e-05
+        },
+        "gpt-5-nano": {
+            "promptPrice": 5e-05,
+            "completionPrice": 0.0004,
+            "cacheReadPrice": 5e-06
+        },
+        "gpt-5-pro": {
+            "promptPrice": 0.015,
+            "completionPrice": 0.12
+        },
+        "gpt-5.1": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.000125
+        },
+        "gpt-5.1-codex": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.000125
+        },
+        "gpt-5.1-codex-max": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.000125
+        },
+        "gpt-5.2": {
+            "promptPrice": 0.00175,
+            "completionPrice": 0.014,
+            "cacheReadPrice": 0.000175
+        },
+        "gpt-5.2-codex": {
+            "promptPrice": 0.00175,
+            "completionPrice": 0.014,
+            "cacheReadPrice": 0.000175
+        },
+        "gpt-5.2-pro": {
+            "promptPrice": 0.021,
+            "completionPrice": 0.168
+        },
+        "gpt-5.3-codex": {
+            "promptPrice": 0.00175,
+            "completionPrice": 0.014,
+            "cacheReadPrice": 0.000175
+        },
+        "gpt-5.4": {
+            "promptPrice": 0.0025,
+            "completionPrice": 0.015,
+            "cacheReadPrice": 0.00025,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.005,
+                "completionPrice": 0.0225,
+                "cacheReadPrice": 0.0005
+            }
+        },
+        "gpt-5.4-mini": {
+            "promptPrice": 0.00075,
+            "completionPrice": 0.0045,
+            "cacheReadPrice": 7.5e-05
+        },
+        "gpt-5.4-nano": {
+            "promptPrice": 0.0002,
+            "completionPrice": 0.00125,
+            "cacheReadPrice": 2e-05
+        },
+        "gpt-5.4-pro": {
+            "promptPrice": 0.03,
+            "completionPrice": 0.18,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.06,
+                "completionPrice": 0.27
+            }
+        },
+        "gpt-5.5": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.03,
+            "cacheReadPrice": 0.0005,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.01,
+                "completionPrice": 0.045,
+                "cacheReadPrice": 0.001
+            }
+        },
+        "gpt-5.5-pro": {
+            "promptPrice": 0.03,
+            "completionPrice": 0.18,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.06,
+                "completionPrice": 0.27
+            }
+        },
+        "o3": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.008,
+            "cacheReadPrice": 0.0005
+        },
+        "o3-mini": {
+            "promptPrice": 0.0011,
+            "completionPrice": 0.0044,
+            "cacheReadPrice": 0.00055
+        },
+        "o4-mini": {
+            "promptPrice": 0.0011,
+            "completionPrice": 0.0044,
+            "cacheReadPrice": 0.000275
+        },
+        "command": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.002
+        },
+        "command-nightly": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.002
+        },
+        "command-light": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0006
+        },
+        "command-light-nightly": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0006
+        },
+        "mistral-small-latest": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.006
+        },
+        "mistral-medium-latest": {
+            "promptPrice": 0.0027,
+            "completionPrice": 0.0081
+        },
+        "mistral-large-latest": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.024
+        },
+        "amazon.titan-text-express-v1": {
+            "promptPrice": 0.0008,
+            "completionPrice": 0.0016
+        },
+        "amazon.titan-text-lite-v1": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0004
+        },
+        "mistral.mistral-7b-instruct-v0:2": {
+            "promptPrice": 0.00015,
+            "completionPrice": 0.0002
+        },
+        "mistral.mixtral-8x7b-instruct-v0:1": {
+            "promptPrice": 0.00045,
+            "completionPrice": 0.0007
+        },
+        "mistral.mistral-large-2402-v1:0": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.024
+        },
+        "anthropic.claude-v2": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.024
+        },
+        "anthropic.claude-3-opus-20240229-v1:0": {
+            "promptPrice": 0.015,
+            "completionPrice": 0.075
+        },
+        "global.anthropic.claude-opus-5-5": {
+            "promptPrice": 0.004,
+            "completionPrice": 0.02,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.005,
+            "cacheCreation1hPrice": 0.008
+        },
+        "us.anthropic.claude-opus-5-5": {
+            "promptPrice": 0.0044,
+            "completionPrice": 0.022,
+            "cacheReadPrice": 0.00022,
+            "cacheCreationPrice": 0.0055,
+            "cacheCreation1hPrice": 0.0088
+        },
+        "eu.anthropic.claude-opus-5-5": {
+            "promptPrice": 0.0044,
+            "completionPrice": 0.022,
+            "cacheReadPrice": 0.00022,
+            "cacheCreationPrice": 0.0055,
+            "cacheCreation1hPrice": 0.0088
+        },
+        "jp.anthropic.claude-opus-5-5": {
+            "promptPrice": 0.0044,
+            "completionPrice": 0.022,
+            "cacheReadPrice": 0.00022,
+            "cacheCreationPrice": 0.0055,
+            "cacheCreation1hPrice": 0.0088
+        },
+        "au.anthropic.claude-opus-5-5": {
+            "promptPrice": 0.0044,
+            "completionPrice": 0.022,
+            "cacheReadPrice": 0.00022,
+            "cacheCreationPrice": 0.0055,
+            "cacheCreation1hPrice": 0.0088
+        },
+        "meta.llama3-8b-instruct-v1:0": {
+            "promptPrice": 0.0004,
+            "completionPrice": 0.0006
+        },
+        "meta.llama3-70b-instruct-v1:0": {
+            "promptPrice": 0.00265,
+            "completionPrice": 0.0035
+        },
+        "meta.llama2-13b-chat-v1": {
+            "promptPrice": 0.00075,
+            "completionPrice": 0.001
+        },
+        "meta.llama2-70b-chat-v1": {
+            "promptPrice": 0.00195,
+            "completionPrice": 0.00256
+        },
+        "cohere.command-text-v14": {
+            "promptPrice": 0.0015,
+            "completionPrice": 0.002
+        },
+        "cohere.command-light-text-v14": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0006
+        },
+        "ai21.j2-mid-v1": {
+            "promptPrice": 0.0125,
+            "completionPrice": 0.0125
+        },
+        "ai21.j2-ultra-v1": {
+            "promptPrice": 0.0188,
+            "completionPrice": 0.0188
+        },
+        "gemini-2.5-flash": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0025,
+            "cacheReadPrice": 3e-05,
+            "cacheCreationPrice": 0.0003
+        },
+        "gemini-2.5-flash-image": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.03
+        },
+        "gemini-2.5-flash-lite": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0004,
+            "cacheReadPrice": 1e-05,
+            "cacheCreationPrice": 0.0001
+        },
+        "gemini-2.5-pro": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.000125,
+            "cacheCreationPrice": 0.00125
+        },
+        "gemini-3-flash": {
+            "promptPrice": 0.0005,
+            "completionPrice": 0.003,
+            "cacheReadPrice": 5e-05,
+            "cacheCreationPrice": 0.0005
+        },
+        "gemini-3.1-flash-lite": {
+            "promptPrice": 0.00025,
+            "completionPrice": 0.0015,
+            "cacheReadPrice": 2.5e-05,
+            "cacheCreationPrice": 0.00025
+        },
+        "gemini-3.1-pro": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.012,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.002,
+            "longContext": {
+                "threshold": 200000,
+                "promptPrice": 0.004,
+                "completionPrice": 0.018,
+                "cacheReadPrice": 0.0004,
+                "cacheCreationPrice": 0.004
+            }
+        },
+        "gemini-3.1-pro-preview": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.012,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.002,
+            "longContext": {
+                "threshold": 200000,
+                "promptPrice": 0.004,
+                "completionPrice": 0.018,
+                "cacheReadPrice": 0.0004,
+                "cacheCreationPrice": 0.004
+            }
+        },
+        "text-unicorn": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.03
+        },
+        "text-unicorn@001": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.03
+        },
+        "reka-core": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.002
+        },
+        "reka-core-20240415": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.002
+        },
+        "reka-core-20240501": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.002
+        },
+        "reka-flash": {
+            "promptPrice": 0.0002,
+            "completionPrice": 0.0008
+        },
+        "reka-flash-20240226": {
+            "promptPrice": 0.0002,
+            "completionPrice": 0.0008
+        },
+        "reka-edge": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0001
+        },
+        "reka-edge-20240208": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0001
+        },
+        "reka-spark": {
+            "promptPrice": 5e-05,
+            "completionPrice": 5e-05
+        },
+        "grok-beta": {
+            "promptPrice": 0.0005,
+            "completionPrice": 0.0015
+        },
+        "grok-2": {
+            "promptPrice": 0.0005,
+            "completionPrice": 0.0015
+        },
+        "grok-3": {
+            "promptPrice": 0.0005,
+            "completionPrice": 0.0015
+        },
+        "grok-3-mini": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0003
+        },
+        "grok-4": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.008,
+            "cacheReadPrice": 0.0003
+        },
+        "grok-4-fast": {
+            "promptPrice": 0.0005,
+            "completionPrice": 0.0015,
+            "cacheReadPrice": 7.5e-05
+        },
+        "grok-vision-beta": {
+            "promptPrice": 0.0005,
+            "completionPrice": 0.0015
+        },
+        "jamba-1.5-mini": {
+            "promptPrice": 0.0002,
+            "completionPrice": 0.0004
+        },
+        "jamba-1.5-large": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.008
+        },
+        "meta-llama/Llama-3.3-70B-Instruct-Turbo": {
+            "promptPrice": 0.00088,
+            "completionPrice": 0.00088
+        },
+        "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo-vLLM-json": {
+            "promptPrice": 0.00088,
+            "completionPrice": 0.00088
+        },
+        "meta-llama/Meta-Llama-3.1-405B-Instruct-Lite-Pro-lora": {
+            "promptPrice": 0.00088,
+            "completionPrice": 0.00088
+        },
+        "meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo": {
+            "promptPrice": 0.00088,
+            "completionPrice": 0.00088
+        },
+        "Qwen/QwQ-32B-Preview": {
+            "promptPrice": 0.0012,
+            "completionPrice": 0.0012
+        },
+        "codellama/CodeLlama-34b-Instruct-hf": {
+            "promptPrice": 0.0008,
+            "completionPrice": 0.0008
+        },
+        "databricks/dbrx-instruct": {
+            "promptPrice": 0.0012,
+            "completionPrice": 0.0012
+        },
+        "deepseek-ai/deepseek-llm-67b-chat": {
+            "promptPrice": 0.0009,
+            "completionPrice": 0.0009
+        },
+        "google/gemma-2b-it": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0001
+        },
+        "google/gemma-2-27b-it": {
+            "promptPrice": 0.0008,
+            "completionPrice": 0.0008
+        },
+        "google/gemma-2-9b-it": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0003
+        },
+        "Gryphe/MythoMax-L2-13b-Lite": {
+            "promptPrice": 0.0003,
+            "completionPrice": 0.0003
+        },
+        "nvidia/Llama-3.1-Nemotron-70B-Instruct-HF": {
+            "promptPrice": 0.0088,
+            "completionPrice": 0.0088
+        },
+        "gpt-6.3-astra": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.04,
+            "cacheReadPrice": 0.0004,
+            "cacheCreationPrice": 0.01,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.016,
+                "completionPrice": 0.06,
+                "cacheReadPrice": 0.0008,
+                "cacheCreationPrice": 0.02
+            }
+        },
+        "gpt-6.2-astra": {
+            "promptPrice": 0.008,
+            "completionPrice": 0.04,
+            "cacheReadPrice": 0.0004,
+            "cacheCreationPrice": 0.01,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.016,
+                "completionPrice": 0.06,
+                "cacheReadPrice": 0.0008,
+                "cacheCreationPrice": 0.02
+            }
+        },
+        "gpt-6.2-sol": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0001,
+            "cacheCreationPrice": 0.0025,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.004,
+                "completionPrice": 0.015,
+                "cacheReadPrice": 0.0002,
+                "cacheCreationPrice": 0.005
+            }
+        },
+        "gpt-6.1-sol": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0001,
+            "cacheCreationPrice": 0.0025,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.004,
+                "completionPrice": 0.015,
+                "cacheReadPrice": 0.0002,
+                "cacheCreationPrice": 0.005
+            }
+        },
+        "gpt-6-sol": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.01,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.0025,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.004,
+                "completionPrice": 0.015,
+                "cacheReadPrice": 0.0004,
+                "cacheCreationPrice": 0.005
+            }
+        },
+        "gpt-6.1-terra": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.005,
+            "cacheReadPrice": 5e-05,
+            "cacheCreationPrice": 0.00125,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.002,
+                "completionPrice": 0.0075,
+                "cacheReadPrice": 0.0001,
+                "cacheCreationPrice": 0.0025
+            }
+        },
+        "gpt-6-luna": {
+            "promptPrice": 0.0001,
+            "completionPrice": 0.0005,
+            "cacheReadPrice": 1e-05,
+            "cacheCreationPrice": 0.000125,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.0002,
+                "completionPrice": 0.00075,
+                "cacheReadPrice": 2e-05,
+                "cacheCreationPrice": 0.00025
+            }
+        },
+        "gpt-6-astra": {
+            "promptPrice": 0.01,
+            "completionPrice": 0.05,
+            "cacheReadPrice": 0.001,
+            "cacheCreationPrice": 0.0125,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.02,
+                "completionPrice": 0.075,
+                "cacheReadPrice": 0.002,
+                "cacheCreationPrice": 0.025
+            }
+        },
+        "gpt-5.6-sol": {
+            "promptPrice": 0.005,
+            "completionPrice": 0.03,
+            "cacheReadPrice": 0.0005,
+            "cacheCreationPrice": 0.00625,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.01,
+                "completionPrice": 0.045,
+                "cacheReadPrice": 0.001,
+                "cacheCreationPrice": 0.0125
+            }
+        },
+        "gpt-5.6-terra": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.012,
+            "cacheReadPrice": 0.0002,
+            "cacheCreationPrice": 0.0025,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.004,
+                "completionPrice": 0.018,
+                "cacheReadPrice": 0.0004,
+                "cacheCreationPrice": 0.005
+            }
+        },
+        "gpt-5.6-luna": {
+            "promptPrice": 0.0002,
+            "completionPrice": 0.0012,
+            "cacheReadPrice": 2e-05,
+            "cacheCreationPrice": 0.00025,
+            "longContext": {
+                "threshold": 272000,
+                "promptPrice": 0.0004,
+                "completionPrice": 0.0018,
+                "cacheReadPrice": 4e-05,
+                "cacheCreationPrice": 0.0005
+            }
+        },
+        "moonshotai/kimi-k2-instruct": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.003,
+            "cacheReadPrice": 0.0005
+        },
+        "moonshotai/kimi-k2-instruct-0905": {
+            "promptPrice": 0.001,
+            "completionPrice": 0.003,
+            "cacheReadPrice": 0.0005
+        },
+        "openai/gpt-oss-20b": {
+            "promptPrice": 7.5e-05,
+            "completionPrice": 0.0003,
+            "cacheReadPrice": 3.75e-05
+        },
+        "openai/gpt-oss-120b": {
+            "promptPrice": 0.00015,
+            "completionPrice": 0.0006,
+            "cacheReadPrice": 7.5e-05
+        },
+        "grok-4.5": {
+            "promptPrice": 0.002,
+            "completionPrice": 0.006,
+            "cacheReadPrice": 0.0003
+        },
+        "grok-4.3": {
+            "promptPrice": 0.00125,
+            "completionPrice": 0.0025,
+            "cacheReadPrice": 0.0002
+        }
+    }
+}

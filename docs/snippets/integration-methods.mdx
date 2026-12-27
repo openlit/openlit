@@ -20,7 +20,7 @@
               ```bash
               # Configure via environment variables
               export OTEL_SERVICE_NAME=my-ai-app
-              export OTEL_DEPLOYMENT_ENVIRONMENT=production
+              export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
               export OTEL_EXPORTER_OTLP_ENDPOINT=YOUR_OTEL_ENDPOINT
               
               # Run with zero code changes
@@ -61,6 +61,15 @@
       </Tab>
       <Tab title="Typescript">
         <Tabs>
+          <Tab title="Zero Code Instrumentation">
+            Start OpenLIT with Node. Use this for apps written as ES modules:
+
+            ```bash
+            export OTEL_SERVICE_NAME=my-ai-app
+            export OTEL_EXPORTER_OTLP_ENDPOINT=YOUR_OTEL_ENDPOINT
+            node --import openlit/register app.mjs
+            ```
+          </Tab>
           <Tab title="One-Line Instrumentation (SDK)">
             <Tabs>
               <Tab title="Via Function Parameters">
@@ -69,6 +78,7 @@
 
                 openlit.init({ otlpEndpoint: "YOUR_OTEL_ENDPOINT" })
                 ```
+                Do this before your app loads the libraries to record.
               </Tab>
               <Tab title="Via Environment Variables">
                 Add the following two lines to your application code:

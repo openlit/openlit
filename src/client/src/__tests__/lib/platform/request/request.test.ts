@@ -320,15 +320,59 @@ describe('getRequests id paging', () => {
     );
   });
 
-  it('does not repeat trace-level filters on the row read', async () => {
+  it('re-checks row-level filters on the page rows when generation-health chips are on', async () => {
     await getRequests({
       ...baseParams,
-      selectedConfig: { generationHealth: ['truncated'] },
+      selectedConfig: { generationHealth: ['truncated'], models: ['gpt-4'] },
     } as any);
     const query = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
-    const [, rest] = query.split('SELECT Timestamp, TraceId, SpanId');
+    const [outer, rest] = query.split('SELECT Timestamp, TraceId, SpanId');
     const afterPage = rest.split(/\n\t\t\)/)[1];
-    expect(afterPage).not.toMatch(/^\s*AND/);
+    expect(outer).not.toContain('gpt-4');
+    // The truncation chip is a row predicate, so a copy without it is dropped.
+    expect(afterPage).toMatch(/^\s*AND \(.*gpt-4/s);
+    expect(afterPage).toContain('max_tokens');
+  });
+
+  it('re-checks row-level filters but not the agent-loop subquery when the loop chip is on', async () => {
+    await getRequests({
+      timeLimit: { start: new Date('2024-01-01'), end: new Date('2024-01-02'), type: 'CUSTOM' },
+      selectedConfig: { agentLoop: true, search: 'refund' },
+    } as any);
+    const query = (dataCollector as jest.Mock).mock.calls[1][0].query as string;
+    const pageEnd = query.indexOf('OFFSET 0');
+    const afterPage = query.slice(pageEnd);
+    expect(afterPage).toContain("positionCaseInsensitiveUTF8(StatusMessage, 'refund')");
+    // The loop subquery scans the window, so it runs only inside the page query.
+    expect(query.slice(0, pageEnd)).toContain('tool_rows');
+    expect(afterPage).not.toContain('tool_rows');
+    expect(afterPage).toMatch(/LIMIT 1 BY TraceId\s*$/);
+  });
+
+  it('shows the matching copy of a span when the page is one row per trace', async () => {
+    // Two stored copies of span s1: only the second carries the search term.
+    const copies = [
+      { TraceId: 't1', SpanId: 's1', StatusMessage: 'ok', attrs: 3 },
+      { TraceId: 't1', SpanId: 's1', StatusMessage: 'refund issued', attrs: 1 },
+    ];
+    // Simulates ClickHouse: the row read keeps copies matching the trailing
+    // AND, then LIMIT 1 BY keeps the first by the copy order (most attributes).
+    (dataCollector as jest.Mock).mockImplementation(async ({ query }) => {
+      if (!query.includes('OFFSET')) return { data: [{ total: 1 }], err: null };
+      const afterPage = query.slice(query.indexOf('OFFSET'));
+      const recheck = afterPage.includes("positionCaseInsensitiveUTF8(StatusMessage, 'refund')");
+      const kept = copies
+        .filter((row) => !recheck || row.StatusMessage.includes('refund'))
+        .sort((a, b) => b.attrs - a.attrs);
+      return { data: kept.slice(0, 1), err: null };
+    });
+
+    const result = await getRequests({
+      timeLimit: { start: new Date('2024-01-01'), end: new Date('2024-01-02'), type: 'CUSTOM' },
+      selectedConfig: { agentLoop: true, search: 'refund' },
+    } as any);
+
+    expect(result.records).toEqual([expect.objectContaining({ StatusMessage: 'refund issued' })]);
   });
 
   it('keeps the requested sort and one-row-per-trace paging on both reads', async () => {

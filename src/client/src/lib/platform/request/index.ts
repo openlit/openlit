@@ -195,9 +195,19 @@ export async function getRequestsConfig(params: MetricParams) {
 	return queryTracesSql(query, params.databaseConfigId);
 }
 
+/** The span-list filter without the agent-loop subquery, which spans the whole trace. */
+function rowLevelSpanListWhere(params: MetricParams, where: string): string {
+	if (!hasAgentLoopFilter(params.selectedConfig?.agentLoop)) return where;
+	return getSpanListWhereCondition({
+		...params,
+		selectedConfig: { ...params.selectedConfig, agentLoop: undefined },
+	}).where;
+}
+
 export async function getRequests(params: MetricParams) {
 	const { where, err: whereErr } = getSpanListWhereCondition(params);
 	if (whereErr) return { err: whereErr };
+	const rowWhere = rowLevelSpanListWhere(params, where);
 	const table = await tracesTableRef(params.databaseConfigId);
 	const { limit = 10, offset = 0 } = params;
 	const oneRowPerTrace =
@@ -236,9 +246,10 @@ export async function getRequests(params: MetricParams) {
 	// Copies of a span can differ in payload, so the row read keeps only copies
 	// that match the filter (a search may hit one copy only). The check comes
 	// after the id match, so with short-circuit AND it runs on the page's rows,
-	// not the window. Trace-level filters (one row per trace) carry their own
-	// subqueries and aren't repeated.
-	const copyMatch = oneRowPerTrace || !where ? "" : `\n\t\tAND (${where})`;
+	// not the window. The agent-loop filter is a trace-level subquery over the
+	// window: the page already holds only its traces, so the check leaves it out
+	// and repeats only the row-level predicates (search, generation health, ...).
+	const copyMatch = rowWhere ? `\n\t\tAND (${rowWhere})` : "";
 	const query = `SELECT *	FROM ${table}
 		WHERE ${getTimeRangeWhereCondition(params) || "1"}
 		AND (Timestamp, TraceId, SpanId) IN (
