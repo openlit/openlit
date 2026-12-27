@@ -30,6 +30,8 @@ export type RealtimeRuleDefinition = {
 	windowSec?: number;
 	minSamples?: number;
 	cooldownSec: number;
+	/** Set by the server on save, never by a client. Missing means 1. */
+	revision?: number;
 };
 
 /** Engine id of a stored rule: `<owner>.<id>`, e.g. `alert.cmv…`. */
@@ -58,6 +60,24 @@ export function parseStoredDefinition(raw: string): RealtimeRuleDefinition | nul
 	}
 }
 
+export function ruleRevision(definition: RealtimeRuleDefinition | null): number {
+	return definition?.revision ?? 1;
+}
+
+/**
+ * Run a read and the write that depends on it again when the write found its
+ * row changed or gone (Prisma P2025). After the last attempt the error is thrown.
+ * A save misses only when another save of the same rule was stored, so 20 tries are enough for 20 saves at once.
+ */
+export async function retryIfChanged<T>(run: () => Promise<T>, attempts = 20): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (attempts <= 1 || (error as { code?: string }).code !== "P2025") throw error;
+		return retryIfChanged(run, attempts - 1);
+	}
+}
+
 /** Engine shape. Scope is always the stored organisation/project/environment. */
 export function toEngineRule(row: RealtimeRuleRow): RealtimeRule | null {
 	const definition = parseStoredDefinition(row.definition);
@@ -73,6 +93,7 @@ export function toEngineRule(row: RealtimeRuleRow): RealtimeRule | null {
 			projectId: row.projectId,
 			environment: row.environment,
 		},
+		revision: ruleRevision(definition),
 		match: definition.match,
 		groupBy: definition.groupBy,
 		metric: definition.metric,
@@ -84,8 +105,8 @@ export function toEngineRule(row: RealtimeRuleRow): RealtimeRule | null {
 	};
 }
 
-// The engine polls rules and every finding post re-resolves its rule, so a
-// short cache keeps both off the database. Writes in this process reset it.
+// The engine polls rules, and a finding post without a revision re-resolves its
+// rule, so a short cache keeps both off the database. Writes in this process reset it.
 const RULE_CACHE_MS = 10_000;
 let cached: { at: number; rules: RealtimeRule[] } | null = null;
 let inflight: Promise<RealtimeRule[]> | null = null;
@@ -100,16 +121,18 @@ export async function listEngineRealtimeRules(): Promise<RealtimeRule[]> {
 	const now = Date.now();
 	if (cached && now - cached.at < RULE_CACHE_MS) return cached.rules;
 	if (!inflight) {
-		inflight = prisma.realtimeRule
+		// A reset while the query runs makes its result outdated: it is not cached.
+		const query = prisma.realtimeRule
 			.findMany({ where: { enabled: true }, orderBy: { createdAt: "asc" } })
 			.then((rows) => {
 				const rules = rows.map(toEngineRule).filter((rule): rule is RealtimeRule => rule !== null);
-				cached = { at: Date.now(), rules };
+				if (inflight === query) cached = { at: Date.now(), rules };
 				return rules;
 			})
 			.finally(() => {
-				inflight = null;
+				if (inflight === query) inflight = null;
 			});
+		inflight = query;
 	}
 	return inflight;
 }

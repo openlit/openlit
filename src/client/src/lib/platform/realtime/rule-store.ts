@@ -8,6 +8,7 @@ import {
 } from "@/lib/organisation";
 import { normalizeProjectEnvironment } from "@/lib/project-environment";
 import { isRealtimeAttributeField } from "./attributes";
+import { notifyRealtimeFinding, toRealtimeFindingView } from "./findings";
 import {
 	REALTIME_RULE_KINDS,
 	REALTIME_RULE_MODES,
@@ -23,6 +24,8 @@ import {
 	engineRuleId,
 	parseStoredDefinition,
 	resetRealtimeRuleCache,
+	retryIfChanged,
+	ruleRevision,
 	type RealtimeRuleDefinition,
 	type RealtimeRuleOwner,
 } from "./rule-source";
@@ -215,12 +218,13 @@ export function parseRealtimeRuleInput(body: unknown): RealtimeRuleInput {
 
 
 export function toRealtimeRuleView(row: RealtimeRuleRow): RealtimeRuleView {
-	const definition = parseStoredDefinition(row.definition) || {
+	const stored: RealtimeRuleDefinition = parseStoredDefinition(row.definition) || {
 		match: [],
 		groupBy: [],
 		threshold: 0,
 		cooldownSec: 900,
 	};
+	const { revision: _revision, ...definition } = stored;
 	return {
 		id: row.id,
 		owner: row.owner,
@@ -341,28 +345,79 @@ export async function createRealtimeRule(
 	return toRealtimeRuleView(row);
 }
 
+/**
+ * True when the engine starts over for a window rule: it drops the rule's
+ * windows and will not report a recovery for what they were firing.
+ */
+function restartsEvaluation(before: RealtimeRuleRow, after: RealtimeRuleRow): boolean {
+	if (before.mode !== "window" || after.mode !== "window") return false;
+	if (!before.enabled || !after.enabled) return true;
+	const from = parseStoredDefinition(before.definition);
+	const to = parseStoredDefinition(after.definition);
+	const fields = (definition: RealtimeRuleDefinition | null) =>
+		[...(definition?.groupBy || [])].sort().join(",");
+	return from?.metric !== to?.metric || from?.windowSec !== to?.windowSec || fields(from) !== fields(to);
+}
+
+function saveRealtimeRule(
+	scope: RealtimeRuleScopeContext,
+	owner: RealtimeRuleOwner,
+	id: string,
+	data: Partial<RealtimeRuleRow>
+): Promise<RealtimeRuleView> {
+	return retryIfChanged(async () => {
+		const before = await findScopedRule(scope, owner, id);
+		const after = { ...before, ...data };
+		const restarts = restartsEvaluation(before, after);
+		const revision = ruleRevision(parseStoredDefinition(before.definition)) + (restarts ? 1 : 0);
+		const definition = parseStoredDefinition(after.definition);
+		const update = prisma.realtimeRule.update({
+			// Fails if another request changed the definition, and with it perhaps the
+			// revision, since it was read.
+			where: { id: before.id, definition: before.definition },
+			data: { ...data, ...(definition && { definition: JSON.stringify({ ...definition, revision }) }) },
+		});
+		const where = {
+			organisationId: before.organisationId,
+			projectId: before.projectId,
+			environment: before.environment,
+			ruleId: engineRuleId(before),
+			state: "firing",
+			// Only window findings have one; `mode` is the rule's mode at the time of the post.
+			windowSec: { not: null },
+		};
+		const closed = { state: "resolved", resolvedAt: new Date() };
+		const [row, firing] = restarts
+			? await prisma.$transaction([
+					update,
+					prisma.realtimeFinding.findMany({ where }),
+					prisma.realtimeFinding.updateMany({ where, data: closed }),
+				])
+			: [await update, []];
+		resetRealtimeRuleCache();
+		for (const finding of firing) {
+			await notifyRealtimeFinding(toRealtimeFindingView({ ...finding, ...closed }), "resolved");
+		}
+		return toRealtimeRuleView(row);
+	});
+}
+
 export async function updateRealtimeRule(
 	scope: RealtimeRuleScopeContext,
 	owner: RealtimeRuleOwner,
 	id: string,
 	input: RealtimeRuleInput
 ) {
-	const existing = await findScopedRule(scope, owner, id);
-	const row = await prisma.realtimeRule.update({
-		where: { id: existing.id },
-		data: {
-			name: input.name,
-			description: input.description,
-			kind: input.kind,
-			mode: input.mode,
-			severity: input.severity,
-			enabled: input.enabled,
-			definition: JSON.stringify(input.definition),
-			updatedByUserId: scope.userId,
-		},
+	return saveRealtimeRule(scope, owner, id, {
+		name: input.name,
+		description: input.description,
+		kind: input.kind,
+		mode: input.mode,
+		severity: input.severity,
+		enabled: input.enabled,
+		definition: JSON.stringify(input.definition),
+		updatedByUserId: scope.userId,
 	});
-	resetRealtimeRuleCache();
-	return toRealtimeRuleView(row);
 }
 
 export async function setRealtimeRuleEnabled(
@@ -371,13 +426,7 @@ export async function setRealtimeRuleEnabled(
 	id: string,
 	enabled: boolean
 ) {
-	const existing = await findScopedRule(scope, owner, id);
-	const row = await prisma.realtimeRule.update({
-		where: { id: existing.id },
-		data: { enabled, updatedByUserId: scope.userId },
-	});
-	resetRealtimeRuleCache();
-	return toRealtimeRuleView(row);
+	return saveRealtimeRule(scope, owner, id, { enabled, updatedByUserId: scope.userId });
 }
 
 export async function deleteRealtimeRule(

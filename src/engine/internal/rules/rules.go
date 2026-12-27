@@ -37,6 +37,7 @@ type Rule struct {
 	Mode        string      `json:"mode"`
 	Severity    string      `json:"severity"`
 	Scope       Scope       `json:"scope"`
+	Revision    int         `json:"revision,omitempty"` // changes when windows must start over
 	Match       []Condition `json:"match,omitempty"`
 	GroupBy     []string    `json:"groupBy,omitempty"`
 	Metric      string      `json:"metric,omitempty"`

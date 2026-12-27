@@ -185,9 +185,9 @@ export const REALTIME_STATE_RESOLVED = "Resolved";
 export const REALTIME_SIGNAL_STATUS_OK = "ok";
 export const REALTIME_SIGNAL_STATUS_ERROR = "error";
 export const REALTIME_FILTER_FIRING_HINT =
-	"Firing: the rule is breached right now. The finding stays firing until a full window passes without a breach.";
+	"Firing: the rule is breached right now. The finding stays firing until a full window passes without a breach, or until a window rule is disabled or its metric, window, or grouping changes.";
 export const REALTIME_FILTER_RESOLVED_HINT =
-	"Resolved: the condition cleared on its own. The finding reopens if the rule breaches again, and is deleted after the retention period.";
+	"Resolved: the condition cleared, or a window rule was disabled or its metric, window, or grouping changed. The finding reopens if the rule breaches again, and is deleted after the retention period.";
 export const REALTIME_FILTER_ALL_HINT = "All: firing and resolved findings together.";
 export const REALTIME_SORT_NEWEST = "Newest first";
 export const REALTIME_SORT_OLDEST = "Oldest first";
