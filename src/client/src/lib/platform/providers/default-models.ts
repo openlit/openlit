@@ -168,7 +168,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "bf16", displayName: "BF16", description: "OpenAI-compatible 1M-context inference for open-weight coding models", requiresVault: true,
+		providerId: "bf16", displayName: "BF16", description: "OpenAI-compatible 1M-context inference for open-weight models", requiresVault: true,
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 131072, step: 1, default: 4096, description: "Maximum tokens to generate" },
@@ -1433,20 +1433,25 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			capabilities: ["function-calling", "streaming"],
 		},
 	],
-	// BF16 model IDs and per-token USD/1M pricing from GET https://api.bf16.ai/v1/models.
+	// BF16 fixed-price model IDs and USD/1M token rates from
+	// GET https://api.bf16.ai/v1/models and https://bf16.ai/pricing.json
+	// (docs: https://bf16.ai/docs/clients). The 4 dynamic Smart Router endpoints
+	// (bf16/auto, bf16/auto:fast, bf16/auto:coding, bf16/auto:reasoning) among
+	// the 11 live /v1/models endpoints bill at the resolved model's rate and are
+	// omitted from this fixed-price table.
 	bf16: [
 		{
 			id: "deepseek/deepseek-v4.1-flash-uncensored",
-			displayName: "DeepSeek V4.1 Flash Uncensored",
+			displayName: "DeepSeek V4.1 Flash 1214 (Uncensored)",
 			contextWindow: 1048576,
-			inputPricePerMToken: 0.26,
-			outputPricePerMToken: 1.0,
+			inputPricePerMToken: 0.14,
+			outputPricePerMToken: 0.55,
 			cacheReadPricePerMToken: 0.045,
 			capabilities: ["function-calling", "streaming", "thinking", "vision"],
 		},
 		{
 			id: "deepseek/deepseek-v4.1-flash-uncensored-fast",
-			displayName: "DeepSeek V4.1 Flash Uncensored Fast",
+			displayName: "DeepSeek V4.1 Flash 1214 Fast (Uncensored)",
 			contextWindow: 1048576,
 			inputPricePerMToken: 0.28,
 			outputPricePerMToken: 1.12,
@@ -1455,7 +1460,7 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 		},
 		{
 			id: "qwen/qwen4-35b-a3b-uncensored",
-			displayName: "Qwen4 35B A3B Uncensored",
+			displayName: "Qwen4 35B-A3B (Uncensored)",
 			contextWindow: 1048576,
 			inputPricePerMToken: 0.058,
 			outputPricePerMToken: 0.34,
@@ -1464,7 +1469,7 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 		},
 		{
 			id: "zai-org/glm-5.3-flash-uncensored",
-			displayName: "GLM 5.3 Flash Uncensored",
+			displayName: "GLM-5.3 Flash Vision (Uncensored)",
 			contextWindow: 1048576,
 			inputPricePerMToken: 0.3,
 			outputPricePerMToken: 1.12,
@@ -1473,16 +1478,26 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 		},
 		{
 			id: "zai-org/glm-5.3-uncensored",
-			displayName: "GLM 5.3 Uncensored",
+			displayName: "GLM-5.3 Flagship (Uncensored)",
 			contextWindow: 1048576,
 			inputPricePerMToken: 1.35,
 			outputPricePerMToken: 4.2,
 			cacheReadPricePerMToken: 0.25,
 			capabilities: ["function-calling", "streaming", "thinking"],
 		},
+		// Writes more slowly than GLM-5.3; choose GLM-5.3 when speed matters.
+		{
+			id: "zai-org/glm-5.4-uncensored",
+			displayName: "GLM-5.4 (Uncensored, slower than GLM-5.3)",
+			contextWindow: 1048576,
+			inputPricePerMToken: 2.0,
+			outputPricePerMToken: 4.4,
+			cacheReadPricePerMToken: 0.28,
+			capabilities: ["function-calling", "streaming", "thinking", "vision"],
+		},
 		{
 			id: "moonshotai/kimi-k3.1-pro-uncensored",
-			displayName: "Kimi K3.1 Pro Uncensored",
+			displayName: "Kimi K3.1 Pro (Uncensored)",
 			contextWindow: 1048576,
 			inputPricePerMToken: 1.95,
 			outputPricePerMToken: 6.9,

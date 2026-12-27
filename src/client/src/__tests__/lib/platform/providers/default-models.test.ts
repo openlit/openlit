@@ -173,13 +173,21 @@ describe('default-models', () => {
       'qwen/qwen4-35b-a3b-uncensored',
       'zai-org/glm-5.3-flash-uncensored',
       'zai-org/glm-5.3-uncensored',
+      'zai-org/glm-5.4-uncensored',
       'moonshotai/kimi-k3.1-pro-uncensored',
     ]);
     expect(bf16Models.find((m) => m.id === 'deepseek/deepseek-v4.1-flash-uncensored')).toMatchObject({
       contextWindow: 1048576,
-      inputPricePerMToken: 0.26,
-      outputPricePerMToken: 1.0,
+      inputPricePerMToken: 0.14,
+      outputPricePerMToken: 0.55,
       cacheReadPricePerMToken: 0.045,
+    });
+    expect(bf16Models.find((m) => m.id === 'zai-org/glm-5.4-uncensored')).toMatchObject({
+      contextWindow: 1048576,
+      inputPricePerMToken: 2.0,
+      outputPricePerMToken: 4.4,
+      cacheReadPricePerMToken: 0.28,
+      capabilities: expect.arrayContaining(['function-calling', 'streaming', 'thinking', 'vision']),
     });
     for (const model of bf16Models) {
       expect(model.capabilities).toContain('streaming');
