@@ -92,7 +92,9 @@ def content_parts(content: Any) -> list[Any]:
     for item in content:
         if isinstance(item, str):
             parts.append(TextPart(item))
-        elif isinstance(value := get(item, "text"), str):
+        elif isinstance(value := get(item, "text"), str) or isinstance(
+            value := get(item, "refusal"), str
+        ):
             parts.append(TextPart(value))
         elif isinstance(value := get(item, "thinking"), str):
             parts.append(ReasoningPart(value))
@@ -151,6 +153,9 @@ def message_parts(message: Any) -> list[Any]:
         parts.append(ToolCallResponsePart(object_to_any_value(content), call_id))
     else:
         parts.extend(content_parts(content))
+    # A model that declines answers here, and leaves the content empty.
+    if refusal := text(get(message, "refusal")):
+        parts.append(TextPart(refusal))
     for call in get(message, "tool_calls") or ():
         function = get(call, "function")
         parts.append(
@@ -365,6 +370,8 @@ class ChatStream:
         reasoning = get(delta, "reasoning_content") or get(delta, "reasoning")
         if isinstance(reasoning, str):
             state["reasoning"].append(reasoning)
+        if refusal := text(get(delta, "refusal")):
+            state["text"].append(refusal)
         for call in get(delta, "tool_calls") or ():
             tool = state["tool"] = _find_tool(state, call)
             tool["id"] = tool["id"] or get(call, "id")
