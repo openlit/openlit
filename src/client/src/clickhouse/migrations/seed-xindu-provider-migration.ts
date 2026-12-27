@@ -15,29 +15,16 @@ import { consoleLog } from "@/utils/log";
 
 const MIGRATION_ID = "seed-xindu-provider";
 const PROVIDER_ID = "xindu";
+const inflightByDatabase = new Map<string, Promise<Record<string, unknown>>>();
 
-/**
- * Existing ClickHouse instances already ran the one-shot provider-metadata
- * and provider-models seeds, so they never pick up providers added to the
- * static registries later. Insert Xindu (and only Xindu) when it is missing,
- * without overwriting user-edited rows.
- */
-export default async function SeedXinduProviderMigration(
-	databaseConfigId?: string
-) {
-	const [, dbConfig] = await asaw(
-		databaseConfigId
-			? getDBConfigByIdInternal({ id: databaseConfigId })
-			: getDBConfigByUser(true)
-	);
-
-	if (!dbConfig?.id) return { err: getMessage().DATABASE_CONFIG_NOT_FOUND };
-
+async function runSeedForDatabase(
+	databaseId: string
+): Promise<Record<string, unknown>> {
 	const [, migrationExist] = await asaw(
 		prisma.clickhouseMigrations.findFirst({
 			where: {
 				AND: {
-					databaseConfigId: dbConfig.id,
+					databaseConfigId: databaseId,
 					clickhouseMigrationId: MIGRATION_ID,
 				},
 			},
@@ -63,7 +50,7 @@ export default async function SeedXinduProviderMigration(
 			`,
 		},
 		"query",
-		dbConfig.id
+		databaseId
 	);
 	if (providerQueryErr) {
 		consoleLog(providerQueryErr);
@@ -86,7 +73,7 @@ export default async function SeedXinduProviderMigration(
 				],
 			},
 			"insert",
-			dbConfig.id
+			databaseId
 		);
 		if (insertProviderErr) {
 			console.error("Error seeding Xindu provider metadata:", insertProviderErr);
@@ -103,7 +90,7 @@ export default async function SeedXinduProviderMigration(
 			`,
 		},
 		"query",
-		dbConfig.id
+		databaseId
 	);
 	if (modelQueryErr) {
 		consoleLog(modelQueryErr);
@@ -137,7 +124,7 @@ export default async function SeedXinduProviderMigration(
 				values: toSeed,
 			},
 			"insert",
-			dbConfig.id
+			databaseId
 		);
 		if (seedErr) {
 			console.error("Error seeding Xindu models:", seedErr);
@@ -145,12 +132,62 @@ export default async function SeedXinduProviderMigration(
 		}
 	}
 
-	await prisma.clickhouseMigrations.create({
-		data: {
-			databaseConfigId: dbConfig.id,
-			clickhouseMigrationId: MIGRATION_ID,
-		},
-	});
+	const [, alreadyRecorded] = await asaw(
+		prisma.clickhouseMigrations.findFirst({
+			where: {
+				AND: {
+					databaseConfigId: databaseId,
+					clickhouseMigrationId: MIGRATION_ID,
+				},
+			},
+		})
+	);
+	if (!alreadyRecorded?.id) {
+		const [recordErr] = await asaw(
+			prisma.clickhouseMigrations.create({
+				data: {
+					databaseConfigId: databaseId,
+					clickhouseMigrationId: MIGRATION_ID,
+				},
+			})
+		);
+		if (recordErr) {
+			console.error("Error recording Xindu migration completion:", recordErr);
+			return { err: getMessage().OPERATION_FAILED };
+		}
+	}
 
 	return { data: "Xindu provider seed successful" };
+}
+
+/**
+ * Existing ClickHouse instances already ran the one-shot provider-metadata
+ * and provider-models seeds, so they never pick up providers added to the
+ * static registries later. Insert Xindu (and only Xindu) when it is missing,
+ * without overwriting user-edited rows, serialized per database config.
+ */
+export default async function SeedXinduProviderMigration(
+	databaseConfigId?: string
+) {
+	const [, dbConfig] = await asaw(
+		databaseConfigId
+			? getDBConfigByIdInternal({ id: databaseConfigId })
+			: getDBConfigByUser(true)
+	);
+
+	if (!dbConfig?.id) return { err: getMessage().DATABASE_CONFIG_NOT_FOUND };
+
+	const dbId = dbConfig.id;
+	const previous = inflightByDatabase.get(dbId) ?? Promise.resolve({});
+	const current = previous
+		.catch(() => ({}))
+		.then(() => runSeedForDatabase(dbId));
+	inflightByDatabase.set(dbId, current);
+	try {
+		return await current;
+	} finally {
+		if (inflightByDatabase.get(dbId) === current) {
+			inflightByDatabase.delete(dbId);
+		}
+	}
 }

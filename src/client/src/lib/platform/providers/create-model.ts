@@ -52,7 +52,10 @@ const providerFactories: Record<string, ProviderFactory> = {
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
 	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
 	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
-	xindu: (apiKey) => createOpenAI({ baseURL: "https://xindu.xyz/v1", apiKey }),
+	// Xindu implements OpenAI Chat Completions (/v1/chat/completions) across
+	// Claude, Gemini, DeepSeek, and GPT models; `.chat` avoids the @ai-sdk/openai
+	// v3 default `/responses` endpoint.
+	xindu: (apiKey) => (model) => createOpenAI({ baseURL: "https://xindu.xyz/v1", apiKey }).chat(model),
 };
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);

@@ -169,6 +169,24 @@ describe('formatStreamError', () => {
       formatStreamError({ data: { code: 'INSUFFICIENT_BALANCE' } })
     ).toContain('Billing or quota limit');
   });
+
+  it('extracts status codes nested inside error or data.error envelopes and never leaks unclassified nested secrets', () => {
+    expect(
+      formatStreamError({ error: { status: 429, message: 'Gateway rate limit' } })
+    ).toContain('Rate limit');
+    expect(
+      formatStreamError({ data: { error: { statusCode: 402, message: 'Balance exhausted' } } })
+    ).toContain('Billing or quota limit');
+
+    const nestedSecretError = {
+      name: 'AI_RetryError',
+      message: 'Failed after 3 attempts: sk-short12345',
+      lastError: { message: 'Upstream rejected token sk-short12345' },
+    };
+    const formatted = formatStreamError(nestedSecretError);
+    expect(formatted).toBe('An error occurred while generating the response.');
+    expect(formatted).not.toContain('sk-short12345');
+  });
 });
 
 describe('buildConversationMessages', () => {

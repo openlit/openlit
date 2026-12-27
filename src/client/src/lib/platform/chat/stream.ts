@@ -1,3 +1,4 @@
+import getMessage from "@/constants/messages";
 import { getModelCostCalculator } from "@/lib/platform/pricing/model-cost";
 import { streamText, generateText, stepCountIs } from "ai";
 import { getChatSystemPrompt } from "./schema-context";
@@ -33,6 +34,35 @@ const BILLING_ERROR_CODES = new Set([
 	"insufficient_quota",
 ]);
 
+function redactSecretsInMessage(raw: string): string {
+	return raw
+		.replace(
+			/\b(?:Bearer\s+|(?:sk|xd|rk|pk|key|tok|api[_-]?key)[-_:=]\s*)[A-Za-z0-9._\-:=+/]{6,}/gi,
+			"***"
+		)
+		.replace(/[a-zA-Z0-9_\-:=+/]{30,}/g, "***");
+}
+
+function readNumericStatus(obj: any): number | undefined {
+	if (!obj || typeof obj !== "object") return undefined;
+	const candidates = [
+		obj.statusCode,
+		obj.status,
+		obj.error?.statusCode,
+		obj.error?.status,
+		obj.data?.error?.statusCode,
+		obj.data?.error?.status,
+		obj.data?.statusCode,
+		obj.data?.status,
+	];
+	for (const candidate of candidates) {
+		if (typeof candidate === "number" && Number.isFinite(candidate)) {
+			return candidate;
+		}
+	}
+	return undefined;
+}
+
 function unwrapStreamError(err: any): {
 	statusCode?: number;
 	errorCode?: string;
@@ -40,15 +70,19 @@ function unwrapStreamError(err: any): {
 } {
 	let statusCode: number | undefined;
 	let errorCode: string | undefined;
-	let message: string | undefined;
+	const topLevelMessage =
+		typeof err?.message === "string" &&
+		err.message &&
+		err.name !== "AI_RetryError" &&
+		!err.lastError &&
+		!err.cause
+			? err.message
+			: undefined;
 	let cursor = err;
 
 	for (let depth = 0; cursor && typeof cursor === "object" && depth < 5; depth++) {
 		if (statusCode === undefined) {
-			const rawStatus = cursor.statusCode ?? cursor.status;
-			if (typeof rawStatus === "number") {
-				statusCode = rawStatus;
-			}
+			statusCode = readNumericStatus(cursor);
 		}
 		if (!errorCode) {
 			const rawCode =
@@ -60,14 +94,10 @@ function unwrapStreamError(err: any): {
 				errorCode = rawCode.trim().toLowerCase();
 			}
 		}
-		if (typeof cursor.message === "string" && cursor.message) {
-			// Prefer the innermost non-empty message (e.g. RetryError.lastError)
-			message = cursor.message;
-		}
 		cursor = cursor.lastError ?? cursor.cause;
 	}
 
-	return { statusCode, errorCode, message };
+	return { statusCode, errorCode, message: topLevelMessage };
 }
 
 export function formatStreamError(e: any): string {
@@ -79,7 +109,7 @@ export function formatStreamError(e: any): string {
 		statusCode === 402 ||
 		(errorCode && BILLING_ERROR_CODES.has(errorCode))
 	) {
-		return "Billing or quota limit reached for this provider. Please check your account balance.";
+		return getMessage().CHAT_STREAM_BILLING_LIMIT_REACHED;
 	} else if (statusCode === 429) {
 		return "Rate limit exceeded. Please wait a moment and try again.";
 	} else if (statusCode === 403) {
@@ -89,7 +119,7 @@ export function formatStreamError(e: any): string {
 	} else if (typeof statusCode === "number" && statusCode >= 500) {
 		return "The AI provider is experiencing issues. Please try again later.";
 	} else if (message) {
-		return message.replace(/[a-zA-Z0-9_\-:=+/]{30,}/g, "***");
+		return redactSecretsInMessage(message);
 	}
 	return "An error occurred while generating the response.";
 }
@@ -189,7 +219,18 @@ export async function streamChatMessage(params: StreamChatParams): Promise<Strea
 		onFinish: async ({ text, usage, steps }) => {
 			const promptTokens = usage?.inputTokens ?? 0;
 			const completionTokens = usage?.outputTokens ?? 0;
-			const cost = costOf({ promptTokens, completionTokens });
+			const cacheReadTokens =
+				(usage as any)?.inputTokenDetails?.cacheReadTokens ??
+				usage?.cachedInputTokens ??
+				0;
+			const cacheCreationTokens =
+				(usage as any)?.inputTokenDetails?.cacheWriteTokens ?? 0;
+			const cost = costOf({
+				promptTokens,
+				completionTokens,
+				cacheReadTokens,
+				cacheCreationTokens,
+			});
 
 			// Store stats so the main flow can use them when saving the message
 			finishStats = { promptTokens, completionTokens, cost };

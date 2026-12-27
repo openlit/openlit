@@ -2,6 +2,7 @@ import { ProviderMetadata, ModelMetadata, ConfigField } from "@/types/openground
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@/constants/chat-providers";
 import { dataCollector } from "@/lib/platform/common";
 import Sanitizer from "@/utils/sanitizer";
+import { getProviderApiKeyUrl } from "./default-models";
 import {
 	OPENLIT_PROVIDER_MODELS_TABLE_NAME,
 	OPENLIT_PROVIDER_METADATA_TABLE_NAME,
@@ -34,6 +35,7 @@ function parseProviderRow(row: ProviderMetadataRow): Omit<ProviderMetadata, "sup
 		requiresVault: !!row.requires_vault,
 		configSchema,
 		baseUrl: row.base_url || undefined,
+		apiKeyUrl: getProviderApiKeyUrl(row.provider_id) || undefined,
 	};
 }
 

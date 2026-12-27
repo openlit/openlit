@@ -73,12 +73,17 @@ it('routes Runcrate through the OpenAI-compatible endpoint', async () => {
   });
 });
 
-it('routes Xindu through its OpenAI-compatible endpoint', async () => {
+it('routes Xindu through its OpenAI-compatible chat completions endpoint and preserves cache token usage', async () => {
   const model = {};
-  (createOpenAI as jest.Mock).mockReturnValue(() => model);
+  const chat = jest.fn(() => model);
+  (createOpenAI as jest.Mock).mockReturnValue(Object.assign(jest.fn(), { chat }));
   (generateText as jest.Mock).mockResolvedValue({
     text: 'xindu response',
-    usage: { inputTokens: 12, outputTokens: 8 },
+    usage: {
+      inputTokens: 120,
+      outputTokens: 8,
+      inputTokenDetails: { cacheReadTokens: 80, cacheWriteTokens: 10 },
+    },
     finishReason: 'stop',
   });
 
@@ -92,9 +97,16 @@ it('routes Xindu through its OpenAI-compatible endpoint', async () => {
     baseURL: 'https://xindu.xyz/v1',
     apiKey: 'xd-test-key',
   });
+  expect(chat).toHaveBeenCalledWith('deepseek-v3.2');
   expect(result).toEqual({
     text: 'xindu response',
-    usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
+    usage: {
+      promptTokens: 120,
+      completionTokens: 8,
+      totalTokens: 128,
+      cacheReadTokens: 80,
+      cacheCreationTokens: 10,
+    },
     finishReason: 'stop',
     model: 'xindu/deepseek-v3.2',
   });
@@ -102,7 +114,8 @@ it('routes Xindu through its OpenAI-compatible endpoint', async () => {
 
 it('forwards config.maxTokens as AI SDK v6 maxOutputTokens', async () => {
   const model = { modelId: 'gpt-5.4' };
-  (createOpenAI as jest.Mock).mockReturnValue(() => model);
+  const chat = jest.fn(() => model);
+  (createOpenAI as jest.Mock).mockReturnValue(Object.assign(jest.fn(), { chat }));
   (generateText as jest.Mock).mockResolvedValue({
     text: 'bounded',
     usage: { inputTokens: 5, outputTokens: 10 },

@@ -2,8 +2,9 @@ import { ModelMetadata, ConfigField } from "@/types/openground";
 
 /**
  * Default (built-in) provider metadata and models. Seeded into ClickHouse tables
- * on first run. After seeding these are NOT read at runtime — the DB is the
- * source of truth and everything is editable.
+ * on first run (after seeding, provider and model rows are read from the DB and
+ * remain editable; `getProviderApiKeyUrl` resolves static built-in key-creation
+ * URLs alongside any explicit override).
  */
 
 export interface DefaultModelEntry extends ModelMetadata {

@@ -18,6 +18,7 @@ jest.mock("@/utils/log", () => ({
 	consoleLog: jest.fn(),
 }));
 
+import getMessage from "@/constants/messages";
 import { getDBConfigByIdInternal, getDBConfigByUser } from "@/lib/db-config";
 import { dataCollector } from "@/lib/platform/common";
 import prisma from "@/lib/prisma";
@@ -130,24 +131,72 @@ describe("SeedXinduProviderMigration", () => {
 			data: null,
 			err: "query err",
 		});
-		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+		expect(await SeedXinduProviderMigration("db-1")).toEqual({
+			err: getMessage().OPERATION_FAILED,
+		});
 
 		(dataCollector as jest.Mock)
 			.mockResolvedValueOnce({ data: [], err: null })
 			.mockResolvedValueOnce({ data: null, err: "insert provider err" });
-		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+		expect(await SeedXinduProviderMigration("db-1")).toEqual({
+			err: getMessage().OPERATION_FAILED,
+		});
 
 		(dataCollector as jest.Mock)
 			.mockResolvedValueOnce({ data: [{ provider_id: "xindu" }], err: null })
 			.mockResolvedValueOnce({ data: null, err: "model query err" });
-		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+		expect(await SeedXinduProviderMigration("db-1")).toEqual({
+			err: getMessage().OPERATION_FAILED,
+		});
 
 		(dataCollector as jest.Mock)
 			.mockResolvedValueOnce({ data: [{ provider_id: "xindu" }], err: null })
 			.mockResolvedValueOnce({ data: [], err: null })
 			.mockResolvedValueOnce({ data: null, err: "model insert err" });
-		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+		expect(await SeedXinduProviderMigration("db-1")).toEqual({
+			err: getMessage().OPERATION_FAILED,
+		});
 
 		errorSpy.mockRestore();
+	});
+
+	it("serializes concurrent migration runs per database so Xindu rows are not duplicated", async () => {
+		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-concurrent" });
+		let completedRecord: { id: string } | null = null;
+		const seededModels: Array<{ model_id: string }> = [];
+		const seededProviders: Array<{ provider_id: string }> = [];
+
+		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockImplementation(async () => completedRecord);
+		(prisma.clickhouseMigrations.create as jest.Mock).mockImplementation(async () => {
+			completedRecord = { id: "mig-done" };
+			return completedRecord;
+		});
+		(dataCollector as jest.Mock).mockImplementation(async (payload: any, op: string) => {
+			await new Promise((r) => setTimeout(r, 5));
+			if (op === "query" && String(payload.query).includes("provider_metadata")) {
+				return { data: [...seededProviders], err: null };
+			}
+			if (op === "query") {
+				return { data: [...seededModels], err: null };
+			}
+			if (op === "insert" && Array.isArray(payload.values)) {
+				if (payload.values[0]?.provider_id) {
+					seededProviders.push(...payload.values);
+				} else if (payload.values[0]?.model_id) {
+					seededModels.push(...payload.values);
+				}
+			}
+			return { data: "ok", err: null };
+		});
+
+		const [first, second] = await Promise.all([
+			SeedXinduProviderMigration("db-concurrent"),
+			SeedXinduProviderMigration("db-concurrent"),
+		]);
+
+		expect(first).toEqual({ data: "Xindu provider seed successful" });
+		expect(second).toEqual({ migrationExist: true });
+		expect(seededProviders).toHaveLength(1);
+		expect(seededModels).toHaveLength(7);
 	});
 });

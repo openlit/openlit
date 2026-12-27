@@ -1,3 +1,5 @@
+import getMessage from "@/constants/messages";
+
 type SvgProps = { className?: string };
 
 export function OpenAISvg({ className }: SvgProps) {
@@ -471,7 +473,7 @@ export function XinduSvg({ className }: SvgProps) {
 	return (
 		<svg
 			role="img"
-			aria-label="Xindu"
+			aria-label={getMessage().PROVIDER_ICON_XINDU}
 			viewBox="0 0 36 36"
 			xmlns="http://www.w3.org/2000/svg"
 			className={className}

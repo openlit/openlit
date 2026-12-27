@@ -76,7 +76,8 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
-    createModel('xindu', 'xd_test_key', 'deepseek-v3.2');
+    const xinduModel = createModel('xindu', 'xd_test_key', 'deepseek-v3.2');
+    expect(xinduModel).toMatchObject({ api: 'chat', model: 'deepseek-v3.2' });
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://xindu.xyz/v1', apiKey: 'xd_test_key' })
     );
