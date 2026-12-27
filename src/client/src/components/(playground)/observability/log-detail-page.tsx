@@ -17,6 +17,7 @@ import {
 	Zap,
 } from "lucide-react";
 import useFetchWrapper from "@/utils/hooks/useFetchWrapper";
+import { safeInternalPath } from "@/utils/safe-path";
 import DetailShell from "./detail-shell";
 import { Button } from "@/components/ui/button";
 import getMessage from "@/constants/messages";
@@ -145,7 +146,7 @@ export function LogDetailView({
 	const tokenSummary = totalTokens
 		? `${totalTokens.toLocaleString()} total`
 		: undefined;
-	const goBack = () => router.push(from || "/telemetry?tab=logs");
+	const goBack = () => router.push(safeInternalPath(from, "/telemetry?tab=logs"));
 
 	return (
 		<DetailShell

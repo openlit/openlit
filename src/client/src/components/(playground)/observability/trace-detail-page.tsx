@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import useFetchWrapper from "@/utils/hooks/useFetchWrapper";
+import { safeInternalPath } from "@/utils/safe-path";
 import DetailShell from "./detail-shell";
 import {
 	getExtraTabsContentTypes,
@@ -838,8 +839,10 @@ export function TraceDetailView({
 		[raw]
 	);
 	const title = trace?.spanName || (isLoading ? m.OBSERVABILITY_TRACE_LOADING : selectedSpanId);
-	const resultsHref =
-		from || `/telemetry?tab=${type === "exceptions" ? "exceptions" : "traces"}`;
+	const resultsHref = safeInternalPath(
+		from,
+		`/telemetry?tab=${type === "exceptions" ? "exceptions" : "traces"}`
+	);
 	const breadcrumbTitle = trace?.spanName || (isLoading ? m.OBSERVABILITY_LOADING : m.OBSERVABILITY_TRACE_DETAILS);
 
 	const customHeader = useMemo(
