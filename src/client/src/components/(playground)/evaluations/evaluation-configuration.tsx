@@ -23,10 +23,11 @@ import {
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import Link from "next/link";
-import { Zap, Settings2, Clock, Play, Info, SettingsIcon } from "lucide-react";
+import { Zap, Settings2, Clock, Play, Info, SettingsIcon, ExternalLink } from "lucide-react";
 import { ProviderMetadata } from "@/types/openground";
 import { Badge } from "@/components/ui/badge";
 import { evalSampleRateToPercent } from "@/constants/evaluation-sampling";
+import { getProviderApiKeyUrl } from "@/lib/platform/providers/default-models";
 import { isChatModel } from "@/lib/platform/providers/model-type";
 const EvaluationVaultCreate = ({
 	successCallback,
@@ -111,6 +112,10 @@ export default function EvaluationConfiguration() {
 	const selectedProviderMeta = useMemo(
 		() => (providers || []).find((p) => p.providerId === provider),
 		[providers, provider]
+	);
+	const selectedProviderApiKeyUrl = useMemo(
+		() => getProviderApiKeyUrl(provider, selectedProviderMeta?.apiKeyUrl),
+		[provider, selectedProviderMeta]
 	);
 	const modelOptions = useMemo(
 		() => (selectedProviderMeta?.supportedModels || []).filter(isChatModel),
@@ -316,7 +321,20 @@ export default function EvaluationConfiguration() {
 							</div>
 
 							<div className="grid gap-3">
-								<Label>{m.EVALUATION_API_KEY_VAULT}</Label>
+								<div className="flex items-center justify-between gap-2">
+									<Label>{m.EVALUATION_API_KEY_VAULT}</Label>
+									{selectedProviderApiKeyUrl && (
+										<a
+											href={selectedProviderApiKeyUrl}
+											target="_blank"
+											rel="noopener noreferrer"
+											className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+										>
+											{m.PROVIDER_GET_API_KEY}
+											<ExternalLink className="h-3 w-3" />
+										</a>
+									)}
+								</div>
 								<Select value={vaultId} onValueChange={setVaultId}>
 									<SelectTrigger>
 										<SelectValue placeholder={m.EVALUATION_SELECT_VAULT_KEY} />

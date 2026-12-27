@@ -151,6 +151,13 @@ describe('runEvaluation — provider routing', () => {
     expect(createOpenAI).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' }));
   });
 
+  it('creates OpenAI-compatible model for provider=xindu', async () => {
+    await runEvaluation({ ...BASE_PARAMS, provider: 'xindu', model: 'deepseek-v3.2' });
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://xindu.xyz/v1', apiKey: 'sk-test' })
+    );
+  });
+
   it('maps gemini provider alias to google', async () => {
     await runEvaluation({ ...BASE_PARAMS, provider: 'gemini' });
     expect(createGoogleGenerativeAI).toHaveBeenCalled();

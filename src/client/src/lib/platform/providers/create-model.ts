@@ -52,6 +52,7 @@ const providerFactories: Record<string, ProviderFactory> = {
 	orcarouter: (apiKey) => createOpenAI({ baseURL: "https://api.orcarouter.ai/v1", apiKey }),
 	atlascloud: (apiKey) => createOpenAI({ baseURL: "https://api.atlascloud.ai/v1", apiKey }),
 	runcrate: (apiKey) => createOpenAI({ baseURL: "https://api.runcrate.ai/v1", apiKey }),
+	xindu: (apiKey) => createOpenAI({ baseURL: "https://xindu.xyz/v1", apiKey }),
 };
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
@@ -181,17 +182,19 @@ export function createModel(
 	if (!isChatProvider(providerId)) {
 		throw new Error(`Provider ${providerId} not supported`);
 	}
+	// Always pass a string: without one @ai-sdk/provider-utils loadApiKey falls
+	// back to ambient environment variables (e.g. OPENAI_API_KEY) and could send
+	// the server's ambient key to a third-party or self-hosted endpoint.
+	const safeApiKey = typeof apiKey === "string" ? apiKey : "";
 	if (providerId === OPENAI_COMPATIBLE_PROVIDER_ID) {
 		if (!baseUrl) throw new Error(getMessage().OPENAI_COMPATIBLE_BASE_URL_REQUIRED);
-		// Always pass a string: without one the SDK falls back to OPENAI_API_KEY
-		// and would send that key to this endpoint. `.chat` targets
-		// /chat/completions, which self-hosted servers implement; the default
-		// model targets /responses.
+		// `.chat` targets /chat/completions, which self-hosted servers
+		// implement; the default model targets /responses.
 		return createOpenAI({
 			baseURL: baseUrl,
-			apiKey: apiKey || "",
+			apiKey: safeApiKey,
 			fetch: guardedFetch,
 		}).chat(model);
 	}
-	return providerFactories[providerId](apiKey)(model);
+	return providerFactories[providerId](safeApiKey)(model);
 }

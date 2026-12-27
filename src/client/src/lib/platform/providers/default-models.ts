@@ -15,6 +15,7 @@ export interface DefaultProviderEntry {
 	displayName: string;
 	description: string;
 	requiresVault: boolean;
+	apiKeyUrl?: string;
 	configSchema: {
 		temperature?: ConfigField;
 		maxTokens?: ConfigField;
@@ -24,7 +25,7 @@ export interface DefaultProviderEntry {
 
 export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 	{
-		providerId: "openai", displayName: "OpenAI", description: "GPT models from OpenAI", requiresVault: true,
+		providerId: "openai", displayName: "OpenAI", description: "GPT models from OpenAI", requiresVault: true, apiKeyUrl: "https://platform.openai.com/api-keys",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature (0 = deterministic, 2 = very random)" },
 			maxTokens: { min: 1, max: 16000, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -32,7 +33,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "anthropic", displayName: "Anthropic", description: "Claude models from Anthropic", requiresVault: true,
+		providerId: "anthropic", displayName: "Anthropic", description: "Claude models from Anthropic", requiresVault: true, apiKeyUrl: "https://console.anthropic.com/settings/keys",
 		configSchema: {
 			temperature: { min: 0, max: 1, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 8096, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -40,7 +41,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "google", displayName: "Google AI", description: "Gemini models from Google", requiresVault: true,
+		providerId: "google", displayName: "Google AI", description: "Gemini models from Google", requiresVault: true, apiKeyUrl: "https://aistudio.google.com/apikey",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 8192, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -48,7 +49,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "mistral", displayName: "Mistral AI", description: "Mistral and Mixtral models", requiresVault: true,
+		providerId: "mistral", displayName: "Mistral AI", description: "Mistral and Mixtral models", requiresVault: true, apiKeyUrl: "https://console.mistral.ai/api-keys",
 		configSchema: {
 			temperature: { min: 0, max: 1, step: 0.1, default: 0.7, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 8192, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -56,7 +57,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "groq", displayName: "Groq", description: "Ultra-fast inference for open source models", requiresVault: true,
+		providerId: "groq", displayName: "Groq", description: "Ultra-fast inference for open source models", requiresVault: true, apiKeyUrl: "https://console.groq.com/keys",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -64,7 +65,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "perplexity", displayName: "Perplexity", description: "Models with online search capabilities", requiresVault: true,
+		providerId: "perplexity", displayName: "Perplexity", description: "Models with online search capabilities", requiresVault: true, apiKeyUrl: "https://www.perplexity.ai/settings/api",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 0.2, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 4096, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -72,7 +73,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "azure", displayName: "Azure OpenAI", description: "OpenAI models via Azure", requiresVault: true,
+		providerId: "azure", displayName: "Azure OpenAI", description: "OpenAI models via Azure", requiresVault: true, apiKeyUrl: "https://portal.azure.com",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 16000, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -80,7 +81,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "cohere", displayName: "Cohere", description: "Command models with RAG capabilities", requiresVault: true,
+		providerId: "cohere", displayName: "Cohere", description: "Command models with RAG capabilities", requiresVault: true, apiKeyUrl: "https://dashboard.cohere.com/api-keys",
 		configSchema: {
 			temperature: { min: 0, max: 5, step: 0.1, default: 0.3, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 4096, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -88,7 +89,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "together", displayName: "Together AI", description: "Fast inference for open source models", requiresVault: true,
+		providerId: "together", displayName: "Together AI", description: "Fast inference for open source models", requiresVault: true, apiKeyUrl: "https://api.together.ai/settings/api-keys",
 		configSchema: {
 			temperature: { min: 0, max: 1, step: 0.1, default: 0.7, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 8192, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -96,7 +97,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "fireworks", displayName: "Fireworks AI", description: "Production-ready LLM inference", requiresVault: true,
+		providerId: "fireworks", displayName: "Fireworks AI", description: "Production-ready LLM inference", requiresVault: true, apiKeyUrl: "https://fireworks.ai/account/api-keys",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 16384, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -104,7 +105,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "deepseek", displayName: "DeepSeek", description: "Advanced reasoning and coding models", requiresVault: true,
+		providerId: "deepseek", displayName: "DeepSeek", description: "Advanced reasoning and coding models", requiresVault: true, apiKeyUrl: "https://platform.deepseek.com/api_keys",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 4096, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -112,7 +113,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "xai", displayName: "xAI", description: "Grok models with real-time knowledge", requiresVault: true,
+		providerId: "xai", displayName: "xAI", description: "Grok models with real-time knowledge", requiresVault: true, apiKeyUrl: "https://console.x.ai",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 0, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 131072, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -120,7 +121,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "huggingface", displayName: "Hugging Face", description: "Open source models via Inference API", requiresVault: true,
+		providerId: "huggingface", displayName: "Hugging Face", description: "Open source models via Inference API", requiresVault: true, apiKeyUrl: "https://huggingface.co/settings/tokens",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 0.7, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 2048, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -128,7 +129,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "replicate", displayName: "Replicate", description: "Run open source models in the cloud", requiresVault: true,
+		providerId: "replicate", displayName: "Replicate", description: "Run open source models in the cloud", requiresVault: true, apiKeyUrl: "https://replicate.com/account/api-tokens",
 		configSchema: {
 			temperature: { min: 0, max: 5, step: 0.01, default: 0.75, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 4096, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -136,7 +137,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "minimax", displayName: "MiniMax", description: "MiniMax M-series language models", requiresVault: true,
+		providerId: "minimax", displayName: "MiniMax", description: "MiniMax M-series language models", requiresVault: true, apiKeyUrl: "https://platform.minimax.io",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 1000000, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -144,7 +145,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "orcarouter", displayName: "OrcaRouter", description: "OpenAI-compatible AI gateway with adaptive routing across 200+ models", requiresVault: true,
+		providerId: "orcarouter", displayName: "OrcaRouter", description: "OpenAI-compatible AI gateway with adaptive routing across 200+ models", requiresVault: true, apiKeyUrl: "https://orcarouter.ai",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -152,7 +153,7 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "atlascloud", displayName: "Atlas Cloud", description: "OpenAI-compatible gateway to 100+ LLMs from a single endpoint", requiresVault: true,
+		providerId: "atlascloud", displayName: "Atlas Cloud", description: "OpenAI-compatible gateway to 100+ LLMs from a single endpoint", requiresVault: true, apiKeyUrl: "https://www.atlascloud.ai",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -160,7 +161,15 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "runcrate", displayName: "Runcrate", description: "OpenAI-compatible inference for open-weight models", requiresVault: true,
+		providerId: "runcrate", displayName: "Runcrate", description: "OpenAI-compatible inference for open-weight models", requiresVault: true, apiKeyUrl: "https://runcrate.ai",
+		configSchema: {
+			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
+			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
+			topP: { min: 0, max: 1, step: 0.1, default: 1, description: "Nucleus sampling threshold" },
+		},
+	},
+	{
+		providerId: "xindu", displayName: "Xindu", description: "OpenAI-compatible unified gateway for frontier LLM models", requiresVault: true, apiKeyUrl: "https://xindu.xyz",
 		configSchema: {
 			temperature: { min: 0, max: 2, step: 0.1, default: 1, description: "Sampling temperature" },
 			maxTokens: { min: 1, max: 32768, step: 1, default: 1000, description: "Maximum tokens to generate" },
@@ -176,10 +185,48 @@ export const DEFAULT_PROVIDERS: DefaultProviderEntry[] = [
 		},
 	},
 	{
-		providerId: "typesafe", displayName: "TypeSafe", description: "Jev System One decision model for structured LLM evaluation", requiresVault: true,
+		providerId: "typesafe", displayName: "TypeSafe", description: "Jev System One decision model for structured LLM evaluation", requiresVault: true, apiKeyUrl: "https://typesafe.ai",
 		configSchema: {},
 	},
 ];
+
+/**
+ * Validates that a candidate provider API key URL uses an explicit http(s)
+ * scheme and returns the trimmed URL without normalizing bare origins with a
+ * trailing slash.
+ */
+export function sanitizeProviderApiKeyUrl(rawUrl?: string | null): string | null {
+	if (typeof rawUrl !== "string") return null;
+	const trimmed = rawUrl.trim();
+	if (!trimmed) return null;
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return null;
+		}
+		return trimmed;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Resolves the external API key creation page for a provider, preferring an
+ * explicit override and falling back to the built-in provider catalog.
+ */
+export function getProviderApiKeyUrl(
+	providerId?: string | null,
+	explicitUrl?: string | null
+): string | null {
+	const direct = sanitizeProviderApiKeyUrl(explicitUrl);
+	if (direct) return direct;
+	if (!providerId || typeof providerId !== "string") return null;
+	const normalized = providerId.trim().toLowerCase();
+	const entry = DEFAULT_PROVIDERS.find(
+		(p) => p.providerId.toLowerCase() === normalized
+	);
+	return sanitizeProviderApiKeyUrl(entry?.apiKeyUrl);
+}
 
 export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 	openai: [
@@ -1423,6 +1470,77 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<string, DefaultModelEntry[]> = {
 			inputPricePerMToken: 0.105,
 			outputPricePerMToken: 0.336,
 			capabilities: ["function-calling", "streaming"],
+		},
+	],
+	// Xindu unified OpenAI-compatible gateway (https://xindu.xyz/v1).
+	// Context windows and upstream baseline prices match OpenLIT's catalog.
+	xindu: [
+		{
+			id: "deepseek-v3.2",
+			displayName: "DeepSeek V3.2",
+			contextWindow: 163840,
+			inputPricePerMToken: 0.27,
+			outputPricePerMToken: 1.1,
+			cacheReadPricePerMToken: 0.07,
+			capabilities: ["function-calling", "streaming", "thinking"],
+		},
+		{
+			id: "gpt-5.4",
+			displayName: "GPT-5.4",
+			contextWindow: 1100000,
+			inputPricePerMToken: 2.5,
+			outputPricePerMToken: 15.0,
+			cacheReadPricePerMToken: 0.25,
+			capabilities: ["function-calling", "vision", "streaming"],
+		},
+		{
+			id: "gpt-5.4-mini",
+			displayName: "GPT-5.4 Mini",
+			contextWindow: 1100000,
+			inputPricePerMToken: 0.75,
+			outputPricePerMToken: 4.5,
+			cacheReadPricePerMToken: 0.075,
+			capabilities: ["function-calling", "streaming"],
+		},
+		{
+			id: "claude-sonnet-4-6",
+			displayName: "Claude Sonnet 4.6",
+			contextWindow: 1000000,
+			inputPricePerMToken: 3.0,
+			outputPricePerMToken: 15.0,
+			cacheReadPricePerMToken: 0.3,
+			cacheCreationPricePerMToken: 3.75,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
+			id: "claude-opus-4-6",
+			displayName: "Claude Opus 4.6",
+			contextWindow: 1000000,
+			inputPricePerMToken: 5.0,
+			outputPricePerMToken: 25.0,
+			cacheReadPricePerMToken: 0.5,
+			cacheCreationPricePerMToken: 6.25,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
+			id: "gemini-2.5-pro",
+			displayName: "Gemini 2.5 Pro",
+			contextWindow: 2000000,
+			inputPricePerMToken: 1.25,
+			outputPricePerMToken: 10.0,
+			cacheReadPricePerMToken: 0.125,
+			cacheCreationPricePerMToken: 1.25,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
+		},
+		{
+			id: "gemini-2.5-flash",
+			displayName: "Gemini 2.5 Flash",
+			contextWindow: 1000000,
+			inputPricePerMToken: 0.3,
+			outputPricePerMToken: 2.5,
+			cacheReadPricePerMToken: 0.03,
+			cacheCreationPricePerMToken: 0.3,
+			capabilities: ["function-calling", "vision", "streaming", "thinking"],
 		},
 	],
 };

@@ -19,19 +19,77 @@ export { createModel as getModelInstance } from "@/lib/platform/providers/create
 
 // ==================== Error Formatting ====================
 
+const AUTH_ERROR_CODES = new Set([
+	"invalid_api_key",
+	"api_key_required",
+	"api_key_expired",
+	"api_key_disabled",
+	"authentication_error",
+]);
+
+const BILLING_ERROR_CODES = new Set([
+	"insufficient_balance",
+	"billing_payment_pending",
+	"insufficient_quota",
+]);
+
+function unwrapStreamError(err: any): {
+	statusCode?: number;
+	errorCode?: string;
+	message?: string;
+} {
+	let statusCode: number | undefined;
+	let errorCode: string | undefined;
+	let message: string | undefined;
+	let cursor = err;
+
+	for (let depth = 0; cursor && typeof cursor === "object" && depth < 5; depth++) {
+		if (statusCode === undefined) {
+			const rawStatus = cursor.statusCode ?? cursor.status;
+			if (typeof rawStatus === "number") {
+				statusCode = rawStatus;
+			}
+		}
+		if (!errorCode) {
+			const rawCode =
+				cursor.data?.error?.code ??
+				cursor.data?.code ??
+				cursor.error?.code ??
+				(typeof cursor.code === "string" ? cursor.code : undefined);
+			if (typeof rawCode === "string" && rawCode.trim()) {
+				errorCode = rawCode.trim().toLowerCase();
+			}
+		}
+		if (typeof cursor.message === "string" && cursor.message) {
+			// Prefer the innermost non-empty message (e.g. RetryError.lastError)
+			message = cursor.message;
+		}
+		cursor = cursor.lastError ?? cursor.cause;
+	}
+
+	return { statusCode, errorCode, message };
+}
+
 export function formatStreamError(e: any): string {
-	if (e?.statusCode === 401 || e?.data?.error?.code === "invalid_api_key") {
+	const { statusCode, errorCode, message } = unwrapStreamError(e);
+
+	if (statusCode === 401 || (errorCode && AUTH_ERROR_CODES.has(errorCode))) {
 		return "Invalid API key. Please check your API key in Chat Settings and Vault.";
-	} else if (e?.statusCode === 429) {
+	} else if (
+		statusCode === 402 ||
+		(errorCode && BILLING_ERROR_CODES.has(errorCode))
+	) {
+		return "Billing or quota limit reached for this provider. Please check your account balance.";
+	} else if (statusCode === 429) {
 		return "Rate limit exceeded. Please wait a moment and try again.";
-	} else if (e?.statusCode === 403) {
+	} else if (statusCode === 403) {
 		return "Access denied. Your API key may not have permission for this model.";
-	} else if (e?.statusCode === 404) {
+	} else if (statusCode === 404 || errorCode === "model_not_found") {
 		return "Model not found. Please check the model name in Chat Settings.";
-	} else if (e?.statusCode >= 500) {
+	} else if (typeof statusCode === "number" && statusCode >= 500) {
 		return "The AI provider is experiencing issues. Please try again later.";
-	} else if (e?.message) {
-		return e.message.replace(/[a-zA-Z0-9_\-:=+/]{30,}/g, "***");
+	} else if (message) {
+		return message.replace(/[a-zA-Z0-9_\-:=+/]{30,}/g, "***");
 	}
 	return "An error occurred while generating the response.";
 }

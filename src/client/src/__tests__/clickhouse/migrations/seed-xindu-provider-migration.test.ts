@@ -1,0 +1,153 @@
+jest.mock("@/lib/db-config", () => ({
+	getDBConfigByIdInternal: jest.fn(),
+	getDBConfigByUser: jest.fn(),
+}));
+jest.mock("@/lib/platform/common", () => ({
+	dataCollector: jest.fn(),
+}));
+jest.mock("@/lib/prisma", () => ({
+	__esModule: true,
+	default: {
+		clickhouseMigrations: {
+			findFirst: jest.fn(),
+			create: jest.fn(),
+		},
+	},
+}));
+jest.mock("@/utils/log", () => ({
+	consoleLog: jest.fn(),
+}));
+
+import { getDBConfigByIdInternal, getDBConfigByUser } from "@/lib/db-config";
+import { dataCollector } from "@/lib/platform/common";
+import prisma from "@/lib/prisma";
+import SeedXinduProviderMigration from "@/clickhouse/migrations/seed-xindu-provider-migration";
+
+describe("SeedXinduProviderMigration", () => {
+	beforeEach(() => {
+		jest.clearAllMocks();
+	});
+
+	it("returns DATABASE_CONFIG_NOT_FOUND when no database config exists", async () => {
+		(getDBConfigByUser as jest.Mock).mockResolvedValue(null);
+		const result = await SeedXinduProviderMigration();
+		expect(result).toHaveProperty("err");
+	});
+
+	it("short-circuits when the migration has already run", async () => {
+		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-1" });
+		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockResolvedValue({
+			id: "mig-1",
+		});
+
+		const result = await SeedXinduProviderMigration("db-1");
+		expect(result).toEqual({ migrationExist: true });
+		expect(dataCollector).not.toHaveBeenCalled();
+	});
+
+	it("seeds Xindu provider metadata, missing models, and records completion", async () => {
+		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-1" });
+		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockResolvedValue(null);
+		(dataCollector as jest.Mock)
+			// 1. existing providers query -> none
+			.mockResolvedValueOnce({ data: [], err: null })
+			// 2. insert provider metadata -> ok
+			.mockResolvedValueOnce({ data: {}, err: null })
+			// 3. existing models query -> one model already customized by user
+			.mockResolvedValueOnce({
+				data: [{ model_id: "deepseek-v3.2" }],
+				err: null,
+			})
+			// 4. insert remaining models -> ok
+			.mockResolvedValueOnce({ data: {}, err: null });
+		(prisma.clickhouseMigrations.create as jest.Mock).mockResolvedValue({
+			id: "mig-new",
+		});
+
+		const result = await SeedXinduProviderMigration("db-1");
+		expect(result).toEqual({ data: "Xindu provider seed successful" });
+		expect(dataCollector).toHaveBeenCalledTimes(4);
+
+		const providerInsert = (dataCollector as jest.Mock).mock.calls[1][0];
+		expect(providerInsert.values[0]).toMatchObject({
+			provider_id: "xindu",
+			display_name: "Xindu",
+			requires_vault: true,
+			is_default: true,
+		});
+
+		const modelsInsert = (dataCollector as jest.Mock).mock.calls[3][0];
+		const insertedIds = modelsInsert.values.map((m: any) => m.model_id);
+		expect(insertedIds).not.toContain("deepseek-v3.2");
+		expect(insertedIds).toEqual([
+			"gpt-5.4",
+			"gpt-5.4-mini",
+			"claude-sonnet-4-6",
+			"claude-opus-4-6",
+			"gemini-2.5-pro",
+			"gemini-2.5-flash",
+		]);
+		expect(prisma.clickhouseMigrations.create).toHaveBeenCalledWith({
+			data: {
+				databaseConfigId: "db-1",
+				clickhouseMigrationId: "seed-xindu-provider",
+			},
+		});
+	});
+
+	it("skips inserts when provider and all models already exist", async () => {
+		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-1" });
+		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockResolvedValue(null);
+		(dataCollector as jest.Mock)
+			.mockResolvedValueOnce({
+				data: [{ provider_id: "xindu" }],
+				err: null,
+			})
+			.mockResolvedValueOnce({
+				data: [
+					{ model_id: "deepseek-v3.2" },
+					{ model_id: "gpt-5.4" },
+					{ model_id: "gpt-5.4-mini" },
+					{ model_id: "claude-sonnet-4-6" },
+					{ model_id: "claude-opus-4-6" },
+					{ model_id: "gemini-2.5-pro" },
+					{ model_id: "gemini-2.5-flash" },
+				],
+				err: null,
+			});
+
+		const result = await SeedXinduProviderMigration("db-1");
+		expect(result).toEqual({ data: "Xindu provider seed successful" });
+		expect(dataCollector).toHaveBeenCalledTimes(2);
+	});
+
+	it("returns OPERATION_FAILED when ClickHouse queries or inserts fail", async () => {
+		const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+		(getDBConfigByIdInternal as jest.Mock).mockResolvedValue({ id: "db-1" });
+		(prisma.clickhouseMigrations.findFirst as jest.Mock).mockResolvedValue(null);
+
+		(dataCollector as jest.Mock).mockResolvedValueOnce({
+			data: null,
+			err: "query err",
+		});
+		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+
+		(dataCollector as jest.Mock)
+			.mockResolvedValueOnce({ data: [], err: null })
+			.mockResolvedValueOnce({ data: null, err: "insert provider err" });
+		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+
+		(dataCollector as jest.Mock)
+			.mockResolvedValueOnce({ data: [{ provider_id: "xindu" }], err: null })
+			.mockResolvedValueOnce({ data: null, err: "model query err" });
+		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+
+		(dataCollector as jest.Mock)
+			.mockResolvedValueOnce({ data: [{ provider_id: "xindu" }], err: null })
+			.mockResolvedValueOnce({ data: [], err: null })
+			.mockResolvedValueOnce({ data: null, err: "model insert err" });
+		expect(await SeedXinduProviderMigration("db-1")).toHaveProperty("err");
+
+		errorSpy.mockRestore();
+	});
+});

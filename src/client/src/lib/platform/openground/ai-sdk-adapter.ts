@@ -48,22 +48,18 @@ export class AISdkAdapter {
 			config.baseUrl
 		);
 
-		// Build options object with only defined values
-		const options: any = {
+		// Build typed AI SDK v6 options (maxOutputTokens replaced v4 maxTokens)
+		const options: Parameters<typeof generateText>[0] = {
 			model: modelInstance,
 			prompt: config.systemPrompt || "",
-		};
-
-		Object.assign(
-			options,
-			samplingFor(modelInstance, {
+			...samplingFor(modelInstance, {
 				temperature: config.temperature,
 				topP: config.topP,
-			})
-		);
-		if (config.maxTokens !== undefined) {
-			options.maxTokens = config.maxTokens;
-		}
+			}),
+			...(config.maxTokens !== undefined
+				? { maxOutputTokens: config.maxTokens }
+				: {}),
+		};
 
 		const result = await generateText(options);
 

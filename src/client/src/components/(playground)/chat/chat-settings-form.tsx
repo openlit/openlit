@@ -10,7 +10,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Loader2, CheckCircle, Info, Settings } from "lucide-react";
+import { Loader2, CheckCircle, Info, Settings, ExternalLink } from "lucide-react";
 import {
 	Tooltip,
 	TooltipContent,
@@ -23,6 +23,7 @@ import {
 	isChatProvider,
 	OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@/constants/chat-providers";
+import { getProviderApiKeyUrl } from "@/lib/platform/providers/default-models";
 import { isChatModel } from "@/lib/platform/providers/model-type";
 
 interface ModelMetadata {
@@ -149,7 +150,9 @@ export default function ChatSettingsForm() {
 		);
 	}
 
-	const selectedProviderName = providers.find((p) => p.providerId === provider)?.displayName;
+	const selectedProviderObj = providers.find((p) => p.providerId === provider);
+	const selectedProviderName = selectedProviderObj?.displayName;
+	const selectedProviderApiKeyUrl = getProviderApiKeyUrl(provider);
 	const selectedModelObj = availableModels.find((md) => md.id === model);
 	const selectedModelName = selectedModelObj?.displayName;
 	const selectedVaultName = vaultSecrets.find((s: any) => s.id === vaultId)?.key;
@@ -253,9 +256,22 @@ export default function ChatSettingsForm() {
 					</div>
 
 					<div className="space-y-2">
-						<label className="text-sm font-medium text-stone-700 dark:text-stone-300">
-							{m.CHAT_SETTINGS_API_KEY_LABEL}
-						</label>
+						<div className="flex items-center justify-between gap-2">
+							<label className="text-sm font-medium text-stone-700 dark:text-stone-300">
+								{m.CHAT_SETTINGS_API_KEY_LABEL}
+							</label>
+							{selectedProviderApiKeyUrl && (
+								<a
+									href={selectedProviderApiKeyUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+								>
+									{m.PROVIDER_GET_API_KEY}
+									<ExternalLink className="h-3 w-3" />
+								</a>
+							)}
+						</div>
 						<Select value={vaultId} onValueChange={setVaultId}>
 							<SelectTrigger className="bg-white dark:bg-stone-900">
 								<SelectValue placeholder={m.CHAT_SETTINGS_API_KEY_PLACEHOLDER} />

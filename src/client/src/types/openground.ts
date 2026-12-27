@@ -62,6 +62,7 @@ export interface ProviderMetadata {
 	};
 	requiresVault: boolean;
 	baseUrl?: string;
+	apiKeyUrl?: string;
 	logoUrl?: string;
 }
 

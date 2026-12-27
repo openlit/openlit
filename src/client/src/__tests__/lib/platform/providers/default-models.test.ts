@@ -1,6 +1,11 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { DEFAULT_MODELS_BY_PROVIDER, DEFAULT_PROVIDERS } from '@/lib/platform/providers/default-models';
+import {
+  DEFAULT_MODELS_BY_PROVIDER,
+  DEFAULT_PROVIDERS,
+  getProviderApiKeyUrl,
+  sanitizeProviderApiKeyUrl,
+} from '@/lib/platform/providers/default-models';
 
 describe('default-models', () => {
   it('exports a non-empty record of providers', () => {
@@ -13,7 +18,7 @@ describe('default-models', () => {
     const expectedProviders = [
       'openai', 'anthropic', 'google', 'mistral', 'groq',
       'perplexity', 'azure', 'cohere', 'together', 'fireworks',
-      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate',
+      'deepseek', 'xai', 'huggingface', 'replicate', 'minimax', 'orcarouter', 'typesafe', 'atlascloud', 'runcrate', 'xindu',
     ];
     for (const provider of expectedProviders) {
       expect(DEFAULT_MODELS_BY_PROVIDER).toHaveProperty(provider);
@@ -214,5 +219,53 @@ describe('default-models', () => {
     expect(
       DEFAULT_MODELS_BY_PROVIDER.atlascloud.find((m) => m.id === 'openai/gpt-4.1-mini')
     ).toMatchObject({ inputPricePerMToken: 0.4, outputPricePerMToken: 1.6 });
+  });
+
+  it('seeds Xindu with verified frontier chat models and pure homepage apiKeyUrl', () => {
+    const provider = DEFAULT_PROVIDERS.find((p) => p.providerId === 'xindu');
+    expect(provider).toEqual(
+      expect.objectContaining({
+        displayName: 'Xindu',
+        requiresVault: true,
+        apiKeyUrl: 'https://xindu.xyz',
+      })
+    );
+
+    const xinduModels = DEFAULT_MODELS_BY_PROVIDER.xindu;
+    expect(xinduModels.map((m) => m.id)).toEqual([
+      'deepseek-v3.2',
+      'gpt-5.4',
+      'gpt-5.4-mini',
+      'claude-sonnet-4-6',
+      'claude-opus-4-6',
+      'gemini-2.5-pro',
+      'gemini-2.5-flash',
+    ]);
+    for (const model of xinduModels) {
+      expect(model.capabilities).toContain('streaming');
+      expect(model.capabilities).toContain('function-calling');
+    }
+  });
+
+  it('validates and resolves provider API key URLs safely', () => {
+    expect(getProviderApiKeyUrl('xindu')).toBe('https://xindu.xyz');
+    expect(getProviderApiKeyUrl('  XINDU ')).toBe('https://xindu.xyz');
+    expect(getProviderApiKeyUrl('xindu', 'https://custom.example.com/keys')).toBe(
+      'https://custom.example.com/keys'
+    );
+    expect(getProviderApiKeyUrl('xindu', 'javascript:alert(1)')).toBe('https://xindu.xyz');
+    expect(getProviderApiKeyUrl('openai-compatible')).toBeNull();
+    expect(getProviderApiKeyUrl('unknown-provider')).toBeNull();
+    expect(getProviderApiKeyUrl(null)).toBeNull();
+
+    expect(sanitizeProviderApiKeyUrl('https://xindu.xyz')).toBe('https://xindu.xyz');
+    expect(sanitizeProviderApiKeyUrl('http://localhost:3000/keys')).toBe(
+      'http://localhost:3000/keys'
+    );
+    expect(sanitizeProviderApiKeyUrl('javascript:alert(1)')).toBeNull();
+    expect(sanitizeProviderApiKeyUrl('data:text/html,hi')).toBeNull();
+    expect(sanitizeProviderApiKeyUrl('not a url')).toBeNull();
+    expect(sanitizeProviderApiKeyUrl('   ')).toBeNull();
+    expect(sanitizeProviderApiKeyUrl(undefined)).toBeNull();
   });
 });
