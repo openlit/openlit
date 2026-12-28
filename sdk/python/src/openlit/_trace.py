@@ -59,24 +59,49 @@ def _running(invocation: SpanInvocation):
         invocation.stop()
 
 
-def _function_of(wrapped: Callable[..., Any]) -> tuple[Any, str]:
-    """Return the function that a callable runs, and a name for its span.
+def _runs(function: Any) -> Any:
+    """Return what a call runs: for an object, the ``__call__`` of its class."""
+    if inspect.isroutine(function) or inspect.isclass(function):
+        return function
+    return type(function).__call__
 
-    A partial or an object with a ``__call__`` has neither a name nor a kind.
+
+def _is_async_or_generator(function: Any) -> bool:
+    function = _runs(function)
+    return (
+        inspect.iscoroutinefunction(function)
+        or inspect.isgeneratorfunction(function)
+        or inspect.isasyncgenfunction(function)
+    )
+
+
+def _function_of(wrapped: Callable[..., Any]) -> Any:
+    """Return the function that tells whether a call is async or a generator.
+
+    That is the first one that is either, below any decorators and partials.
     """
-    function = inspect.unwrap(wrapped)
+    function = inspect.unwrap(wrapped, stop=_is_async_or_generator)
     while isinstance(function, partial):
-        function = inspect.unwrap(function.func)
-    if hasattr(function, "__qualname__"):
-        return function, getattr(wrapped, "__name__", function.__name__)
-    kind = type(function)
-    return inspect.unwrap(kind.__call__), kind.__name__
+        function = inspect.unwrap(function.func, stop=_is_async_or_generator)
+    return _runs(function)
 
 
-def _full_name(function: Any) -> str:
-    module = getattr(function, "__module__", None)
-    name = getattr(function, "__qualname__", type(function).__qualname__)
-    return f"{module}.{name}" if module else name
+def _names_of(wrapped: Callable[..., Any]) -> tuple[str, str]:
+    """Return the name of a callable, and its full name.
+
+    Partials and objects have none, unless a decorator gave them one.
+    """
+    while True:
+        name = getattr(wrapped, "__name__", None)
+        full_name = getattr(wrapped, "__qualname__", None)
+        if name and full_name:
+            module = getattr(wrapped, "__module__", None)
+            return name, f"{module}.{full_name}" if module else full_name
+        if not isinstance(wrapped, partial):
+            kind = type(wrapped)
+            name = f"{kind.__module__}.{kind.__qualname__}.__call__"
+            return kind.__name__, name
+        wrapped = wrapped.func
 
 
 def trace(wrapped: Callable[..., Any]) -> Callable[..., Any]:
@@ -89,9 +114,9 @@ def trace(wrapped: Callable[..., Any]) -> Callable[..., Any]:
     if not callable(wrapped):
         raise TypeError(f"@trace needs a callable, got {type(wrapped).__name__}")
 
-    function, name = _function_of(wrapped)
-    named = wrapped if hasattr(wrapped, "__qualname__") else function
-    attributes = {CODE_FUNCTION_NAME: _full_name(named)}
+    function = _function_of(wrapped)
+    name, full_name = _names_of(wrapped)
+    attributes = {CODE_FUNCTION_NAME: full_name}
 
     def start(args, kwargs):
         invocation = _start(name, attributes)

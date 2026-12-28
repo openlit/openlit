@@ -2,7 +2,7 @@
 
 import json
 from contextlib import asynccontextmanager, contextmanager
-from functools import partial
+from functools import partial, wraps
 
 import pytest
 from opentelemetry import trace as otel
@@ -163,15 +163,49 @@ async def test_async_callables_that_are_not_functions(record):
         """A callable object that yields."""
 
         def __call__(self, limit):
-            yield from range(limit)
+            for number in range(limit):
+                assert _current() == "Count"
+                yield number
 
     assert await openlit.trace(Double())(2) == 4
     assert await openlit.trace(partial(Double(), 3))() == 6
-    assert list(openlit.trace(Count())(2)) == [0, 1]
+    steps = openlit.trace(Count())(2)
+    assert next(steps) == 0
+    assert len(record()) == 2
+    assert list(steps) == [1]
     first, second, third = record()
     assert first.attributes["openlit.function.result"] == "4"
     assert second.attributes["openlit.function.result"] == "6"
     assert "openlit.function.result" not in third.attributes
+
+
+async def test_async_over_a_function_that_is_not(record):
+    """What runs decides how long the span lasts, not what is decorated."""
+
+    def double(value):
+        return value * 2
+
+    @wraps(double)
+    async def later(value):
+        assert _current() == "double"
+        return double(value)
+
+    class Later:
+        """An async callable object with the name of what it decorates."""
+
+        def __init__(self, function):
+            wraps(function)(self)
+
+        async def __call__(self, value):
+            return await later(value)
+
+    assert await openlit.trace(later)(2) == 4
+    assert await openlit.trace(Later(double))(2) == 4
+    assert await openlit.trace(partial(Later(double), 2))() == 4
+    spans = record()
+    assert [span.name for span in spans] == ["double"] * 3
+    results = [span.attributes["openlit.function.result"] for span in spans]
+    assert results == ["4"] * 3
 
 
 def test_generator(record):
