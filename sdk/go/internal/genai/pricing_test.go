@@ -18,15 +18,16 @@ func TestLongContextKeepsUsualCachePrices(t *testing.T) {
 
 	check := func(input int64, want float64) {
 		t.Helper()
+		output, read, write, hour := int64(100), int64(1000), int64(500), int64(250)
 		usage := Usage{
-			Input: &input, Output: new(int64(100)), CacheRead: new(int64(1000)),
-			CacheWrite: new(int64(500)), CacheWriteHour: new(int64(250)),
+			Input: &input, Output: &output, CacheRead: &read,
+			CacheWrite: &write, CacheWriteHour: &hour,
 		}
 		got := prices.Chat(usage, "model")
 		if got == nil {
 			t.Fatal("missing price")
 		}
-		if math.Abs(*got-want) > 1e-9 {
+		if math.IsNaN(*got) || math.Abs(*got-want) > 1e-9 {
 			t.Errorf("%d input tokens: got %v, want %v", input, *got, want)
 		}
 	}

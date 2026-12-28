@@ -51,7 +51,8 @@ func copyRate(rate *float64) *float64 {
 	if rate == nil {
 		return nil
 	}
-	return new(*rate)
+	value := *rate
+	return &value
 }
 
 // PriceTable has the price of each model, by what it makes.
