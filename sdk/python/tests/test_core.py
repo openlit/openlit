@@ -27,7 +27,7 @@ from opentelemetry.util.genai.types import (
 
 import openlit
 from openlit import _redact, _upstream
-from openlit._chat import ChatStream, content_parts, start_chat
+from openlit._chat import ChatStream, content_parts, message_parts, start_chat
 from openlit._database import start_query
 from openlit._integration import Call, Integration, Patch
 from openlit._pricing import Pricing
@@ -338,6 +338,25 @@ def test_parts_we_do_not_know_keep_their_type():
     assert parts[1] == {"type": "_OTHER", "type_original": "hologram"}
     assert parts[2].modality == "audio"
     assert "secret" not in str(parts)
+
+
+def test_refusal_is_recorded_as_the_answer():
+    """A model that declines still gives an answer worth showing."""
+    refusal = "I'm sorry, I can't help with that."
+    # Chat shape: content is null and the text is in `refusal`.
+    parts = message_parts({"role": "assistant", "content": None, "refusal": refusal})
+    assert [part.content for part in parts] == [refusal]
+    # Responses shape: the refusal is a content part of its own.
+    parts = content_parts([{"type": "refusal", "refusal": refusal}])
+    assert [part.content for part in parts] == [refusal]
+    # Streamed: the refusal arrives in pieces, like text does.
+    stream = ChatStream(SimpleNamespace(capture_content=True))
+    stream.add({"choices": [{"delta": {"refusal": "I'm sorry, "}}]})
+    stream.add({"choices": [{"delta": {"refusal": "I can't help with that."}}]})
+    invocation = SimpleNamespace()
+    stream.finish(invocation)
+    (message,) = invocation.output_messages
+    assert [part.content for part in message.parts] == [refusal]
 
 
 def test_metrics_name_the_innermost_agent(telemetry):
