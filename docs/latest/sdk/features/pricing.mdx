@@ -13,7 +13,7 @@ The [default pricing file](https://raw.githubusercontent.com/openlit/openlit/mai
 
 ## Using a Custom Pricing File
 
-Users can provide their own `pricing_json` variable, which can either be a file path or a URL pointing to a custom JSON file. This file should contain pricing details such as the model names and their associated costs in USD per 1000 tokens for chat-based models.
+Users can provide their own `pricing_json` (`pricingJson` in TypeScript, `PricingJSON` in Go), which can either be a file path or a URL pointing to a custom JSON file. This file should contain pricing details such as the model names and their associated costs in USD per 1000 tokens for chat-based models.
 
 **Example Usage:**
 
@@ -29,6 +29,32 @@ Users can provide their own `pricing_json` variable, which can either be a file 
   openlit.init(pricing_json="/path/to/your/local/pricing.json")
   ```
 
+### Prices of a Chat Model
+
+Prices are in USD per 1000 tokens. Only the first two are required:
+
+| Key | Price of |
+|---|---|
+| `promptPrice` | Input tokens |
+| `completionPrice` | Output tokens |
+| `cacheReadPrice` | Input tokens read from the provider's cache |
+| `cacheCreationPrice` | Input tokens written to the cache |
+| `cacheCreation1hPrice` | Input tokens written to the cache for an hour, as Anthropic and Amazon Bedrock report them |
+| `longContext` | The prices above for calls with more input tokens than its `threshold` |
+
+```json
+{
+  "chat": {
+    "my-model": {
+      "promptPrice": 0.001,
+      "completionPrice": 0.005,
+      "cacheReadPrice": 0.0001,
+      "longContext": { "threshold": 200000, "promptPrice": 0.002, "completionPrice": 0.0075, "cacheReadPrice": 0.0002 }
+    }
+  }
+}
+```
+
 ### Important Considerations
 
 1. **JSON Structure**: The custom pricing JSON must follow the same structure as the [default pricing file](https://raw.githubusercontent.com/openlit/openlit/main/assets/pricing.json) provided by OpenLIT. If the structure does not match, OpenLIT will not be able to accurately calculate costs based on the custom pricing file.
@@ -37,9 +63,17 @@ Users can provide their own `pricing_json` variable, which can either be a file 
 
 3. **Updates**: If pricing details change, users need to update their custom JSON file accordingly. If using a URL, ensure that the file at the URL is updated; if using a local file, update the file directly on your system.
 
+## Calls without token counts
+
+Some calls end without token counts from the provider, such as streams that were not asked to include usage or that your app stopped reading. OpenLIT then estimates the tokens from the text of the request and the answer, and prices the call with them. Counts from the provider are never replaced.
+
+The token metrics leave estimates out, as the OpenTelemetry conventions ask. The cost metric includes them.
+
+Expect estimates to be about 10% off on average for OpenAI and Claude models, and more for short texts and some languages. Other models are counted like OpenAI's, which can be further off. Calls with images, audio or files get no estimate, nor do embeddings.
+
 ## Offline fallback for unlisted chat models
 
-By default, the Python SDK records a cost of `0` for any chat model that your pricing file does not list. To price those models anyway, install the optional `pricing` extra:
+OpenLIT records no cost for any model that your pricing file does not list. To price those models anyway in Python, install the optional `pricing` extra:
 
 ```bash
 pip install "openlit[pricing]"

@@ -1,0 +1,171 @@
+[
+  {
+    "name": "plain text is left alone",
+    "input": "What is the basic idea? The bearer of news said 42.",
+    "expected": "What is the basic idea? The bearer of news said 42."
+  },
+  {
+    "name": "email and phone",
+    "input": "mail jane.doe@example.com or call (415) 555-0123",
+    "expected": "mail [REDACTED:email] or call [REDACTED:phone-us]"
+  },
+  {
+    "name": "the longest match names an overlap",
+    "input": {
+      "join": [
+        "sk-ant-",
+        "api03-",
+        "aaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    "expected": "[REDACTED:anthropic-api-key]"
+  },
+  {
+    "name": "aws key",
+    "input": {
+      "join": [
+        "id AKIA",
+        "IOSFODNN7EXAMPLE",
+        " end"
+      ]
+    },
+    "expected": "id [REDACTED:aws-access-key] end"
+  },
+  {
+    "name": "card",
+    "input": "4111 1111 1111 1111",
+    "expected": "[REDACTED:credit-card]"
+  },
+  {
+    "name": "ssn",
+    "input": "ssn 078-05-1120.",
+    "expected": "ssn [REDACTED:ssn]."
+  },
+  {
+    "name": "bearer",
+    "input": "Authorization: Bearer abcdefghijklmnop1234",
+    "expected": "Authorization: [REDACTED:bearer-token]"
+  },
+  {
+    "name": "basic auth",
+    "input": "Basic dXNlcjpwYXNz",
+    "expected": "[REDACTED:basic-auth]"
+  },
+  {
+    "name": "connection string",
+    "input": {
+      "join": [
+        "use postgres",
+        "://u:p@db/x",
+        " now"
+      ]
+    },
+    "expected": "use [REDACTED:connection-string] now"
+  },
+  {
+    "name": "private key",
+    "input": {
+      "join": [
+        "-----BEGIN RSA ",
+        "PRIVATE KEY-----\n",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "\n-----END RSA ",
+        "PRIVATE KEY----- ok"
+      ]
+    },
+    "expected": "[REDACTED:private-key] ok"
+  },
+  {
+    "name": "json text stays valid",
+    "input": "{\"password\": \"hunter2\", \"a\": 1}",
+    "expected": "{\"[REDACTED:env-secret]\", \"a\": 1}"
+  },
+  {
+    "name": "value under a secret key",
+    "input": {
+      "value": {
+        "user": "jo",
+        "apiKey": "x",
+        "auth_token": "y",
+        "max_tokens": 5
+      }
+    },
+    "expected": {
+      "user": "jo",
+      "apiKey": "[REDACTED:secret]",
+      "auth_token": "[REDACTED:secret]",
+      "max_tokens": 5
+    }
+  },
+  {
+    "name": "numbers",
+    "input": {
+      "value": {
+        "phone": 4155550123,
+        "n": 7,
+        "ok": true
+      }
+    },
+    "expected": {
+      "phone": "[REDACTED:phone-us]",
+      "n": 7,
+      "ok": true
+    }
+  },
+  {
+    "name": "message parts keep their ids",
+    "input": {
+      "value": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "type": "tool_call",
+              "id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+              "name": "f",
+              "arguments": {
+                "to": "a@b.co"
+              }
+            },
+            {
+              "type": "blob",
+              "mime_type": "image/png",
+              "content": "4155550123"
+            }
+          ]
+        }
+      ]
+    },
+    "expected": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "type": "tool_call",
+            "id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+            "name": "f",
+            "arguments": {
+              "to": "[REDACTED:email]"
+            }
+          },
+          {
+            "type": "blob",
+            "mime_type": "image/png",
+            "content": "4155550123"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "personal data in an object key",
+    "input": {
+      "value": {
+        "jane@example.com": 1
+      }
+    },
+    "expected": {
+      "[REDACTED:email]": 1
+    }
+  }
+]

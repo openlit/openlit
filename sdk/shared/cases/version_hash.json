@@ -1,0 +1,102 @@
+[
+  {
+    "name": "everything set (computed with openlit 1.45.1)",
+    "input": {
+      "systemInstructions": [
+        {
+          "type": "text",
+          "content": "Be  nice, é"
+        }
+      ],
+      "toolDefinitions": [
+        {
+          "name": "b",
+          "parameters": {
+            "z": 1,
+            "a": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "name": "a",
+          "parameters": null
+        }
+      ],
+      "model": "gpt-4o",
+      "provider": "openai",
+      "temperature": 0.70001,
+      "maxTokens": 100
+    },
+    "expected": "58acf1b7f703bf68"
+  },
+  {
+    "name": "nothing set",
+    "input": {},
+    "expected": "c3ae6278f8e10793"
+  },
+  {
+    "name": "whole numbers",
+    "input": {
+      "model": "m",
+      "temperature": 1.0,
+      "topP": 0.5
+    },
+    "expected": "24b69ff7324dbf45"
+  },
+  {
+    "name": "part keys in any order",
+    "input": {
+      "systemInstructions": [
+        {
+          "z": 1,
+          "content": "Hi 😀\n there",
+          "a": {
+            "y": 1,
+            "b": 2
+          },
+          "type": "text"
+        }
+      ]
+    },
+    "expected": "f5aa9af7e1659b9f"
+  },
+  {
+    "name": "schemas under other names, sorted by code point",
+    "input": {
+      "toolDefinitions": [
+        {
+          "name": "é",
+          "input_schema": {
+            "b": 1
+          }
+        },
+        {
+          "name": "z",
+          "schema": {
+            "a": 0.1
+          }
+        },
+        {
+          "name": "B"
+        }
+      ]
+    },
+    "expected": "5251890b73aa4ed6"
+  },
+  {
+    "name": "whole numbers in a schema",
+    "input": {
+      "toolDefinitions": [
+        {
+          "name": "a",
+          "parameters": {
+            "maximum": 1.0
+          }
+        }
+      ]
+    },
+    "expected": "515b1562e1b03936"
+  }
+]

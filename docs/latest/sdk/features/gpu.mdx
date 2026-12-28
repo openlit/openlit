@@ -131,7 +131,7 @@ GPU monitoring can be implemented in two ways depending on your setup and requir
 | `OPENLIT_COLLECT_SYSTEM_METRICS` | Enable GPU monitoring | `true` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP endpoint URL | `http://127.0.0.1:4318` |
 | `OTEL_SERVICE_NAME` | Service name for telemetry | `my-gpu-app` |
-| `OTEL_DEPLOYMENT_ENVIRONMENT` | Deployment environment | `production` |
+| `OTEL_RESOURCE_ATTRIBUTES` | Resource attributes, such as the deployment environment | `deployment.environment.name=production` |
 
 ---
 

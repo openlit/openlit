@@ -8,17 +8,17 @@ description: "What it takes for an agent to show up on the Agents page - zero co
     The [OpenLIT SDK](/latest/openlit/quickstart-ai-observability) auto-instruments 90+ LLMs, agent frameworks, and vector databases with zero code changes. Any process emitting `gen_ai.*` spans under a given `service.name` shows up as its own row on the Applications tab - there's no separate agent registration step.
   </Step>
   <Step title="(Optional) Tag explicit agent identity and version">
-    By default, OpenLIT infers agent identity from `service.name`. If you want explicit control - for example, multiple agents running in the same service - wrap the relevant code in `agent_context()` and `agent_version_context()`:
+    By default, OpenLIT infers agent identity from `service.name`. If you want explicit control - for example, multiple agents running in the same service - wrap the relevant code in `attributes()` and `agent_version()`:
 
     ```python
     import openlit
 
-    with openlit.agent_context(name="support-agent"):
-        with openlit.agent_version_context(version="v3"):
+    with openlit.attributes({"gen_ai.agent.name": "support-agent"}):
+        with openlit.agent_version("v3"):
             completion = client.chat.completions.create(...)
     ```
 
-    `agent_version_context()` stamps `gen_ai.agent.version` on chat spans inside the block, which powers version grouping. `agent_context()` tags LLM metrics inside the block with `gen_ai.agent.name`, but not spans. The Applications tab splits a service into one row per named agent only when its traces carry two or more distinct `gen_ai.agent.name` values as span or resource attributes. See [Custom Attributes](/latest/sdk/features/custom-attributes#tag-spans-with-agent-identity) for the full API.
+    These stamp `gen_ai.agent.name` and `gen_ai.agent.version` on every span inside the block, and are what power per-agent grouping and version fingerprints when you don't want to rely on inferred grouping from `service.name` alone. The Applications tab splits a service into one row per named agent only when its traces carry two or more distinct `gen_ai.agent.name` values. See [Custom Attributes](/latest/sdk/features/custom-attributes#tag-spans-with-agent-identity) for the full API.
   </Step>
   <Step title="Check the Agents page">
     Once spans land, the agent appears automatically on the Applications tab - refresh the [Agents page](/latest/openlit/observability/agents/overview) after a request or two. No restart or manual sync is needed.
@@ -26,13 +26,3 @@ description: "What it takes for an agent to show up on the Agents page - zero co
 </Steps>
 
 Running Hermes Agent? Install the [OpenLIT plugin for Hermes](/latest/openlit/observability/agents/hermes) instead of instrumenting code.
-
-## Enabling or disabling observability for an agent
-
-Once an agent is discovered, whether LLM Observability and Agent Observability are actively capturing data for it is controlled per-agent from its own [Configuration tab](/latest/openlit/observability/agents/configuration) - not from a setup step here.
-
----
-
-<Card title="Configuration" href="/latest/openlit/observability/agents/configuration" icon='sliders'>
-  Toggle LLM / Agent Observability for an already-discovered agent
-</Card>

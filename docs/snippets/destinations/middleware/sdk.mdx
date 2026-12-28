@@ -10,7 +10,7 @@
 
           openlit.init(
             otlp_endpoint="MW_TARGET",
-            application_name="YOUR_APPLICATION_NAME",
+            service_name="YOUR_APPLICATION_NAME",
             otlp_headers={
                 "Authorization": "MW_API_KEY",
                 "X-Trace-Source": "openlit",
@@ -81,7 +81,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="MW_TARGET"
           export OTEL_EXPORTER_OTLP_HEADERS="Authorization=MW_API_KEY,X-Trace-Source=openlit"
           export OTEL_SERVICE_NAME="YOUR_APPLICATION_NAME"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           
           # Run your application
           openlit-instrument python app.py

@@ -30,7 +30,7 @@
           ```shell
           export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           ```
 
           Replace `http://localhost:4318` with your OpenLIT Platform endpoint.
@@ -63,7 +63,7 @@
           # Set environment variables (takes precedence over CLI args)
           export OTEL_EXPORTER_OTLP_ENDPOINT="YOUR_OPENLIT_PLATFORM_ENDPOINT"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           
           # Run your application
           openlit-instrument python app.py

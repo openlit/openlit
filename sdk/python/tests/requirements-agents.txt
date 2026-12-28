@@ -1,0 +1,4 @@
+# Agent frameworks that still need version 1 of mcp.
+-r requirements-base.txt
+crewai>=1.15.54
+dynamiq>=0.77

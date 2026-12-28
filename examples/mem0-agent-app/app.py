@@ -40,7 +40,7 @@ import openlit
 # stack listening on port 4318).
 openlit.init(
     otlp_endpoint="http://localhost:4318",
-    application_name="mem0-agent-demo",
+    service_name="mem0-agent-demo",
     environment=os.environ.get("OTEL_ENVIRONMENT", "development"),
 )
 

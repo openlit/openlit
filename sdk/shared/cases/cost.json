@@ -1,0 +1,36 @@
+{
+  "prices": {
+    "chat": {
+      "plain": { "promptPrice": 1, "completionPrice": 2 },
+      "cached": {
+        "promptPrice": 1,
+        "completionPrice": 2,
+        "cacheReadPrice": 0.1,
+        "cacheCreationPrice": 1.25,
+        "cacheCreation1hPrice": 2
+      },
+      "long": {
+        "promptPrice": 1,
+        "completionPrice": 2,
+        "cacheReadPrice": 0.1,
+        "longContext": { "threshold": 2000, "promptPrice": 3, "completionPrice": 5, "cacheReadPrice": 0.3 }
+      },
+      "broken": { "promptPrice": 1, "completionPrice": 2, "longContext": { "threshold": "a lot", "promptPrice": 9 } }
+    },
+    "embeddings": { "embed": 0.5 }
+  },
+  "cases": [
+    { "name": "input and output", "operation": "chat", "model": "plain", "input": 3000, "output": 500, "expected": 4 },
+    { "name": "a gateway's prefix", "operation": "chat", "model": "maker/plain", "input": 1000, "expected": 1 },
+    { "name": "cached tokens cost less", "operation": "chat", "model": "cached", "input": 1000, "cacheRead": 600, "cacheWrite": 200, "expected": 0.51 },
+    { "name": "an hour in the cache costs more", "operation": "chat", "model": "cached", "input": 1000, "cacheWrite": 500, "cacheWrite1h": 200, "expected": 1.275 },
+    { "name": "up to the limit of the usual price", "operation": "chat", "model": "long", "input": 2000, "output": 1000, "expected": 4 },
+    { "name": "a long prompt, cached tokens included", "operation": "chat", "model": "long", "input": 3000, "cacheRead": 1000, "output": 1000, "expected": 11.3 },
+    { "name": "a limit that makes no sense", "operation": "chat", "model": "broken", "input": 3000, "expected": 3 },
+    { "name": "no price for cached tokens", "operation": "chat", "model": "plain", "input": 1000, "cacheRead": 600, "expected": 1 },
+    { "name": "unknown model", "operation": "chat", "model": "mystery", "input": 1000, "expected": null },
+    { "name": "no tokens reported", "operation": "chat", "model": "plain", "expected": null },
+    { "name": "embeddings", "operation": "embeddings", "model": "embed", "input": 4000, "expected": 2 },
+    { "name": "agents are never priced", "operation": "invoke_agent", "model": "plain", "input": 1000, "expected": null }
+  ]
+}

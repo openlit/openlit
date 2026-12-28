@@ -1,0 +1,37 @@
+---
+title: "Migrate to Go SDK 0.3"
+sidebarTitle: "Migrate to Go SDK 0.3"
+description: "What changed in version 0.3 of the OpenLIT Go SDK, and how to update your code"
+---
+
+Version 0.3 of the Go SDK is rebuilt to record the same data as version 2 of the Python and TypeScript SDKs. You keep the client of your provider, instead of replacing it with one from OpenLIT, and many more providers are recorded.
+
+<Info>
+Version 0.3 needs Go 1.26 or later. To stay on version 0.2, install `github.com/openlit/openlit/sdk/go@v0.2.0`.
+</Info>
+
+## Update your code
+
+| Version 0.2 | Version 0.3 |
+|-------------|-------------|
+| `instrumentation/openai`, `instrumentation/vllm` | Any OpenAI client, with [`openlit.HTTPClient()`](/latest/sdk/integrations/openai) |
+| `instrumentation/anthropic` | Anthropic's client, with [`openlit.HTTPClient()`](/latest/sdk/integrations/anthropic) |
+| `Config.OtlpEndpoint`, `Config.OtlpHeaders` | `Config.OTLPEndpoint`, `Config.OTLPHeaders` |
+| `Config.ApplicationName` | `Config.ServiceName` |
+| `Config.ServiceVersion` | `Config.ResourceAttributes`, or `OTEL_RESOURCE_ATTRIBUTES=service.version=1.2.3` |
+| `Config.ExtraResourceAttributes` | `Config.ResourceAttributes`, a list of `attribute.KeyValue` |
+| `Config.DisableCaptureMessageContent` | `Config.DisableMessageContent` |
+| `Config.PricingEndpoint`, `Config.PricingInfo` | `Config.PricingJSON`, a file or URL |
+| `Config.DisableTracing` | `OTEL_TRACES_EXPORTER=none` |
+| `Config.TraceExporterTimeout`, `Config.MetricExporterTimeout`, `Config.MetricExportInterval` | `OTEL_EXPORTER_OTLP_TIMEOUT` and `OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds |
+| `Config.DetailedTracing` | Removed |
+| The `semconv` package | Removed. Use [`go.opentelemetry.io/otel/semconv`](https://pkg.go.dev/go.opentelemetry.io/otel/semconv) |
+| `openlit.EvaluateRule()` | Removed. Call the OpenLIT [API](/latest/openlit/developer-resources/api-reference/introduction) |
+
+Without an endpoint, telemetry is now printed to the console, as in the other SDKs. It no longer goes to `http://127.0.0.1:4318`.
+
+What providers have retired is no longer recorded: OpenAI's videos and image variations. Models that nobody serves any more are no longer in the default price list; add them to [your own](/latest/sdk/features/pricing) if you need them.
+
+## Changes to your telemetry
+
+Spans, attributes and metrics have the names that version 2 of the other SDKs use. See [the changes in the Python SDK](/latest/sdk/migrate-python-2#changes-to-your-telemetry).
