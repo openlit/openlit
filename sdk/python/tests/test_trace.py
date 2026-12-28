@@ -2,6 +2,7 @@
 
 import json
 from contextlib import asynccontextmanager, contextmanager
+from functools import partial
 
 import pytest
 from opentelemetry import trace as otel
@@ -116,6 +117,61 @@ def test_the_end_of_an_iterator_is_no_error(record):
 
 def _current():
     return getattr(otel.get_current_span(), "name", None)
+
+
+def test_callables_that_are_not_functions(record):
+    """They have no name of their own, so they get that of what they run."""
+
+    def add(first, second):
+        return first + second
+
+    class Double:
+        """A callable object."""
+
+        def __call__(self, value):
+            return value * 2
+
+    assert openlit.trace(partial(add, 1))(2) == 3
+    assert openlit.trace(partial(partial(add, 1), 2))() == 3
+    assert openlit.trace(Double())(2) == 4
+    assert openlit.trace(partial(Double(), 2))() == 4
+    assert openlit.trace(str.upper)("a") == "A"
+    spans = record()
+    assert [span.name for span in spans] == ["add", "add", "Double", "Double", "upper"]
+    names = [span.attributes["code.function.name"] for span in spans]
+    here = f"{__name__}.test_callables_that_are_not_functions.<locals>"
+    assert names == [
+        f"{here}.add",
+        f"{here}.add",
+        f"{here}.Double.__call__",
+        f"{here}.Double.__call__",
+        "str.upper",
+    ]
+
+
+async def test_async_callables_that_are_not_functions(record):
+    """The span lasts until they are done, and has their result."""
+
+    class Double:
+        """An async callable object."""
+
+        async def __call__(self, value):
+            assert _current() == "Double"
+            return value * 2
+
+    class Count:
+        """A callable object that yields."""
+
+        def __call__(self, limit):
+            yield from range(limit)
+
+    assert await openlit.trace(Double())(2) == 4
+    assert await openlit.trace(partial(Double(), 3))() == 6
+    assert list(openlit.trace(Count())(2)) == [0, 1]
+    first, second, third = record()
+    assert first.attributes["openlit.function.result"] == "4"
+    assert second.attributes["openlit.function.result"] == "6"
+    assert "openlit.function.result" not in third.attributes
 
 
 def test_generator(record):

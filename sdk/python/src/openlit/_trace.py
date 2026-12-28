@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from opentelemetry import trace as otel
@@ -59,23 +59,45 @@ def _running(invocation: SpanInvocation):
         invocation.stop()
 
 
+def _function_of(wrapped: Callable[..., Any]) -> tuple[Any, str]:
+    """Return the function that a callable runs, and a name for its span.
+
+    A partial or an object with a ``__call__`` has neither a name nor a kind.
+    """
+    function = inspect.unwrap(wrapped)
+    while isinstance(function, partial):
+        function = inspect.unwrap(function.func)
+    if hasattr(function, "__qualname__"):
+        return function, getattr(wrapped, "__name__", function.__name__)
+    kind = type(function)
+    return inspect.unwrap(kind.__call__), kind.__name__
+
+
+def _full_name(function: Any) -> str:
+    module = getattr(function, "__module__", None)
+    name = getattr(function, "__qualname__", type(function).__qualname__)
+    return f"{module}.{name}" if module else name
+
+
 def trace(wrapped: Callable[..., Any]) -> Callable[..., Any]:
     """Decorate a function to record each call as a span.
 
     It can be sync or async, and also a generator. Then the span lasts until the
-    generator has finished, and what it yields is not recorded.
+    generator has finished, and what it yields is not recorded. Other callables,
+    such as a ``functools.partial``, are named after the function they run.
     """
     if not callable(wrapped):
         raise TypeError(f"@trace needs a callable, got {type(wrapped).__name__}")
 
+    function, name = _function_of(wrapped)
+    named = wrapped if hasattr(wrapped, "__qualname__") else function
+    attributes = {CODE_FUNCTION_NAME: _full_name(named)}
+
     def start(args, kwargs):
-        name = f"{wrapped.__module__}.{wrapped.__qualname__}"
-        invocation = _start(wrapped.__name__, {CODE_FUNCTION_NAME: name})
+        invocation = _start(name, attributes)
         _set_value(invocation.span, OPENLIT_FUNCTION_ARGS, args)
         _set_value(invocation.span, OPENLIT_FUNCTION_KWARGS, kwargs or None)
         return invocation
-
-    function = inspect.unwrap(wrapped)
 
     if inspect.iscoroutinefunction(function):
 
