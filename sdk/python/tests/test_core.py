@@ -345,9 +345,11 @@ def test_refusal_is_recorded_as_the_answer():
     refusal = "I'm sorry, I can't help with that."
     # Chat shape: content is null and the text is in `refusal`.
     parts = message_parts({"role": "assistant", "content": None, "refusal": refusal})
+    assert len(parts) == 1 and isinstance(parts[0], TextPart)
     assert [part.content for part in parts] == [refusal]
     # Responses shape: the refusal is a content part of its own.
     parts = content_parts([{"type": "refusal", "refusal": refusal}])
+    assert len(parts) == 1 and isinstance(parts[0], TextPart)
     assert [part.content for part in parts] == [refusal]
     # Streamed: the refusal arrives in pieces, like text does.
     stream = ChatStream(SimpleNamespace(capture_content=True))
@@ -356,6 +358,7 @@ def test_refusal_is_recorded_as_the_answer():
     invocation = SimpleNamespace()
     stream.finish(invocation)
     (message,) = invocation.output_messages
+    assert len(message.parts) == 1 and isinstance(message.parts[0], TextPart)
     assert [part.content for part in message.parts] == [refusal]
 
 
