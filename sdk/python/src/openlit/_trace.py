@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from opentelemetry import trace as otel
@@ -59,23 +59,70 @@ def _running(invocation: SpanInvocation):
         invocation.stop()
 
 
+def _runs(function: Any) -> Any:
+    """Return what a call runs: for an object, the ``__call__`` of its class."""
+    if inspect.isroutine(function) or inspect.isclass(function):
+        return function
+    return type(function).__call__
+
+
+def _is_async_or_generator(function: Any) -> bool:
+    function = _runs(function)
+    return (
+        inspect.iscoroutinefunction(function)
+        or inspect.isgeneratorfunction(function)
+        or inspect.isasyncgenfunction(function)
+    )
+
+
+def _function_of(wrapped: Callable[..., Any]) -> Any:
+    """Return the function that tells whether a call is async or a generator.
+
+    That is the first one that is either, below any decorators and partials.
+    """
+    function = inspect.unwrap(wrapped, stop=_is_async_or_generator)
+    while isinstance(function, partial):
+        function = inspect.unwrap(function.func, stop=_is_async_or_generator)
+    return _runs(function)
+
+
+def _names_of(wrapped: Callable[..., Any]) -> tuple[str, str]:
+    """Return the name of a callable, and its full name.
+
+    Partials and objects have none, unless a decorator gave them one.
+    """
+    while True:
+        name = getattr(wrapped, "__name__", None)
+        full_name = getattr(wrapped, "__qualname__", None)
+        if name and full_name:
+            module = getattr(wrapped, "__module__", None)
+            return name, f"{module}.{full_name}" if module else full_name
+        if not isinstance(wrapped, partial):
+            kind = type(wrapped)
+            name = f"{kind.__module__}.{kind.__qualname__}.__call__"
+            return kind.__name__, name
+        wrapped = wrapped.func
+
+
 def trace(wrapped: Callable[..., Any]) -> Callable[..., Any]:
     """Decorate a function to record each call as a span.
 
     It can be sync or async, and also a generator. Then the span lasts until the
-    generator has finished, and what it yields is not recorded.
+    generator has finished, and what it yields is not recorded. Other callables,
+    such as a ``functools.partial``, are named after the function they run.
     """
     if not callable(wrapped):
         raise TypeError(f"@trace needs a callable, got {type(wrapped).__name__}")
 
+    function = _function_of(wrapped)
+    name, full_name = _names_of(wrapped)
+    attributes = {CODE_FUNCTION_NAME: full_name}
+
     def start(args, kwargs):
-        name = f"{wrapped.__module__}.{wrapped.__qualname__}"
-        invocation = _start(wrapped.__name__, {CODE_FUNCTION_NAME: name})
+        invocation = _start(name, attributes)
         _set_value(invocation.span, OPENLIT_FUNCTION_ARGS, args)
         _set_value(invocation.span, OPENLIT_FUNCTION_KWARGS, kwargs or None)
         return invocation
-
-    function = inspect.unwrap(wrapped)
 
     if inspect.iscoroutinefunction(function):
 
