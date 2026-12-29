@@ -334,7 +334,8 @@ export class ChatStream implements StreamReader<Inference> {
   add(chunk: any): boolean {
     let hasOutput = false;
     for (const key of ['id', 'model', 'service_tier']) this.response[key] ??= chunk?.[key];
-    this.response.usage = chunk?.usage ?? this.response.usage;
+    // Groq's streams have it under a key of their own.
+    this.response.usage = chunk?.usage ?? this.response.usage ?? chunk?.x_groq?.usage;
     for (const choice of chunk?.choices ?? []) {
       const index = choice?.index ?? 0;
       const state: StreamedChoice = this.choices.get(index) ?? {

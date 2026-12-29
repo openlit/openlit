@@ -86,6 +86,27 @@ def test_stream_is_put_back_together(client, telemetry):
     assert span.attributes["gen_ai.response.time_to_first_chunk"] > 0
 
 
+def test_stream_usage_under_its_own_key(client, telemetry, server):
+    """Groq's streams have the token counts under ``x_groq``."""
+
+    def reply(path, body):
+        first, *chunks, last = completion(path, body)
+        first["x_groq"] = {"id": "req_1"}
+        last["x_groq"] = {"id": "req_1", "usage": last.pop("usage")}
+        return [first, *chunks, last]
+
+    server.reply = reply
+    list(
+        client.chat.completions.create(
+            model="priced-model", messages=MESSAGES, stream=True
+        )
+    )
+    (span,) = telemetry.spans()
+    assert span.attributes["gen_ai.usage.input_tokens"] == 1000
+    assert span.attributes["gen_ai.usage.output_tokens"] == 100
+    assert span.attributes["gen_ai.usage.cost"] == pytest.approx(1.2)
+
+
 def test_closing_a_stream_early_ends_its_span(client, telemetry):
     """A consumer that stops reading still leaves a finished span."""
     with client.chat.completions.create(
