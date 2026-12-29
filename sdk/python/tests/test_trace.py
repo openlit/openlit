@@ -86,6 +86,8 @@ def test_callables_without_dunder_names(record):
         return a + b
 
     class Adder:
+        """A callable created from an instance."""
+
         def __call__(self, a, b):
             return a + b
 
