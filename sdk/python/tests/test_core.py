@@ -27,7 +27,7 @@ from opentelemetry.util.genai.types import (
 
 import openlit
 from openlit import _redact, _upstream
-from openlit._chat import ChatStream, content_parts, start_chat
+from openlit._chat import ChatStream, content_parts, message_parts, start_chat
 from openlit._database import start_query
 from openlit._integration import Call, Integration, Patch
 from openlit._pricing import Pricing
@@ -338,6 +338,25 @@ def test_parts_we_do_not_know_keep_their_type():
     assert parts[1] == {"type": "_OTHER", "type_original": "hologram"}
     assert parts[2].modality == "audio"
     assert "secret" not in str(parts)
+
+
+def test_a_refusal_is_the_answer():
+    """A model that declines leaves the content empty and says why beside it."""
+    sorry = "I can't help with that."
+    whole = message_parts({"role": "assistant", "content": None, "refusal": sorry})
+    assert whole == [TextPart(sorry)]
+    # The Responses API has it as a part of the content.
+    assert content_parts([{"type": "refusal", "refusal": sorry}]) == [TextPart(sorry)]
+
+    stream = ChatStream(SimpleNamespace(capture_content=True))
+    for piece in ("I can't ", "help with that."):
+        stream.add({"choices": [{"delta": {"content": None, "refusal": piece}}]})
+    stream.add({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+    invocation = SimpleNamespace()
+    stream.finish(invocation)
+    assert invocation.output_messages == [
+        OutputMessage("assistant", [TextPart(sorry)], "stop")
+    ]
 
 
 def test_metrics_name_the_innermost_agent(telemetry):
