@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from functools import wraps
+from functools import partial, wraps
 from typing import Any
 
 from opentelemetry import trace as otel
@@ -59,6 +59,16 @@ def _running(invocation: SpanInvocation):
         invocation.stop()
 
 
+def _names(wrapped: Any) -> tuple[str, str]:
+    target = wrapped
+    while isinstance(target, partial):
+        target = target.func
+    name = getattr(target, "__name__", None) or type(target).__name__
+    module = getattr(target, "__module__", None)
+    qualname = getattr(target, "__qualname__", name)
+    return name, f"{module}.{qualname}" if module else qualname
+
+
 def trace(wrapped: Callable[..., Any]) -> Callable[..., Any]:
     """Decorate a function to record each call as a span.
 
@@ -69,8 +79,8 @@ def trace(wrapped: Callable[..., Any]) -> Callable[..., Any]:
         raise TypeError(f"@trace needs a callable, got {type(wrapped).__name__}")
 
     def start(args, kwargs):
-        name = f"{wrapped.__module__}.{wrapped.__qualname__}"
-        invocation = _start(wrapped.__name__, {CODE_FUNCTION_NAME: name})
+        name, full_name = _names(wrapped)
+        invocation = _start(name, {CODE_FUNCTION_NAME: full_name})
         _set_value(invocation.span, OPENLIT_FUNCTION_ARGS, args)
         _set_value(invocation.span, OPENLIT_FUNCTION_KWARGS, kwargs or None)
         return invocation

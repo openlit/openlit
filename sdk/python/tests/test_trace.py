@@ -1,5 +1,6 @@
 """``openlit.trace`` and ``openlit.start_trace``, for the app's own functions."""
 
+import functools
 import json
 from contextlib import asynccontextmanager, contextmanager
 
@@ -76,6 +77,28 @@ def test_values_that_cannot_be_recorded(record):
     assert "openlit.function.args" not in first.attributes
     assert second.attributes["openlit.function.args"] == "({(1, 2): 'a'},)"
     assert third.attributes["openlit.function.args"] == "([[...]],)"
+
+
+def test_callables_without_dunder_names(record):
+    """Partials, callable objects and builtins are traced like any function."""
+
+    def add(a, b):
+        return a + b
+
+    class Adder:
+        """A callable created from an instance."""
+
+        def __call__(self, a, b):
+            return a + b
+
+    assert openlit.trace(functools.partial(add, 1))(2) == 3
+    assert openlit.trace(Adder())(1, 2) == 3
+    assert openlit.trace(str.upper)("ab") == "AB"
+
+    partial_span, object_span, builtin_span = record()
+    assert partial_span.name == "add"
+    assert object_span.name == "Adder"
+    assert builtin_span.name == "upper"
 
 
 async def test_errors_have_a_type(record):
