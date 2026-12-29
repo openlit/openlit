@@ -32,6 +32,28 @@
     "expected": "id [REDACTED:aws-access-key] end"
   },
   {
+    "name": "aws key after an equals sign",
+    "input": {
+      "join": [
+        "AWS_ACCESS_KEY_ID=AKIA",
+        "IOSFODNN7EXAMPLE",
+        " end"
+      ]
+    },
+    "expected": "AWS_ACCESS_KEY_ID=[REDACTED:aws-access-key] end"
+  },
+  {
+    "name": "aws key in a query parameter",
+    "input": {
+      "join": [
+        "?access_key=AKIA",
+        "IOSFODNN7EXAMPLE",
+        "&x=1"
+      ]
+    },
+    "expected": "?access_key=[REDACTED:aws-access-key]&x=1"
+  },
+  {
     "name": "card",
     "input": "4111 1111 1111 1111",
     "expected": "[REDACTED:credit-card]"
