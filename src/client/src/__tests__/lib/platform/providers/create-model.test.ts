@@ -76,6 +76,11 @@ describe('createModel', () => {
     expect(createOpenAI).toHaveBeenCalledWith(
       expect.objectContaining({ baseURL: 'https://api.runcrate.ai/v1' })
     );
+    const xinduModel = createModel('xindu', 'xd_test_key', 'deepseek-v3.2');
+    expect(xinduModel).toMatchObject({ api: 'chat', model: 'deepseek-v3.2' });
+    expect(createOpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ baseURL: 'https://xindu.xyz/v1', apiKey: 'xd_test_key' })
+    );
   });
 
   it('never redirects a vendor provider to a supplied base URL', () => {
@@ -93,9 +98,18 @@ describe('createModel', () => {
     });
   });
 
-  it('always passes a string key so the SDK cannot fall back to OPENAI_API_KEY', () => {
+  it('always passes a string key so the SDK cannot fall back to ambient env keys', () => {
     createModel(OPENAI_COMPATIBLE_PROVIDER_ID, undefined as unknown as string, 'llama3', 'https://llm.example.com/v1');
     expect(createOpenAI).toHaveBeenCalledWith(expect.objectContaining({ apiKey: '' }));
+
+    createModel('xindu', undefined as unknown as string, 'deepseek-v3.2');
+    expect(createOpenAI).toHaveBeenCalledWith({
+      baseURL: 'https://xindu.xyz/v1',
+      apiKey: '',
+    });
+
+    createModel('google', null as unknown as string, 'gemini-2.5-flash');
+    expect(createGoogleGenerativeAI).toHaveBeenCalledWith({ apiKey: '' });
   });
 
   it('requires a base URL for the OpenAI-compatible provider', () => {

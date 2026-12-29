@@ -158,13 +158,15 @@ async function evaluateProvider(
 
 		const responseTime = (Date.now() - startTime) / 1000;
 
-		// Calculate cost
+		// Calculate cost (including cached prompt token discounts when reported)
 		const cost = await calculateCost(
 			provider,
 			model,
 			result.usage.promptTokens,
 			result.usage.completionTokens,
-			databaseConfigId
+			databaseConfigId,
+			result.usage.cacheReadTokens ?? 0,
+			result.usage.cacheCreationTokens ?? 0
 		);
 
 		return {

@@ -1,3 +1,5 @@
+import getMessage from "@/constants/messages";
+
 type SvgProps = { className?: string };
 
 export function OpenAISvg({ className }: SvgProps) {
@@ -462,6 +464,30 @@ export function RuncrateSvg({ className }: SvgProps) {
 	);
 }
 
+/**
+ * Xindu gate-and-star brand mark: uses currentColor for the gate panels and
+ * star cutout so it reads cleanly in light and dark themes, paired with the
+ * signature orange window accent.
+ */
+export function XinduSvg({ className }: SvgProps) {
+	return (
+		<svg
+			role="img"
+			aria-label={getMessage().PROVIDER_ICON_XINDU}
+			viewBox="0 0 36 36"
+			xmlns="http://www.w3.org/2000/svg"
+			className={className}
+		>
+			<path
+				fill="currentColor"
+				fillRule="evenodd"
+				d="M7.6 2 19.4 5.8v10.3c-4.7 1.8-8.7 4.3-11.8 7.4ZM22.2 5.9 31 2v31.4l-9.75-4.15v-4.3C18.5 27.6 16.7 30.7 15.6 34H5C10.6 23.3 19.8 16.8 29.4 14.1c-2.6 0-5.1.3-7.2 1ZM21.1 19.5q.35 2.4 2.75 2.75-2.4.35-2.75 2.75-.35-2.4-2.75-2.75 2.4-.35 2.75-2.75ZM22.2 5.9l4.1 2.2v6.15q-2.1.2-4.1.85Z"
+			/>
+			<path d="M22.2 5.9l4.1 2.2v6.15q-2.1.2-4.1.85Z" fill="#F26322" />
+		</svg>
+	);
+}
+
 const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	openai: OpenAISvg,
 	anthropic: AnthropicSvg,
@@ -472,6 +498,7 @@ const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	orcarouter: OrcaRouterSvg,
 	atlascloud: AtlasCloudSvg,
 	runcrate: RuncrateSvg,
+	xindu: XinduSvg,
 	azure_openai: AzureSvg,
 	azure_inference: AzureSvg,
 	bedrock: BedrockSvg,

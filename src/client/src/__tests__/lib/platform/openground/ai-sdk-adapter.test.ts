@@ -72,3 +72,73 @@ it('routes Runcrate through the OpenAI-compatible endpoint', async () => {
     apiKey: 'key',
   });
 });
+
+it('routes Xindu through its OpenAI-compatible chat completions endpoint and preserves cache token usage', async () => {
+  const model = {};
+  const chat = jest.fn(() => model);
+  (createOpenAI as jest.Mock).mockReturnValue(Object.assign(jest.fn(), { chat }));
+  (generateText as jest.Mock).mockResolvedValue({
+    text: 'xindu response',
+    usage: {
+      inputTokens: 120,
+      outputTokens: 8,
+      inputTokenDetails: { cacheReadTokens: 80, cacheWriteTokens: 10 },
+    },
+    finishReason: 'stop',
+  });
+
+  const result = await AISdkAdapter.generateCompletion({
+    provider: 'xindu',
+    model: 'deepseek-v3.2',
+    apiKey: 'xd-test-key',
+  });
+
+  expect(createOpenAI).toHaveBeenCalledWith({
+    baseURL: 'https://xindu.xyz/v1',
+    apiKey: 'xd-test-key',
+  });
+  expect(chat).toHaveBeenCalledWith('deepseek-v3.2');
+  expect(result).toEqual({
+    text: 'xindu response',
+    usage: {
+      promptTokens: 120,
+      completionTokens: 8,
+      totalTokens: 128,
+      cacheReadTokens: 80,
+      cacheCreationTokens: 10,
+    },
+    finishReason: 'stop',
+    model: 'xindu/deepseek-v3.2',
+  });
+});
+
+it('forwards config.maxTokens as AI SDK v6 maxOutputTokens', async () => {
+  const model = { modelId: 'gpt-5.4' };
+  const chat = jest.fn(() => model);
+  (createOpenAI as jest.Mock).mockReturnValue(Object.assign(jest.fn(), { chat }));
+  (generateText as jest.Mock).mockResolvedValue({
+    text: 'bounded',
+    usage: { inputTokens: 5, outputTokens: 10 },
+    finishReason: 'stop',
+  });
+
+  await AISdkAdapter.generateCompletion({
+    provider: 'xindu',
+    model: 'gpt-5.4',
+    apiKey: 'xd-test-key',
+    systemPrompt: 'Say hi',
+    temperature: 0.4,
+    topP: 0.9,
+    maxTokens: 512,
+  });
+
+  expect(generateText).toHaveBeenCalledWith({
+    model,
+    prompt: 'Say hi',
+    temperature: 0.4,
+    topP: 0.9,
+    maxOutputTokens: 512,
+  });
+  const callArgs = (generateText as jest.Mock).mock.calls[0][0];
+  expect(callArgs).not.toHaveProperty('maxTokens');
+});

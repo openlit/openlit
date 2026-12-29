@@ -20,12 +20,14 @@ import {
 import { useRootStore } from "@/store";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { KeyIcon, CheckCircle2Icon } from "lucide-react";
+import { KeyIcon, CheckCircle2Icon, ExternalLinkIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import useFetchWrapper from "@/utils/hooks/useFetchWrapper";
 import SecretForm from "@/components/(playground)/vault/form";
 import getMessage from "@/constants/messages";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@/constants/chat-providers";
+import PROVIDER_ICON_MAP, { ProviderIcon } from "@/components/svg/providers";
+import { getProviderApiKeyUrl } from "@/lib/platform/providers/default-models";
 import { consoleLog } from "@/utils/log";
 
 interface ProviderConfigDialogProps {
@@ -140,6 +142,8 @@ export default function ProviderConfigDialog({
 
 	const isUpdating = existingConfig && Array.isArray(existingConfig) &&
 		existingConfig.some((c: any) => c.provider === providerId);
+	const apiKeyUrl = getProviderApiKeyUrl(provider.providerId);
+	const hasBrandIcon = Boolean(PROVIDER_ICON_MAP[provider.providerId.toLowerCase()]);
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -147,7 +151,11 @@ export default function ProviderConfigDialog({
 				<DialogHeader>
 					<DialogTitle className="flex items-center gap-2">
 						<div className="flex h-8 w-8 items-center justify-center rounded-md bg-stone-100 text-sm font-semibold text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-							{provider.displayName.charAt(0)}
+							{hasBrandIcon ? (
+								<ProviderIcon provider={provider.providerId} className="h-5 w-5" />
+							) : (
+								provider.displayName.charAt(0)
+							)}
 						</div>
 						{isUpdating ? getMessage().OPENGROUND_UPDATE : getMessage().CONFIGURE} {provider.displayName}
 					</DialogTitle>
@@ -159,10 +167,23 @@ export default function ProviderConfigDialog({
 				<div className="space-y-4 py-4">
 					{/* Vault Secret Selection */}
 					<div className="space-y-2">
-						<Label htmlFor="vault-secret" className="flex items-center gap-2">
-							<KeyIcon className="h-4 w-4" />
-							{getMessage().OPENGROUND_API_KEY_FROM_VAULT}
-						</Label>
+						<div className="flex items-center justify-between gap-2">
+							<Label htmlFor="vault-secret" className="flex items-center gap-2">
+								<KeyIcon className="h-4 w-4" />
+								{getMessage().OPENGROUND_API_KEY_FROM_VAULT}
+							</Label>
+							{apiKeyUrl && (
+								<a
+									href={apiKeyUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+								>
+									{getMessage().PROVIDER_GET_API_KEY}
+									<ExternalLinkIcon className="h-3 w-3" />
+								</a>
+							)}
+						</div>
 						<Select
 							value={selectedVaultId}
 							onValueChange={setSelectedVaultId}

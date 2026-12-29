@@ -19,6 +19,8 @@ export interface GenerationResult {
 		promptTokens: number;
 		completionTokens: number;
 		totalTokens: number;
+		cacheReadTokens?: number;
+		cacheCreationTokens?: number;
 	};
 	finishReason: string;
 	model: string;
@@ -48,28 +50,30 @@ export class AISdkAdapter {
 			config.baseUrl
 		);
 
-		// Build options object with only defined values
-		const options: any = {
+		// Build typed AI SDK v6 options (maxOutputTokens replaced v4 maxTokens)
+		const options: Parameters<typeof generateText>[0] = {
 			model: modelInstance,
 			prompt: config.systemPrompt || "",
-		};
-
-		Object.assign(
-			options,
-			samplingFor(modelInstance, {
+			...samplingFor(modelInstance, {
 				temperature: config.temperature,
 				topP: config.topP,
-			})
-		);
-		if (config.maxTokens !== undefined) {
-			options.maxTokens = config.maxTokens;
-		}
+			}),
+			...(config.maxTokens !== undefined
+				? { maxOutputTokens: config.maxTokens }
+				: {}),
+		};
 
 		const result = await generateText(options);
 
 		// Vercel AI SDK uses inputTokens/outputTokens (not promptTokens/completionTokens)
 		const promptTokens = result.usage?.inputTokens ?? (result.usage as any)?.promptTokens ?? 0;
 		const completionTokens = result.usage?.outputTokens ?? (result.usage as any)?.completionTokens ?? 0;
+		const cacheReadTokens =
+			(result.usage as any)?.inputTokenDetails?.cacheReadTokens ??
+			result.usage?.cachedInputTokens ??
+			0;
+		const cacheCreationTokens =
+			(result.usage as any)?.inputTokenDetails?.cacheWriteTokens ?? 0;
 
 		return {
 			text: result.text,
@@ -77,6 +81,8 @@ export class AISdkAdapter {
 				promptTokens,
 				completionTokens,
 				totalTokens: promptTokens + completionTokens,
+				...(cacheReadTokens > 0 ? { cacheReadTokens } : {}),
+				...(cacheCreationTokens > 0 ? { cacheCreationTokens } : {}),
 			},
 			finishReason: result.finishReason,
 			model: `${config.provider}/${config.model}`,

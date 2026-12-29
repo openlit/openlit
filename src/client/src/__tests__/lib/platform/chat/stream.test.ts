@@ -128,6 +128,65 @@ describe('formatStreamError', () => {
   it('returns generic message for unknown errors', () => {
     expect(formatStreamError({})).toContain('An error occurred');
   });
+
+  it('unwraps AI SDK RetryError lastError and nested cause status codes', () => {
+    expect(
+      formatStreamError({
+        name: 'AI_RetryError',
+        message: 'Failed after 3 attempts. Last error: Too Many Requests',
+        lastError: { statusCode: 429, message: 'Too Many Requests' },
+      })
+    ).toContain('Rate limit');
+
+    expect(
+      formatStreamError({
+        name: 'AI_RetryError',
+        message: 'Failed after 3 attempts',
+        lastError: { statusCode: 503, message: 'Service Unavailable' },
+      })
+    ).toContain('provider is experiencing issues');
+
+    expect(
+      formatStreamError({
+        message: 'Wrapper error',
+        cause: { status: 401 },
+      })
+    ).toContain('Invalid API key');
+  });
+
+  it('recognizes uppercase and top-level gateway error codes and 402 billing limits', () => {
+    expect(
+      formatStreamError({ data: { code: 'INVALID_API_KEY', message: 'Bad key' } })
+    ).toContain('Invalid API key');
+    expect(
+      formatStreamError({ error: { code: 'API_KEY_EXPIRED' } })
+    ).toContain('Invalid API key');
+    expect(
+      formatStreamError({ data: { error: { code: 'MODEL_NOT_FOUND' } } })
+    ).toContain('Model not found');
+    expect(formatStreamError({ statusCode: 402 })).toContain('Billing or quota limit');
+    expect(
+      formatStreamError({ data: { code: 'INSUFFICIENT_BALANCE' } })
+    ).toContain('Billing or quota limit');
+  });
+
+  it('extracts status codes nested inside error or data.error envelopes and never leaks unclassified nested secrets', () => {
+    expect(
+      formatStreamError({ error: { status: 429, message: 'Gateway rate limit' } })
+    ).toContain('Rate limit');
+    expect(
+      formatStreamError({ data: { error: { statusCode: 402, message: 'Balance exhausted' } } })
+    ).toContain('Billing or quota limit');
+
+    const nestedSecretError = {
+      name: 'AI_RetryError',
+      message: 'Failed after 3 attempts: sk-short12345',
+      lastError: { message: 'Upstream rejected token sk-short12345' },
+    };
+    const formatted = formatStreamError(nestedSecretError);
+    expect(formatted).toBe('An error occurred while generating the response.');
+    expect(formatted).not.toContain('sk-short12345');
+  });
 });
 
 describe('buildConversationMessages', () => {

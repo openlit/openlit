@@ -31,6 +31,17 @@ describe("ProviderIcon", () => {
 		).toBe(true);
 	});
 
+	it("renders the vector Xindu mark for the xindu provider (case-insensitive)", () => {
+		const { container } = render(<ProviderIcon provider="Xindu" className="w-5 h-5" />);
+		const svg = container.querySelector("svg");
+		expect(svg).not.toBeNull();
+		expect(svg?.getAttribute("aria-label")).toBe("Xindu");
+		const paths = container.querySelectorAll("path");
+		expect(paths).toHaveLength(2);
+		expect(paths[0]?.getAttribute("fill")).toBe("currentColor");
+		expect(paths[1]?.getAttribute("fill")).toBe("#F26322");
+	});
+
 	it("still renders nothing for unknown providers", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();

@@ -10,6 +10,7 @@ import ProviderConfigDialog from "./provider-config-dialog";
 import useFetchWrapper from "@/utils/hooks/useFetchWrapper";
 import { toast } from "sonner";
 import getMessage from "@/constants/messages";
+import PROVIDER_ICON_MAP, { ProviderIcon } from "@/components/svg/providers";
 
 export default function DynamicProviderGrid() {
 	const availableProviders = useRootStore((state) => state.openground.availableProviders);
@@ -143,7 +144,11 @@ export default function DynamicProviderGrid() {
 												: "bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300"
 												}`}
 										>
-											{provider.displayName.charAt(0)}
+											{PROVIDER_ICON_MAP[provider.providerId.toLowerCase()] ? (
+												<ProviderIcon provider={provider.providerId} className="h-5 w-5" />
+											) : (
+												provider.displayName.charAt(0)
+											)}
 										</div>
 										<div className="space-y-0.5">
 											<p className="text-sm font-medium text-stone-900 dark:text-stone-100">
