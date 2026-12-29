@@ -16,7 +16,7 @@
     },
     {
       "label": "aws-access-key",
-      "regex": "(?<![A-Za-z0-9/+=])AKIA[0-9A-Z]{16}(?![A-Za-z0-9/+=])",
+      "regex": "(?<![A-Za-z0-9/+])AKIA[0-9A-Z]{16}(?![A-Za-z0-9/+=])",
       "needles": [
         "AKIA"
       ]
