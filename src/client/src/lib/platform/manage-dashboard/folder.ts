@@ -7,6 +7,7 @@ import {
 import Sanitizer from "@/utils/sanitizer";
 import getMessage from "@/constants/messages";
 import { jsonStringify } from "@/utils/json";
+import { escapeSingleQuotes } from "@/helpers/server/widget";
 
 export function getFolderById(id: string) {
 	const query = `
@@ -54,7 +55,7 @@ export async function updateFolder(folder: Folder) {
 		sanitizedFolder.description &&
 			`description = '${sanitizedFolder.description}'`,
 		`parent_id = '${sanitizedFolder.parentId}'`,
-		sanitizedFolder.tags && `tags = '${jsonStringify(sanitizedFolder.tags)}'`,
+		sanitizedFolder.tags && `tags = '${escapeSingleQuotes(jsonStringify(sanitizedFolder.tags))}'`,
 		`updated_at = NOW()`,
 	];
 

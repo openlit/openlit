@@ -128,6 +128,36 @@ describe("runWidgetQuery", () => {
 		expect(dataCollector).toHaveBeenCalledTimes(1);
 	});
 
+	it("rejects reads of the secrets vault table", async () => {
+		(dataCollector as jest.Mock).mockResolvedValueOnce({
+			data: [{ id: "w1", config: JSON.stringify({ query: "SELECT 1" }) }],
+			err: null,
+		});
+
+		const result = await runWidgetQuery("w1", {
+			userQuery: "SELECT key, value FROM openlit_vault",
+			filter: {} as any,
+		});
+
+		expect(result).toEqual({ err: "Access to this table is not allowed" });
+		expect(dataCollector).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects backtick-quoted reads of the secrets vault table", async () => {
+		(dataCollector as jest.Mock).mockResolvedValueOnce({
+			data: [{ id: "w1", config: JSON.stringify({ query: "SELECT 1" }) }],
+			err: null,
+		});
+
+		const result = await runWidgetQuery("w1", {
+			userQuery: "SELECT value FROM `openlit_vault`",
+			filter: {} as any,
+		});
+
+		expect(result).toEqual({ err: "Access to this table is not allowed" });
+		expect(dataCollector).toHaveBeenCalledTimes(1);
+	});
+
 	it("validates the rendered query after Mustache expansion", async () => {
 		(dataCollector as jest.Mock).mockResolvedValueOnce({
 			data: [{ id: "w1", config: JSON.stringify({ query: "SELECT 1" }) }],

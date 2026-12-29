@@ -13,6 +13,7 @@ import {
 	YAxis,
 } from "recharts";
 import useFetchWrapper from "@/utils/hooks/useFetchWrapper";
+import { safeInternalPath } from "@/utils/safe-path";
 import { getFilterDetails } from "@/selectors/filter";
 import { useRootStore } from "@/store";
 import DetailShell from "./detail-shell";
@@ -151,7 +152,7 @@ export function MetricDetailView({
 	);
 
 	const goBack = () => {
-		router.push(from || "/telemetry?tab=metrics");
+		router.push(safeInternalPath(from, "/telemetry?tab=metrics"));
 	};
 
 	return (

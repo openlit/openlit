@@ -57,8 +57,24 @@ describe('validateSQL', () => {
     expect(result.error).toContain('not allowed');
   });
 
+  it('rejects backtick-quoted non-allowed tables (backtick bypass fix)', () => {
+    const result = validateSQL('SELECT * FROM `openlit_vault` LIMIT 10');
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('not allowed');
+  });
+
+  it('rejects db-qualified non-allowed tables', () => {
+    const result = validateSQL('SELECT * FROM openlit.openlit_vault LIMIT 10');
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain('not allowed');
+  });
+
   it('allows otel_traces', () => {
     expect(validateSQL('SELECT * FROM otel_traces LIMIT 10').valid).toBe(true);
+  });
+
+  it('allows otel_logs', () => {
+    expect(validateSQL('SELECT * FROM otel_logs LIMIT 10').valid).toBe(true);
   });
 
   it('allows otel_metrics_gauge', () => {
