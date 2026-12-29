@@ -169,7 +169,7 @@ class _Loop:
         if results and not self._tools:
             self._begin_chat([InputMessage("tool", parts)] if parts else [])
 
-    def end(self, error: Error | None = None) -> None:
+    def end(self, error: Error | BaseException | None = None) -> None:
         """End what is still open, then the agent itself."""
         if self._last is not None:
             self._end_chat()
@@ -308,12 +308,12 @@ class _Run:
                 kind = str(get(result, "api_error_status") or "_OTHER")
             self._error = Error(message=kind, type=kind)
 
-    def end(self) -> None:
+    def end(self, error: BaseException | None = None) -> None:
         """End everything that is still open."""
         for loop in reversed(self._subagents.values()):
             loop.end()
         self._subagents.clear()
-        self._main.end(self._error)
+        self._main.end(self._error if error is None else error)
 
 
 class _Session:
@@ -468,6 +468,12 @@ class ClaudeAgentSDKInstrumentor(Integration):
                     session.last = message
                     _guard(self._read, session, message, call)
                 yield message
+        except Exception as error:
+            # The connection broke. A read that is only cancelled can be resumed.
+            if session is not None and session.run is not None:
+                run, session.run = session.run, None
+                _guard(run.end, error)
+            raise
         finally:
             await stream.aclose()
 
