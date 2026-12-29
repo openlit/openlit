@@ -3,7 +3,7 @@ module github.com/openlit/openlit/sdk/go
 go 1.26.0
 
 require (
-	github.com/dlclark/regexp2/v2 v2.16.1
+	github.com/dlclark/regexp2/v2 v2.16.2
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	go.opentelemetry.io/contrib/instrumentation/host v0.73.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
