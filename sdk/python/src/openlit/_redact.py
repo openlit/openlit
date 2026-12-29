@@ -117,10 +117,39 @@ class Redactor:
         for key, value in attributes.items():
             if isinstance(value, (bool, int, float)) or key.endswith(_IDENTIFIERS):
                 continue
-            redacted = self.value(value)
+            redacted = self.value(self._hide_secrets_in_json(value))
             if redacted != (list(value) if isinstance(value, tuple) else value):
                 changed[key] = redacted
         return changed
+
+    def _hide_secrets_in_json(self, value: Any) -> Any:
+        """Hide what is under a secret key, where the attribute is JSON text.
+
+        The rest is left to the patterns, which find what they do in any text.
+        """
+        if not isinstance(value, str) or not value.lstrip().startswith(("{", "[")):
+            return value
+        try:
+            content = json.loads(value)
+            hidden = self._hide_secrets(content)
+        except (ValueError, RecursionError):
+            return value  # Text that only looks like JSON.
+        if hidden == content:
+            return value
+        # Characters stay escaped if they were.
+        return json.dumps(hidden, ensure_ascii=value.isascii(), separators=(",", ":"))
+
+    def _hide_secrets(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: "[REDACTED:secret]"
+                if item and self._is_secret(key)
+                else self._hide_secrets(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [self._hide_secrets(item) for item in value]
+        return value
 
     def _is_secret(self, key: Any) -> bool:
         name = str(key).lower().replace("_", "").replace("-", "")
