@@ -1,0 +1,40 @@
+### 2. Instrument your application
+<Tabs>
+<Tab title="Function Arguments">
+```python
+import openlit
+
+openlit.init(
+  otlp_endpoint="https://app.langwatch.ai/api/otel",
+  otlp_headers="Authorization=Bearer%20YOUR_LANGWATCH_API_KEY",
+)
+```
+
+Replace:
+1. `YOUR_LANGWATCH_API_KEY` with your LangWatch API key from Step 1. The `%20` is the space after `Bearer`.
+2. The endpoint with your own, if you self-host LangWatch.
+</Tab>
+
+<Tab title="Environment Variables">
+```python
+import openlit
+
+openlit.init()
+```
+
+Set these environment variables:
+```shell
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://app.langwatch.ai/api/otel"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_LANGWATCH_API_KEY"
+export OTEL_SERVICE_NAME="my-ai-service"
+```
+
+Replace:
+1. `YOUR_LANGWATCH_API_KEY` with your LangWatch API key from Step 1. The `%20` is the space after `Bearer`.
+2. The endpoint with your own, if you self-host LangWatch.
+</Tab>
+</Tabs>
+
+LangWatch accepts OTLP over HTTP only. Do not set `OTEL_EXPORTER_OTLP_PROTOCOL` to `grpc`.
+
+Refer to the OpenLIT [Python SDK repository](https://github.com/openlit/openlit/tree/main/sdk/python) for more advanced configurations and use cases.
