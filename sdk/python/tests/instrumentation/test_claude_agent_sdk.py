@@ -361,6 +361,80 @@ async def test_transport_error(telemetry):
     assert run["error.type"]
 
 
+@pytest.mark.parametrize("method", ["receive_response", "receive_messages"])
+async def test_client_transport_error(telemetry, method):
+    """A connection that breaks during a client's turn fails that turn."""
+    error = sdk.ProcessError("gone", exit_code=1)
+    transport = Playback(TURN, [*TURN[1:3], None], error=error)
+    with pytest.raises(sdk.ProcessError):
+        async with sdk.ClaudeSDKClient(options(), transport) as client:
+            await client.query("Weather in Paris?")
+            assert [message async for message in client.receive_response()]
+            await client.query("And in Rome?")
+            async for _ in getattr(client, method)():
+                pass
+    first, second = runs(telemetry)
+    assert "error.type" not in first
+    assert second["error.type"].endswith("ProcessError")
+    broken = {(AGENT, None): 1, (CHAT, AGENT): 1, (TOOL, AGENT): 1}
+    assert tree(telemetry.spans()) == Counter(ONE_TURN) + Counter(broken)
+
+
+@pytest.mark.parametrize("is_client", [False, True])
+async def test_broken_connection_fails_what_was_open(telemetry, is_client):
+    """The tool, sub-agent and response it cut short did not succeed."""
+    asked = {"subagent_type": "reader", "prompt": "Read it"}
+    turn = [
+        says("m1", uses("t1", "Read")),
+        returns("t1", "a file"),
+        says("m2", uses("t2", "Agent", **asked)),
+        says("m3", text("Let me"), parent="t2"),
+    ]
+    error = sdk.ProcessError("gone", exit_code=1)
+    transport = Playback([*turn, None], error=error)
+    with pytest.raises(sdk.ProcessError):
+        if is_client:
+            async with sdk.ClaudeSDKClient(options(), transport) as client:
+                await client.query("Weather in Paris?")
+                async for _ in client.receive_response():
+                    pass
+        else:
+            await ask(None, transport)
+    by_id = {span.context.span_id: span.name for span in telemetry.spans()}
+    failed = Counter(
+        (span.name, by_id.get(span.parent.span_id) if span.parent else None)
+        for span in telemetry.spans()
+        if span.attributes.get("error.type", "").endswith("ProcessError")
+    )
+    reader = "invoke_agent reader"
+    assert failed == {
+        (AGENT, None): 1,
+        ("execute_tool Agent", AGENT): 1,
+        (reader, "execute_tool Agent"): 1,
+        (CHAT, reader): 1,
+    }
+    # The first tool and both of the agent's responses had come to their end.
+    assert len(telemetry.spans()) == 4 + 3
+
+
+async def test_client_read_resumed_after_a_timeout(telemetry):
+    """An app that stops waiting has not lost the turn."""
+    transport = Playback(TURN[:3])
+    async with sdk.ClaudeSDKClient(options(), transport) as client:
+        await client.query("Weather in Paris?")
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                async for _ in client.receive_response():
+                    pass
+        for message in TURN[3:]:
+            await transport._queue.put(message)
+        assert [message async for message in client.receive_response()]
+    assert tree(telemetry.spans()) == ONE_TURN
+    (run,) = runs(telemetry)
+    assert "error.type" not in run
+    assert run["gen_ai.usage.cost"] == 0.5
+
+
 async def test_stopping_early(telemetry):
     """Leaving the loop ends the spans, without an error."""
     stream = sdk.query(prompt="Hi", options=options(), transport=Playback(TURN))
