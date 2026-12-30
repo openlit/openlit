@@ -144,6 +144,8 @@ flowchart TB;
             OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
             node --import openlit/register app.mjs
             ```
+
+            OpenLIT records MCP tool arguments and results on spans by default. If those values can include secrets or personal data, set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=false` to omit them, or `OPENLIT_REDACT_CONTENT=true` to hide known secret and personal-data patterns. See [Configuration](/latest/sdk/configuration).
             </Tab>
             <Tab title="Manual instrumentation">
               Use programmatic initialization when the MCP libraries are loaded after `openlit.init()`, for example with `await import(...)`.
@@ -186,7 +188,7 @@ flowchart TB;
             </Tab>
           </Tabs>
           <Tip>
-            After one known tool call, confirm OpenLIT recorded it. Look for a `tools/call <tool>` span whose `gen_ai.tool.name` is that tool. A complete invocation records a client span and a server span, with the server span parented to the client span. A successful tool result alone does not prove that the call was recorded.
+            After one known tool call, confirm OpenLIT recorded it. Look for a `tools/call <tool>` span whose `gen_ai.tool.name` is that tool. Each instrumented peer records its own span: the client in the calling app, and the server in the MCP server process. When both peers are instrumented, a complete invocation records a client span and a server span, with the server span parented to the client span. A successful tool result alone does not prove that the call was recorded.
           </Tip>
         </Tab>
       </Tabs>
