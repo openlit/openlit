@@ -86,16 +86,27 @@ def test_secret_keys_are_redacted(record, arguments):
     [
         (
             '{"credentials": "x", "city": "Köln", "to": "a@b.co"}',
-            '{"credentials":"[REDACTED:secret]","city":"Köln","to":"[REDACTED:email]"}',
+            '{"credentials": "[REDACTED:secret]", "city": "Köln", "to": "[REDACTED:email]"}',
         ),
         (
-            '{"all": [{"Authorization": "ApiKey x"}, {"credentials": {"pin": 1}}]}',
-            '{"all":[{"Authorization":"[REDACTED:secret]"},{"credentials":"[REDACTED:secret]"}]}',
+            '{"all": [{"Authorization": "ApiKey x"}, {"credentials": {"pin": ["}"]}}]}',
+            '{"all": [{"Authorization": "[REDACTED:secret]"}, {"credentials": "[REDACTED:secret]"}]}',
         ),
-        # Half a surrogate pair could not be exported if it were not escaped.
+        # Everything else keeps its exact text: numbers, repeated keys, escapes.
         (
-            r'{"credentials": "x", "cut": "\ud83d"}',
-            r'{"credentials":"[REDACTED:secret]","cut":"\ud83d"}',
+            r'{"credentials": "x", "credentials": "", "n": 1e400, "id": 1.10, "cut": "\ud83d", "é": 1}',
+            r'{"credentials": "[REDACTED:secret]", "credentials": "", "n": 1e400, "id": 1.10, "cut": "\ud83d", "é": 1}',
+        ),
+        # JSON text in JSON text, like the arguments of a tool call.
+        (
+            r'{"arguments": "{\"credentials\": \"x\", \"n\": 1.10}"}',
+            r'{"arguments": "{\"credentials\": \"[REDACTED:secret]\", \"n\": 1.10}"}',
+        ),
+        # Cut off by a length limit.
+        ('{"credentials": {"pin": "12', '{"credentials": "[REDACTED:secret]"'),
+        (
+            "[" * 5_000 + '{"credentials": "x"}' + "]" * 5_000,
+            "[" * 5_000 + '{"credentials": "[REDACTED:secret]"}' + "]" * 5_000,
         ),
         # Nothing to hide, or not JSON: as it was.
         ('{ "credentials": "", "max_tokens": 5 }', None),
