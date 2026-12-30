@@ -21,6 +21,13 @@ _SHORTEST = 6
 _NEED_DIGITS = {"phone-us", "ssn", "credit-card", "ipv4"}
 _DIGITS = "0123456789"
 
+_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
+_JSON_COLON = re.compile(r"\s*:\s*")
+_JSON_SCALAR = re.compile(r"[^\s,\]}]*")
+_JSON_BRACKET_OR_STRING = re.compile(r'[\[{\]}]|"(?:[^"\\]|\\.)*"', re.DOTALL)
+_JSON_IN_STRING = re.compile(r'"(?:\s|\\[nrt])*[\[{]')
+_JSON_EMPTY = ("", '""', "null", "false", "0", "0.0", "[]", "{}")
+
 
 class Redactor:
     """Replaces every match with ``[REDACTED:<label>]``."""
@@ -117,14 +124,79 @@ class Redactor:
         for key, value in attributes.items():
             if isinstance(value, (bool, int, float)) or key.endswith(_IDENTIFIERS):
                 continue
-            redacted = self.value(value)
+            redacted = self.value(self._hide_secrets_in_json(value))
             if redacted != (list(value) if isinstance(value, tuple) else value):
                 changed[key] = redacted
         return changed
 
+    def _hide_secrets_in_json(self, value: Any) -> Any:
+        """Hide what is under a secret key, where the attribute is JSON text.
+
+        Only those values are replaced in the text. Parsing and writing it again would
+        change numbers and drop repeated keys. The rest is left to the patterns.
+        """
+        if not isinstance(value, str) or not value.lstrip().startswith(("{", "[")):
+            return value
+        pieces, cursor, position = [], 0, 0
+        while match := _JSON_STRING.search(value, position):
+            position = match.end()
+            colon = _JSON_COLON.match(value, position)
+            if colon is None:
+                hidden = self._hide_secrets_in_string(match.group())
+                if hidden != match.group():
+                    pieces += [value[cursor : match.start()], hidden]
+                    cursor = position
+            elif self._is_secret(_decode(match.group())):
+                end = _json_value_end(value, colon.end())
+                if value[colon.end() : end] not in _JSON_EMPTY:
+                    pieces += [value[cursor : colon.end()], '"[REDACTED:secret]"']
+                    cursor = end
+                position = end
+        return "".join([*pieces, value[cursor:]]) if pieces else value
+
+    def _hide_secrets_in_string(self, literal: str) -> str:
+        """Hide secrets in a JSON string that holds JSON text itself."""
+        if not _JSON_IN_STRING.match(literal):
+            return literal
+        text = _decode(literal)
+        hidden = self._hide_secrets_in_json(text)
+        if hidden == text:
+            return literal
+        # Characters stay escaped if they were.
+        return json.dumps(
+            hidden, ensure_ascii=literal.isascii() or not _is_utf8(hidden)
+        )
+
     def _is_secret(self, key: Any) -> bool:
         name = str(key).lower().replace("_", "").replace("-", "")
         return name == "token" or name.endswith(self._secret_keys)
+
+
+def _decode(literal: str) -> str:
+    try:
+        return json.loads(literal, strict=False)
+    except ValueError:
+        return literal[1:-1]
+
+
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _json_value_end(text: str, start: int) -> int:
+    """Where the JSON value ends that starts here. Text that was cut off ends it too."""
+    if text[start : start + 1] not in ("{", "[", '"'):
+        return _JSON_SCALAR.match(text, start).end()
+    depth = 0
+    for match in _JSON_BRACKET_OR_STRING.finditer(text, start):
+        depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(match.group(), 0)
+        if depth <= 0:
+            return match.end()
+    return len(text)
 
 
 def _lower(needles: list[str] | None) -> list[str] | None:

@@ -64,6 +64,62 @@ def test_nothing_is_cut_before_redaction(record):
     assert recorded.startswith("my key is [REDACTED:")
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"credentials": "hunter2"},
+        {"private_key": "hunter2"},
+        # The patterns find these, also where the name is not a secret key.
+        {"password": "hunter2"},
+        {"hf_token": "hunter2"},
+    ],
+)
+def test_secret_keys_are_redacted(record, arguments):
+    """Values are recorded as JSON text, where the names still tell."""
+    openlit.trace(lambda **given: given)(**arguments)
+    (span,) = record()
+    assert "hunter2" not in span.to_json()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            '{"credentials": "x", "city": "Köln", "to": "a@b.co"}',
+            '{"credentials": "[REDACTED:secret]", "city": "Köln", "to": "[REDACTED:email]"}',
+        ),
+        (
+            '{"all": [{"Authorization": "ApiKey x"}, {"credentials": {"pin": ["}"]}}]}',
+            '{"all": [{"Authorization": "[REDACTED:secret]"}, {"credentials": "[REDACTED:secret]"}]}',
+        ),
+        # Everything else keeps its exact text: numbers, repeated keys, escapes.
+        (
+            r'{"credentials": "x", "credentials": "", "n": 1e400, "id": 1.10, "cut": "\ud83d", "é": 1}',
+            r'{"credentials": "[REDACTED:secret]", "credentials": "", "n": 1e400, "id": 1.10, "cut": "\ud83d", "é": 1}',
+        ),
+        # JSON text in JSON text, like the arguments of a tool call.
+        (
+            r'{"arguments": "{\"credentials\": \"x\", \"n\": 1.10}"}',
+            r'{"arguments": "{\"credentials\": \"[REDACTED:secret]\", \"n\": 1.10}"}',
+        ),
+        # Cut off by a length limit.
+        ('{"credentials": {"pin": "12', '{"credentials": "[REDACTED:secret]"'),
+        (
+            "[" * 5_000 + '{"credentials": "x"}' + "]" * 5_000,
+            "[" * 5_000 + '{"credentials": "[REDACTED:secret]"}' + "]" * 5_000,
+        ),
+        # Nothing to hide, or not JSON: as it was.
+        ('{ "credentials": "", "max_tokens": 5 }', None),
+        ("[credentials] are not here", None),
+        ("[" * 100_000, None),
+    ],
+)
+def test_redaction_of_json_text(text, expected):
+    """Only what is secret changes."""
+    changed = {} if expected is None else {"key": expected}
+    assert Redactor().attributes({"key": text}) == changed
+
+
 def test_values_that_cannot_be_recorded(record):
     """They are the app's, so whatever is wrong with them must not reach it."""
     circular = []
