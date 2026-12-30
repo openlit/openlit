@@ -82,7 +82,7 @@ class _Loop:
         self._last = None
         self._parts = []
 
-    def _end_chat(self) -> None:
+    def _end_chat(self, broken: BaseException | None = None) -> None:
         chat, message = self._chat, self._last
         self._chat = self._last = None
         reason = text(get(message, "stop_reason"))
@@ -97,6 +97,8 @@ class _Loop:
             chat.output_messages = [OutputMessage("assistant", self._parts, reason)]
         if error := text(get(message, "error")):
             chat.fail(Error(message=error, type=error))
+        elif broken is not None and reason is None:
+            chat.fail(broken)
         else:
             chat.stop()
 
@@ -170,12 +172,19 @@ class _Loop:
             self._begin_chat([InputMessage("tool", parts)] if parts else [])
 
     def end(self, error: Error | BaseException | None = None) -> None:
-        """End what is still open, then the agent itself."""
+        """End what is still open, then the agent itself.
+
+        An exception means the connection broke, which cut short what was open.
+        """
+        broken = error if isinstance(error, BaseException) else None
         if self._last is not None:
-            self._end_chat()
+            self._end_chat(broken)
         self._chat = None
         for tool in self._tools.values():
-            tool.stop()
+            if broken is None:
+                tool.stop()
+            else:
+                tool.fail(broken)
         self._tools.clear()
         self.invocation.conversation_id = self.run.session_id
         if error is None:
@@ -311,7 +320,7 @@ class _Run:
     def end(self, error: BaseException | None = None) -> None:
         """End everything that is still open."""
         for loop in reversed(self._subagents.values()):
-            loop.end()
+            loop.end(error)
         self._subagents.clear()
         self._main.end(self._error if error is None else error)
 
@@ -429,6 +438,9 @@ class ClaudeAgentSDKInstrumentor(Integration):
                 _guard(session.see, message)
                 _guard(run.read, message)
                 yield message
+        except Exception as error:
+            _guard(run.end, error)
+            raise
         finally:
             _guard(run.end)
             await stream.aclose()
