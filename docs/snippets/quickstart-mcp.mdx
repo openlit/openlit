@@ -129,8 +129,24 @@ flowchart TB;
           </Tabs>
         </Tab>
         <Tab title="Typescript">
+          <Note>
+            These examples use the TypeScript SDK 2 API on current OpenLIT documentation: `import openlit from "openlit"` and `serviceName`. Version 2 needs Node.js 22.15 or later. The package currently published to npm is `openlit@1.15.1`, which still uses the version 1 API (`import { Openlit } from "openlit"` and `applicationName`). To stay on version 1, install `openlit@1`. See [Migrate to TypeScript SDK 2](/latest/sdk/migrate-typescript-2).
+          </Note>
+          <Note>
+            Native ES modules evaluate static `import` statements before the module body runs. If the application statically imports `@modelcontextprotocol/sdk`, `@modelcontextprotocol/client`, or `@modelcontextprotocol/server`, start OpenLIT before those modules load. Calling `openlit.init()` after the imports can leave MCP tool calls unrecorded even though the application still returns the tool result.
+          </Note>
           <Tabs>
+            <Tab title="ES modules">
+            Start OpenLIT with Node so instrumentation is in place before application modules load:
+
+            ```bash
+            OTEL_SERVICE_NAME=my-mcp-app \
+            OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
+            node --import openlit/register app.mjs
+            ```
+            </Tab>
             <Tab title="Manual instrumentation">
+              Use programmatic initialization when the MCP libraries are loaded after `openlit.init()`, for example with `await import(...)`.
               <Tabs>
                 <Tab title="Parameters">
                 Add the following initialization to your MCP application code:
@@ -143,8 +159,8 @@ flowchart TB;
                   serviceName: 'my-mcp-app',
                   environment: 'production'
                 });
-                
-                // Your existing MCP code works the same
+
+                // Load MCP libraries after OpenLIT starts.
                 // MCP interactions are traced automatically
                 ```
                 </Tab>
@@ -162,11 +178,16 @@ flowchart TB;
                 import openlit from 'openlit';
 
                 openlit.init();
+
+                // Load MCP libraries after OpenLIT starts.
                 ```
                 </Tab>
               </Tabs>
             </Tab>
           </Tabs>
+          <Tip>
+            After one known tool call, confirm OpenLIT recorded it. Look for a `tools/call <tool>` span whose `gen_ai.tool.name` is that tool. A complete invocation records a client span and a server span, with the server span parented to the client span. A successful tool result alone does not prove that the call was recorded.
+          </Tip>
         </Tab>
       </Tabs>
     </Step>
