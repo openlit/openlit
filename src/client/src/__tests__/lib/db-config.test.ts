@@ -604,6 +604,41 @@ describe('shareDBConfig', () => {
     expect(result[0][1]).toEqual({ success: true });
   });
 
+  it('clamps granted permissions to the sharer\'s own for an existing user', async () => {
+    // Sharer holds only canShare — not canEdit/canDelete — yet requests to grant
+    // full edit/delete. The stored grant must be clamped to what the sharer
+    // holds, otherwise a re-share-only user could escalate to edit and redirect
+    // the ClickHouse host to steal the stored password.
+    (asaw as jest.Mock)
+      .mockResolvedValueOnce([null, { canShare: true, canEdit: false, canDelete: false }]) // checkPermissionForDbAction
+      .mockResolvedValueOnce([null, { id: 'u2', email: 'other@example.com' }]) // user.findUnique
+      .mockResolvedValueOnce([null, null]); // databaseConfigUser.findFirst (no existing)
+    (prisma.databaseConfig.findUnique as jest.Mock).mockResolvedValue({ projectId: null });
+    (prisma.databaseConfigUser.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.databaseConfigUser.create as jest.Mock).mockResolvedValue({});
+
+    const result = await shareDBConfig({
+      id: 'db1',
+      shareArray: [
+        {
+          email: 'other@example.com',
+          permissions: { canShare: true, canEdit: true, canDelete: true },
+        },
+      ],
+    });
+
+    expect(result[0][1]).toEqual({ success: true });
+    expect(prisma.databaseConfigUser.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          canEdit: false,
+          canDelete: false,
+          canShare: true,
+        }),
+      })
+    );
+  });
+
   it('returns error when user already has access', async () => {
     (asaw as jest.Mock)
       .mockResolvedValueOnce([null, { canShare: true }]) // checkPermissionForDbAction

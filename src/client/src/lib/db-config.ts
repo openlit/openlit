@@ -505,7 +505,16 @@ export async function shareDBConfig({
 					);
 
 					if (!dbConfigUser) {
-						await addDatabaseConfigUserEntry(user.id, id, permissions);
+						// Clamp to the sharer's own grant — nobody may hand out more
+						// than they hold. Without this, a re-share-only user could grant
+						// edit/delete to an account they control, change the ClickHouse
+						// host, and exfiltrate the stored password. The invited-user
+						// branch below already clamps the same way.
+						await addDatabaseConfigUserEntry(user.id, id, {
+							canEdit: dbUserConfig.canEdit && permissions.canEdit,
+							canDelete: dbUserConfig.canDelete && permissions.canDelete,
+							canShare: dbUserConfig.canShare && permissions.canShare,
+						});
 						return [, { success: true }];
 					}
 

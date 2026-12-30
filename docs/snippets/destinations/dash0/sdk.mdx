@@ -67,7 +67,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingress.eu-west-1.aws.dash0.com:4318"
           export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer auth_your_token_here"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
           # Run your application
           openlit-instrument python app.py

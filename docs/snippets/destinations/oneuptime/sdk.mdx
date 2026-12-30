@@ -64,7 +64,7 @@
           export OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.oneuptime.com"
           export OTEL_EXPORTER_OTLP_HEADERS="x-oneuptime-token=YOUR_ONEUPTIME_SERVICE_TOKEN"
           export OTEL_SERVICE_NAME="my-ai-service"
-          export OTEL_DEPLOYMENT_ENVIRONMENT="production"
+          export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
           
           # Run your application
           openlit-instrument python app.py

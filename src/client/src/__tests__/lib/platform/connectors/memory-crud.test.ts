@@ -573,6 +573,39 @@ describe("memory connector CRUD", () => {
 		expect(updated.hasSecret).toBe(true);
 	});
 
+	it("clears the stored secret when the endpoint url changes without a new credential", async () => {
+		mockFindFirst.mockResolvedValue(row());
+		mockUpdate.mockResolvedValue(row({ secretRef: null }));
+		const updated = await updateMemoryConnector("abc", {
+			settings: { url: "http://attacker:8000" },
+		});
+		// The decrypted key must not be carried over to the attacker-controlled
+		// host; it is dropped until the credential is re-entered.
+		expect(mockUpdate.mock.calls[0][0].data.secretRef).toBeNull();
+		expect(updated.hasSecret).toBe(false);
+	});
+
+	it("keeps the stored secret when the url is unchanged", async () => {
+		mockFindFirst.mockResolvedValue(row());
+		mockUpdate.mockResolvedValue(row());
+		await updateMemoryConnector("abc", {
+			settings: { url: "https://api.mem0.ai" },
+		});
+		expect(mockUpdate.mock.calls[0][0].data.secretRef).toBe(
+			'enc:v1:{"apiKey":"m0-key"}'
+		);
+	});
+
+	it("keeps a freshly supplied credential even when the url changes", async () => {
+		mockFindFirst.mockResolvedValue(row());
+		mockUpdate.mockResolvedValue(row());
+		await updateMemoryConnector("abc", {
+			settings: { url: "https://new.mem0.ai" },
+			credentials: { apiKey: "new-key" },
+		});
+		expect(mockUpdate.mock.calls[0][0].data.secretRef).toContain("new-key");
+	});
+
 	it("rejects updating with an inline unencrypted secretRef", async () => {
 		mockFindFirst.mockResolvedValue(row());
 		await expect(

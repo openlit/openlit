@@ -1,0 +1,3 @@
+# Crawl4AI installs a fork of litellm over litellm itself.
+-r requirements-base.txt
+crawl4ai>=0.9

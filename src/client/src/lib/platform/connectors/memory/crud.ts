@@ -479,9 +479,21 @@ export async function updateMemoryConnector(id: string, input: MemoryConnectorIn
 	const settings =
 		input.settings === undefined ? existing.settings : normalizeSettings(input.settings);
 	const credentialSecretRef = credentialsToSecretRef(input.credentials);
+	// Never carry a stored credential over to a new endpoint. If the address
+	// changes and the caller did not supply a fresh credential, drop the saved
+	// secret — otherwise an editor could point the connector at a host they
+	// control and have the decrypted key sent there on the next health check or
+	// memory request. Telemetry/OpenAI-compatible connectors behave the same way.
+	const endpointChanged =
+		String(parseSettings(existing.settings).url ?? "") !==
+		String(parseSettings(settings).url ?? "");
 	const secretRef =
 		credentialSecretRef ??
-		(typeof input.secretRef === "string" ? input.secretRef : existing.secretRef);
+		(typeof input.secretRef === "string"
+			? input.secretRef
+			: endpointChanged
+				? null
+				: existing.secretRef);
 	await validateSecretReference(secretRef || null);
 
 	if (name !== existing.name || environment !== existing.environment) {
@@ -507,7 +519,7 @@ export async function updateMemoryConnector(id: string, input: MemoryConnectorIn
 			status: "active",
 		},
 	});
-	if (credentialSecretRef || input.secretRef) {
+	if (credentialSecretRef || input.secretRef || secretRef !== existing.secretRef) {
 		invalidateSourceSecretCache(existing.secretRef || undefined);
 	}
 	return sanitize(updated);

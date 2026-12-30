@@ -12,16 +12,14 @@ Auto-instrumentation means you don't have to set up monitoring manually for diff
 
 The integration is compatible with
 - ElevenLabs Python SDK client `>= 1.4.0`
-- ElevenLabs TypeScript SDK client (`@elevenlabs/elevenlabs-js` or `elevenlabs`) `>= 1.0.0`
+- ElevenLabs JavaScript/TypeScript SDK `@elevenlabs/elevenlabs-js`
 
 ## Supported APIs
 
 | SDK | Instrumented methods |
 |-----|---------------------|
-| **TypeScript** | `ElevenLabsClient.textToSpeech.convert`, `.stream`, `.convertWithTimestamps` |
+| **TypeScript** | `textToSpeech`: `convert`, `convertWithTimestamps`, `stream` and `streamWithTimestamps`. Also speech to speech, transcription and sound effects |
 | **Python** | `TextToSpeechClient.convert` and `AsyncTextToSpeechClient.convert` |
-
-TypeScript covers more TTS methods than Python. Python instruments `.convert` only (sync and async).
 
 ## Prerequisites
 
@@ -48,14 +46,9 @@ const audio = await client.textToSpeech.convert("voice-id", {
 
 | Option | Behavior |
 |--------|----------|
-| `captureMessageContent` | Gates `gen_ai.input.messages` / `gen_ai.output.messages` on spans and in events |
-| `disableEvents` | Suppresses all inference events |
-| `disableMetrics` | Global - metrics instruments are not set up |
+| `captureMessageContent` | Records `gen_ai.input.messages` and `gen_ai.output.messages` |
+| `disableMetrics` | Records no metrics, for any library |
 | `disabledInstrumentors: ['elevenlabs']` | Disables this instrumentation |
-
-<Note>
-On the Python SDK, inference events are only emitted when `capture_message_content` is enabled. On the TypeScript SDK, inference events are emitted when `disableEvents` is `false`, regardless of `captureMessageContent` (message fields within the event are still gated by content capture).
-</Note>
 
 ## Get started
 
@@ -73,7 +66,6 @@ On the Python SDK, inference events are only emitted when `capture_message_conte
           npm install openlit
           npm install @elevenlabs/elevenlabs-js
           ```
-          The `elevenlabs` package is also supported.
       </Tab>
       </Tabs>
   </Step>

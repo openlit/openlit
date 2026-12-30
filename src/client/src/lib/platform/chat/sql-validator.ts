@@ -1,8 +1,11 @@
 const ALLOWED_TABLES = [
 	"otel_traces",
+	"otel_logs",
 	"otel_metrics_gauge",
 	"otel_metrics_sum",
 	"otel_metrics_histogram",
+	"otel_metrics_summary",
+	"otel_metrics_exponential_histogram",
 ];
 
 const FORBIDDEN_KEYWORDS = [
@@ -71,12 +74,16 @@ export function validateSQL(query: string): SQLValidationResult {
 		};
 	}
 
-	// Check that only allowed tables are referenced
-	// Extract table names after FROM and JOIN keywords
-	const fromJoinPattern = /(?:FROM|JOIN)\s+(\w+)/gi;
+	// Check that only allowed tables are referenced. Extract the identifier
+	// after FROM/JOIN, allowing an optional database qualifier and ClickHouse
+	// backtick quoting (`db`.`table`). Backticks are stripped first so a
+	// `` FROM `openlit_vault` `` cannot slip past the allow-list unchecked.
+	const identifierQuery = cleaned.replace(/`/g, "");
+	const fromJoinPattern = /(?:FROM|JOIN)\s+([a-zA-Z0-9_.]+)/gi;
 	let match;
-	while ((match = fromJoinPattern.exec(cleaned)) !== null) {
-		const tableName = match[1].toLowerCase();
+	while ((match = fromJoinPattern.exec(identifierQuery)) !== null) {
+		// A dotted reference (db.table) resolves to its final component.
+		const tableName = match[1].split(".").pop()!.toLowerCase();
 		// Skip subquery aliases and CTEs
 		if (tableName === "select" || tableName === "with") continue;
 		if (!ALLOWED_TABLES.includes(tableName)) {

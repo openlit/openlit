@@ -5,12 +5,14 @@ sidebarTitle: 'vLLM'
 ---
 
 import IntegrationMethods from '/snippets/integration-methods.mdx';
+import GoSdk from '/snippets/go-sdk.mdx';
 
 OpenLIT uses OpenTelemetry instrumentation to help you monitor applications built using models served by vLLM. This includes tracking performance, token usage, and how users interact with the application.
 
 The integration is compatible with:
 - vLLM Python SDK client `>=0.5.4`
-- vLLM's OpenAI-compatible API, via OpenLIT's Go SDK `InstrumentedClient` wrapper
+- vLLM's OpenAI-compatible API, via the OpenAI JavaScript/TypeScript SDK `openai >= 4.19`
+- vLLM's OpenAI-compatible API, via the OpenAI Go SDK `github.com/openai/openai-go`
 
 ## Get started
 
@@ -21,174 +23,47 @@ The integration is compatible with:
     <Steps>
       <Step title="Install OpenLIT">
         Open your command line or terminal and run:
-        ```shell
-        pip install openlit
-        ```
+        <Tabs>
+          <Tab title="Python">
+            ```shell
+            pip install openlit
+            ```
+          </Tab>
+          <Tab title="TypeScript">
+            ```shell
+            npm install openlit
+            ```
+          </Tab>
+        </Tabs>
       </Step>
       <IntegrationMethods />
     </Steps>
   </Tab>
 
   <Tab title="Go">
-    vLLM exposes an OpenAI-compatible API, so the Go SDK wraps an HTTP client pointed at your vLLM server with an `InstrumentedClient` that automatically emits traces and metrics for every request - with zero changes to your application logic.
-
-    The integration supports:
-    - Chat completions (standard and streaming)
-
     <Steps>
-      <Step title="Install the Go SDK">
-        Open your terminal and run:
+      <GoSdk />
 
-        <Tabs>
-          <Tab title="Latest Version">
-            ```shell
-            go get github.com/openlit/openlit/sdk/go
-            ```
-          </Tab>
-          <Tab title="Specific Version">
-            ```shell
-            go get github.com/openlit/openlit/sdk/go@v1.2.3
-            ```
-            Replace `v1.2.3` with the version you want to install.
-          </Tab>
-        </Tabs>
-      </Step>
-
-      <Step title="Initialize OpenLIT">
-        Add this once at the start of your application (e.g. in `main()`):
-
-        <Tabs>
-          <Tab title="Via Config Struct">
-            ```go
-            import (
-                "context"
-                openlit "github.com/openlit/openlit/sdk/go"
-            )
-
-            if err := openlit.Init(openlit.Config{
-                OtlpEndpoint:    "YOUR_OTEL_ENDPOINT",
-                ApplicationName: "my-ai-app",
-                Environment:     "production",
-            }); err != nil {
-                log.Fatal(err)
-            }
-            defer openlit.Shutdown(context.Background())
-            ```
-          </Tab>
-          <Tab title="Via Environment Variable">
-            ```go
-            import (
-                "context"
-                openlit "github.com/openlit/openlit/sdk/go"
-            )
-
-            if err := openlit.Init(openlit.Config{
-                ApplicationName: "my-ai-app",
-            }); err != nil {
-                log.Fatal(err)
-            }
-            defer openlit.Shutdown(context.Background())
-            ```
-
-            Then set your OTLP endpoint via environment variable:
-            ```shell
-            export OTEL_EXPORTER_OTLP_ENDPOINT=YOUR_OTEL_ENDPOINT
-            ```
-          </Tab>
-        </Tabs>
-
-        **Replace** `YOUR_OTEL_ENDPOINT` with the URL of your OpenTelemetry backend, such as `http://127.0.0.1:4318` for a local OpenLIT deployment.
-      </Step>
-
-      <Step title="Create an instrumented client">
-        Point the OpenLIT instrumented client at your vLLM server:
+      <Step title="Give your client OpenLIT's HTTP client">
+        vLLM offers the OpenAI API, so use the OpenAI client:
 
         ```go
-        import "github.com/openlit/openlit/sdk/go/instrumentation/vllm"
-
-        client := vllm.NewClient("http://127.0.0.1:8000/v1")
-        ```
-
-        Optional configuration:
-        ```go
-        // If your vLLM deployment requires an API key
-        client := vllm.NewClient("http://127.0.0.1:8000/v1",
-            vllm.WithAPIKey("your-api-key"),
+        import (
+            "github.com/openai/openai-go/v3"
+            "github.com/openai/openai-go/v3/option"
         )
-        ```
-      </Step>
 
-      <Step title="Use the client">
-        Use the instrumented client to call your vLLM server's OpenAI-compatible chat endpoint:
-
-        **Chat completion:**
-        ```go
-        resp, err := client.CreateChatCompletion(ctx, vllm.ChatCompletionRequest{
-            Model: "facebook/opt-125m",
-            Messages: []vllm.ChatMessage{
-                {Role: "system", Content: "You are a helpful assistant."},
-                {Role: "user", Content: "What is OpenTelemetry?"},
-            },
-            MaxTokens:   256,
-            Temperature: 0.7,
-        })
-        if err != nil {
-            return err
-        }
-        fmt.Println(resp.Choices[0].Message.Content)
-        ```
-
-        **Streaming:**
-        ```go
-        stream, err := client.CreateChatCompletionStream(ctx, vllm.ChatCompletionRequest{
-            Model: "facebook/opt-125m",
-            Messages: []vllm.ChatMessage{
-                {Role: "user", Content: "Tell me a story."},
-            },
-        })
-        if err != nil {
-            return err
-        }
-        defer stream.Close()
-
-        for {
-            chunk, err := stream.Recv()
-            if err == io.EOF {
-                break
-            }
-            if err != nil {
-                return err
-            }
-            if len(chunk.Choices) > 0 {
-                fmt.Print(chunk.Choices[0].Delta.Content)
-            }
-        }
+        client := openai.NewClient(
+            option.WithBaseURL("http://127.0.0.1:8000/v1"),
+            option.WithHTTPClient(openlit.HTTPClient()),
+        )
         ```
       </Step>
     </Steps>
 
-    ### What gets collected
+    Every call gives one span with the model, tokens, cost, messages and tool calls, the same as in Python and TypeScript. See the [Go SDK](/latest/sdk/go-overview) for agents, tools and other settings.
 
-    Every call to the instrumented client automatically records:
-
-    | Data | Attribute |
-    |------|-----------|
-    | Operation name | `gen_ai.operation.name` |
-    | Model requested | `gen_ai.request.model` |
-    | Model used | `gen_ai.response.model` |
-    | Input tokens | `gen_ai.usage.input_tokens` |
-    | Output tokens | `gen_ai.usage.output_tokens` |
-    | Finish reason | `gen_ai.response.finish_reasons` |
-    | Tool calls | `gen_ai.tool.name`, `gen_ai.tool.call.id` |
-    | Time to first token | `gen_ai.server.time_to_first_token` (streaming) |
-    | Time per output token | `gen_ai.server.time_per_output_token` (streaming) |
-
-    Metrics emitted:
-    - `gen_ai.client.token.usage` - token usage histogram (input/output)
-    - `gen_ai.client.operation.duration` - total operation duration
-    - `gen_ai.server.time_to_first_token` - TTFT for streaming
-    - `gen_ai.client.operation.time_to_first_chunk` - client-side TTFT
-    - `gen_ai.client.operation.time_per_output_chunk` - per-chunk latency
+    To record what your own models cost, use a [pricing file](/latest/sdk/features/pricing).
   </Tab>
 </Tabs>
 

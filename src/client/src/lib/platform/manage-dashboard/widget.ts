@@ -1,6 +1,7 @@
 import { DatabaseWidget, Widget } from "@/types/manage-dashboard";
 import { dataCollector, MetricParams } from "../common";
 import { OPENLIT_BOARD_WIDGET_TABLE_NAME, OPENLIT_WIDGET_TABLE_NAME } from "./table-details";
+import { OPENLIT_VAULT_TABLE_NAME } from "@/lib/platform/vault/table-details";
 import Sanitizer from "@/utils/sanitizer";
 import getMessage from "@/constants/messages";
 import {
@@ -305,7 +306,7 @@ export async function updateWidget(
 		`description = '${sanitizedWidget.description}'`,
 		sanitizedWidget.type && `widget_type = '${sanitizedWidget.type}'`,
 		sanitizedWidget.properties &&
-		`properties = '${jsonStringify(sanitizedWidget.properties)}'`,
+		`properties = '${escapeSingleQuotes(jsonStringify(sanitizedWidget.properties))}'`,
 		sanitizedWidget.config &&
 		`config = '${escapeSingleQuotes(jsonStringify(sanitizedWidget.config))}'`,
 		`updated_at = NOW()`,
@@ -406,8 +407,24 @@ function stripStringLiterals(value: string): string {
 	return result;
 }
 
+/**
+ * Tables that raw widget SQL must never read. `openlit_vault` holds the
+ * project's encrypted secrets (provider API keys etc.); a dashboard query only
+ * ever needs telemetry and rollup tables. Matched on backtick-stripped,
+ * string-literal-stripped SQL so a `` `openlit_vault` `` or `db.openlit_vault`
+ * form cannot slip through.
+ */
+const BLOCKED_SQL_TABLES = [OPENLIT_VAULT_TABLE_NAME];
+
 function validateSafeQueryContent(value: string): { valid: boolean; error?: string } {
 	const scannable = stripStringLiterals(value);
+	const identifierScannable = scannable.replace(/`/g, "");
+
+	for (const table of BLOCKED_SQL_TABLES) {
+		if (new RegExp(`\\b${table}\\b`, "i").test(identifierScannable)) {
+			return { valid: false, error: "Access to this table is not allowed" };
+		}
+	}
 
 	if (/\bsystem\./i.test(scannable)) {
 		return { valid: false, error: "Access to system tables is not allowed" };

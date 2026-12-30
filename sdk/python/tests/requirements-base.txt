@@ -1,0 +1,9 @@
+# Installed from sdk/python, so "." is the SDK itself.
+.
+pytest
+pytest-asyncio
+openai
+anthropic
+langchain
+langchain-openai
+openai-agents

@@ -11,16 +11,26 @@ OpenLIT uses OpenTelemetry Auto-Instrumentation to help you monitor browser agen
 Auto-instrumentation means you don't have to set up monitoring manually for different LLMs, frameworks, or databases. By simply adding OpenLIT in your application, all the necessary monitoring configurations are automatically set up.
 
 The integration is compatible with  
-- Browser Use Python SDK client `>= 0.5.7` 
+- Browser Use Python SDK client `>= 1.0` 
+- Browser Use JavaScript/TypeScript SDK `browser-use`
 
 ## Get started 
 
 <Steps>
   <Step title="Install OpenLIT">
     Open your command line or terminal and run:
-    ```shell
-    pip install openlit
-    ```
+    <Tabs>
+      <Tab title="Python">
+        ```shell
+        pip install openlit
+        ```
+      </Tab>
+      <Tab title="TypeScript">
+        ```shell
+        npm install openlit
+        ```
+      </Tab>
+    </Tabs>
   </Step>
   <IntegrationMethods />
 </Steps>

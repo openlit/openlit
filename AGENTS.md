@@ -41,7 +41,6 @@ Read the relevant canonical guide in `agent-guides/` before changing these areas
 - `documentation.md` for documentation and README work.
 - `frontend.md` and `security-testing.md` for OpenLIT client work.
 - `coding-agents-hook.md` for hook adapters and `coding-agents-convention.md` for their telemetry schema.
-- `controller-design.md` for controller and agent-discovery work.
 - `js-sdk-genai-instrumentation.md` or `js-sdk-genai-framework-instrumentation.md` for TypeScript SDK instrumentation.
 - `pr-validation.md` for the PR validation workflow. Run it only when someone explicitly asks to validate a PR or run the workflow. When you open or update a PR, or someone says their PR is ready, ask "Your PR looks ready. Should I run the validation workflow?" and start only after a yes. For a plain code review, do a normal review and mention that the workflow is available.
 

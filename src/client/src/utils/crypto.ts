@@ -31,8 +31,15 @@ function toUint8Array(buf: Buffer): Uint8Array {
 
 export function encryptValue(plaintext: string): string {
 	if (!plaintext) return plaintext;
-	if (plaintext.startsWith(ENCRYPTED_PREFIX)) return plaintext;
-
+	// NOTE: do not short-circuit when `plaintext` already looks encrypted
+	// (starts with ENCRYPTED_PREFIX). The prefix is attacker-controllable: a
+	// member could read another user's `enc:v1:` ciphertext (e.g. from the
+	// vault table) and store it verbatim as their own secret, after which
+	// `/api/vault/get-secrets` would decrypt it back to the victim's plaintext.
+	// Always encrypting the input means a copied ciphertext is re-encrypted and
+	// only ever decrypts back to the ciphertext string, never the original
+	// secret. Callers that must stay idempotent (e.g. the vault backfill
+	// migration) guard with `isEncrypted()` before calling this.
 	const key = getEncryptionKey();
 	const ivBuf = randomBytes(IV_LENGTH);
 	const cipher = createCipheriv(ALGORITHM, key, toUint8Array(ivBuf));

@@ -1,6 +1,7 @@
 "use client";
 import { DEFAULT_LOGGED_IN_ROUTE } from "@/constants/route";
 import asaw from "@/utils/asaw";
+import { safeInternalPath } from "@/utils/safe-path";
 import { getProviders, signIn } from "next-auth/react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -59,22 +60,10 @@ export function AuthForm({ type }: { type: "login" | "register" }) {
 	// attacker-supplied `?callbackUrl=https://evil.example` (or protocol-relative
 	// `//evil.example`) would otherwise drive the post-login
 	// `window.location.replace`, giving an open redirect for phishing.
-	const safeInternalPath = (value: string | null): string => {
-		if (!value) return DEFAULT_LOGGED_IN_ROUTE;
-		// Reject absolute URLs, protocol-relative (`//host`), and backslash tricks.
-		if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
-			return DEFAULT_LOGGED_IN_ROUTE;
-		}
-		try {
-			// Resolve against the current origin and confirm it stays same-origin.
-			const resolved = new URL(value, window.location.origin);
-			if (resolved.origin !== window.location.origin) return DEFAULT_LOGGED_IN_ROUTE;
-			return `${resolved.pathname}${resolved.search}${resolved.hash}`;
-		} catch {
-			return DEFAULT_LOGGED_IN_ROUTE;
-		}
-	};
-	const callbackUrl: string = safeInternalPath(searchParams.get("callbackUrl"));
+	const callbackUrl: string = safeInternalPath(
+		searchParams.get("callbackUrl"),
+		DEFAULT_LOGGED_IN_ROUTE
+	);
 	const errorType: string = (searchParams.get("error") as string);
 	const [error, setError] = useState<string>(errorType || "");
 	const [pendingProvider, setPendingProvider] = useState<string | null>(null);

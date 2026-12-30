@@ -10,7 +10,7 @@ The Compose setup is orchestrated by `dev-docker-compose.yml` and supports two m
 | Mode | What starts | Use case |
 |------|-------------|----------|
 | **Default** | ClickHouse + NATS + OpenLIT (UI, OTLP receiver, realtime engine) | Testing the OpenLIT image |
-| **Full** (`--profile full`) | + Controller + sample apps (OpenAI, Anthropic, Gemini, CrewAI, OpenAI Agents JS) | Testing the full end-to-end setup |
+| **Full** (`--profile full`) | + Sample apps (OpenAI, Anthropic, Gemini, CrewAI, OpenAI Agents JS) | Testing the full end-to-end setup |
 
 ## Running the Development Environment
 
@@ -22,7 +22,7 @@ The Compose setup is orchestrated by `dev-docker-compose.yml` and supports two m
     docker compose -f dev-docker-compose.yml up --build -d
     ```
 
-3. **Full setup** — also build the controller and sample apps:
+3. **Full setup** — also build the sample apps:
 
     ```bash
     docker compose -f dev-docker-compose.yml --profile full up --build -d
@@ -37,10 +37,8 @@ The Compose setup is orchestrated by `dev-docker-compose.yml` and supports two m
 | **ClickHouse** | Time-series database for telemetry |
 | **NATS** | JetStream bus for realtime signals (no published ports) |
 | **OpenLIT** | Dashboard, first-party OTLP receiver, and realtime engine for threshold alerts (ports 3000, 4317, 4318) |
-| **Controller** | eBPF-based LLM service discovery (built from `openlit-controller/`) |
 | **openai-app** | Sample OpenAI chat app (from `examples/`) |
 | **anthropic-app** | Sample Anthropic chat app (from `examples/`) |
-| **gemini-app** | Sample Gemini chat app (from `examples/`) |
 | **crewai-app** | Sample CrewAI agent app (from `examples/`) |
 | **openai-agents-js-app** | Sample JavaScript/TypeScript OpenAI Agents SDK app with an in-process mock LLM (from `examples/`) |
 

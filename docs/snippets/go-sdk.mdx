@@ -1,0 +1,26 @@
+<Step title="Install the Go SDK">
+```shell
+go get github.com/openlit/openlit/sdk/go
+```
+
+It needs Go 1.26 or later.
+</Step>
+
+<Step title="Initialize OpenLIT">
+Add this once at the start of your application, such as in `main()`:
+
+```go
+import openlit "github.com/openlit/openlit/sdk/go"
+
+if err := openlit.Init(openlit.Config{
+    ServiceName:  "my-ai-app",
+    Environment:  "production",
+    OTLPEndpoint: "YOUR_OTEL_ENDPOINT",
+}); err != nil {
+    log.Print(err)
+}
+defer openlit.Shutdown(context.Background())
+```
+
+**Replace** `YOUR_OTEL_ENDPOINT` with the URL of your OpenTelemetry backend, such as `http://127.0.0.1:4318` for a local OpenLIT deployment, or leave it out and set `OTEL_EXPORTER_OTLP_ENDPOINT`.
+</Step>

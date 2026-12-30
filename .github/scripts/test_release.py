@@ -26,8 +26,6 @@ class ReleaseTests(unittest.TestCase):
             "py-1.2.3": ("python", "1.2.3"),
             "ts-2.0.0": ("typescript", "2.0.0"),
             "go-0.3.0": ("go", "0.3.0"),
-            "cli-1.0.0": ("cli", "1.0.0"),
-            "controller-1.2.0": ("controller", "1.2.0"),
             "otel-gpu-collector-0.0.8": ("gpu-collector", "0.0.8"),
             "openlit-2.0.0": ("openlit", "2.0.0"),
         }
@@ -41,8 +39,6 @@ class ReleaseTests(unittest.TestCase):
             "python",
             "typescript",
             "go",
-            "cli",
-            "controller",
             "gpu-collector",
             "openlit",
         }
@@ -555,6 +551,27 @@ class ReleaseTests(unittest.TestCase):
                     {"items": [{"number": 1, "category": category, "summary": summary}]},
                     {1},
                 )
+
+    def test_summary_rejects_url_forms(self):
+        for summary in ("See http://bad.test", "See HTTPS://bad.test/x", "Visit www.bad.test"):
+            with self.subTest(summary=summary), self.assertRaisesRegex(release.ReleaseError, "contains a URL"):
+                release.validate_summaries(
+                    {"items": [{"number": 1, "category": "Fixes", "summary": summary}]},
+                    {1},
+                )
+
+    def test_summary_allows_http_as_a_word(self):
+        for summary in (
+            "Reads Windows pricing paths as local files instead of HTTP URLs",
+            "Supports the OTLP HTTP exporter",
+            "Works with current httpx clients",
+        ):
+            with self.subTest(summary=summary):
+                result = release.validate_summaries(
+                    {"items": [{"number": 1, "category": "Fixes", "summary": summary}]},
+                    {1},
+                )
+                self.assertEqual(result[0]["summary"], summary)
 
     def test_summary_validation_explains_forbidden_dependency_constraint(self):
         with self.assertRaisesRegex(release.ReleaseError, "forbidden character '<'"):

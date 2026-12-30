@@ -1,51 +1,52 @@
-# Development
-pytest
-pytest-asyncio
-requests>=2.33.0
-urllib3>=2.7.0
-schedule
+# The latest version of every library that can be installed with the others.
+# The rest are in the other requirements files here. The minimums stop pip from
+# quietly falling back to an old release when two libraries disagree.
+-r requirements-base.txt
 pylint
 
-# Gen AI
-langchain-core>=1.8.5
-langchain>=1.5.2,<2.0.0
-langgraph>=1.2.24,<2.0.0
-cohere
-openai
-anthropic
-mistralai
-boto3
-botocore
-oci
-google-genai
-azure-ai-inference
-assemblyai
-firecrawl-py
-together
-transformers
-groq
-elevenlabs
-crewai>=1.15.5
-agno
+# Model providers
+assemblyai>=1.12
+azure-ai-inference>=1.0.0b9
+boto3>=1.45
+cohere>=7.4
+elevenlabs>=2.86
+google-genai>=2.34
+gpt4all>=2.8
+gradient>=3.12
+groq>=1.7
+huggingface-hub>=2.8
+litellm>=1.115
+mistralai>=3.14
+oci>=2.195
+ollama>=0.6
+premai>=0.18
+pydo>=0.49
+reka-api>=3.2
+replicate>=1.0.7
+sarvamai>=0.1
+together>=3.7
+transformers>=5.27
+typesafe-sdk>=0.7
 
-# Vector DBs
-chromadb
-pinecone
-qdrant-client
-astrapy
+# Agents and tools
+ag2>=1.4
+agno>=3.3
+agent-framework-core>=1.29
+agent-framework-openai>=1.19
+claude-agent-sdk>=0.2
+firecrawl-py>=4.63
+haystack-ai>=3.6
+julep>=2.21
+letta-client>=1.12
+mcp>=2.4
+mem0ai>=2.2
+pydantic-ai-slim>=2.84
+uvicorn>=0.58
 
-# GPU
-xmltodict
-
-# Utilities
-bs4
-llm-prices==1.3.0
-torch
-aiohttp
-pyyaml
-
-# OpenTelemetry
-opentelemetry-api
-opentelemetry-sdk
-opentelemetry-exporter-otlp
-opentelemetry-instrumentation
+# Vector databases
+astrapy>=2.3
+chromadb>=1.5
+milvus-lite>=3.2
+pinecone>=11.1
+pymilvus>=3.0
+qdrant-client>=1.21
