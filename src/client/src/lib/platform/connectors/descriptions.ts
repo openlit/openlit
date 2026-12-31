@@ -4,6 +4,7 @@ const CONNECTOR_DESCRIPTIONS: Record<string, string> = {
 	loki: "Logs from Grafana Loki.",
 	prometheus: "Metrics from Prometheus or a compatible query API.",
 	jaeger: "Distributed traces from a Jaeger endpoint.",
+	signoz: "Traces and logs from a SigNoz query API.",
 	claude: "Agent memory from Claude memory stores.",
 	letta: "Agent archival memory from Letta.",
 	mem0: "Long-term agent memory from Mem0.",
