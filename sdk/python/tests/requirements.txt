@@ -48,5 +48,5 @@ astrapy>=2.3
 chromadb>=1.5
 milvus-lite>=3.2
 pinecone>=11.1
-pymilvus>=3.0
+pymilvus>=3.0.7
 qdrant-client>=1.21
