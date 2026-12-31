@@ -368,6 +368,17 @@ export async function queryProjectMemories(
 				hint: hintFromListError(error),
 			});
 		}
+	} else if (!capabilities.list) {
+		// A search-only vendor has nothing to list. Calling list would throw
+		// UnsupportedMemoryCapabilityError and read as an outage.
+		return emptyResult({
+			connectors,
+			connector,
+			capabilities,
+			filters: knownFilters(filters, remembered, filter),
+			filterFields,
+			hint: "search_required",
+		});
 	} else {
 		try {
 			// Adapters whose backend reports a durable total paginate; the rest

@@ -191,6 +191,7 @@ export interface MemoryFilterOptions {
 export type MemoryQueryHint =
 	| "session_required"
 	| "filter_required"
+	| "search_required"
 	| "auth_failed"
 	| "unavailable";
 

@@ -24,6 +24,7 @@ const CONNECTOR_DISPLAY_NAMES: Record<string, string> = {
 	letta: "Letta",
 	cognee: "Cognee",
 	supermemory: "Supermemory",
+	synap: "Synap by Maximem",
 };
 
 export function classifySignalRoutingChange(
