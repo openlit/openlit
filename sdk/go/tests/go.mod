@@ -13,7 +13,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3
 	github.com/cohere-ai/cohere-go/v2 v2.20.1
 	github.com/datastax/astra-db-go/v2 v2.3.0
-	github.com/ollama/ollama v0.40.25
+	github.com/ollama/ollama v0.40.26
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/openlit/openlit/sdk/go v0.0.0-00010101000000-000000000000
 	github.com/qdrant/go-client v1.21.0
