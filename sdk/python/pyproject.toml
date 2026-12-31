@@ -62,7 +62,7 @@ opentelemetry-instrumentation-system-metrics = {version = ">=0.67b2,<1", optiona
 # Prices for models missing from pricing.json. Third-party data, so it is opt-in
 # and pinned to one reviewed release: bump it deliberately, never through a range.
 # From 1.13.1 it prints a link to a paid plan on the app's stderr.
-llm-prices = {version = "1.13.0", optional = true}
+llm-prices = {version = "1.13.2", optional = true}
 
 [tool.poetry.extras]
 grpc = ["opentelemetry-exporter-otlp-proto-grpc"]
