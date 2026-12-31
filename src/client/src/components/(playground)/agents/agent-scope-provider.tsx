@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useRootStore } from "@/store";
 import { getUpdateFilter, getFilterDetails } from "@/selectors/filter";
-import type { VersionFilter } from "@/types/store/filter";
+import type { AgentScopeFilter, VersionFilter } from "@/types/store/filter";
 import { Loader2 } from "lucide-react";
 
 /**
@@ -35,6 +35,12 @@ interface AgentScopeProviderProps {
 	 * `buildVersionWhereClause`.
 	 */
 	versionFilter?: VersionFilter | null;
+	/**
+	 * Named-agent scope for a service split into several agents. When present,
+	 * every query made by descendants keeps only this agent's traces (and the
+	 * logs correlated with them), in its environment and cluster.
+	 */
+	agentScope?: AgentScopeFilter | null;
 	children: React.ReactNode;
 }
 
@@ -44,6 +50,7 @@ interface PreviousScope {
 	applicationNames: string[];
 	environments: string[];
 	versionFilter?: VersionFilter;
+	agentScope?: AgentScopeFilter | null;
 }
 
 function arraysEqual(a: string[] | undefined, b: string[]) {
@@ -68,6 +75,19 @@ function versionFilterEqual(
 	);
 }
 
+function agentScopeEqual(
+	a: AgentScopeFilter | null | undefined,
+	b: AgentScopeFilter | null | undefined
+): boolean {
+	if (!a && !b) return true;
+	if (!a || !b) return false;
+	return (
+		a.agentName === b.agentName &&
+		a.environment === b.environment &&
+		a.clusterId === b.clusterId
+	);
+}
+
 /**
  * Locks the global filter store to a single service (and, optionally,
  * a single agent version) while the agent detail page is mounted. Acts as a
@@ -84,6 +104,7 @@ export default function AgentScopeProvider({
 	serviceName,
 	environment,
 	versionFilter,
+	agentScope,
 	children,
 }: AgentScopeProviderProps) {
 	const updateFilter = useRootStore(getUpdateFilter);
@@ -99,6 +120,7 @@ export default function AgentScopeProvider({
 		filterDetails.selectedConfig?.environments;
 	const currentVersionFilter =
 		filterDetails.selectedConfig?.versionFilter;
+	const currentAgentScope = filterDetails.selectedConfig?.agentScope;
 
 	// Capture-on-mount / restore-on-unmount. This MUST be a layout effect: its
 	// cleanup runs synchronously during the unmount commit, before the next
@@ -123,6 +145,7 @@ export default function AgentScopeProvider({
 				],
 				environments: [...(filterDetails.selectedConfig?.environments || [])],
 				versionFilter: filterDetails.selectedConfig?.versionFilter,
+				agentScope: filterDetails.selectedConfig?.agentScope,
 			};
 		}
 
@@ -139,6 +162,9 @@ export default function AgentScopeProvider({
 				"selectedConfig.versionFilter",
 				prev.versionFilter || undefined
 			);
+			// `null`, not `undefined`: the store's config merge skips undefined,
+			// which would leave this agent's scope on the next page.
+			updateFilter("selectedConfig.agentScope", prev.agentScope || null);
 			previousScopeRef.current = null;
 		};
 		// Capture-on-mount / restore-on-unmount only.
@@ -175,15 +201,23 @@ export default function AgentScopeProvider({
 				versionFilter || undefined
 			);
 		}
+		if (!agentScopeEqual(currentAgentScope, agentScope)) {
+			updateFilter(
+				"selectedConfig.agentScope",
+				agentScope ? { ...agentScope } : null
+			);
+		}
 		setLockApplied(true);
 	}, [
 		serviceName,
 		environment,
 		versionFilter,
+		agentScope,
 		currentServiceNames,
 		currentApplicationNames,
 		currentEnvironments,
 		currentVersionFilter,
+		currentAgentScope,
 		filterDetails.selectedConfig?.services,
 		updateFilter,
 	]);
@@ -199,15 +233,18 @@ export default function AgentScopeProvider({
 			return false;
 		}
 		if (!versionFilterEqual(currentVersionFilter, versionFilter)) return false;
+		if (!agentScopeEqual(currentAgentScope, agentScope)) return false;
 		return true;
 	}, [
 		lockApplied,
 		currentServiceNames,
 		currentEnvironments,
 		currentVersionFilter,
+		currentAgentScope,
 		serviceName,
 		environment,
 		versionFilter,
+		agentScope,
 	]);
 
 	// Once children have rendered under a valid lock, keep them mounted even if

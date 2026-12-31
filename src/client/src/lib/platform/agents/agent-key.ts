@@ -107,6 +107,43 @@ export const TRACE_AGENT_NAMES_SQL = `if(
 	groupUniqArrayIf(${RESOURCE_AGENT_NAME_SQL}, ${RESOURCE_AGENT_NAME_SQL} != '')
 )`;
 
+interface AgentScopeSqlParams {
+	serviceName: string;
+	agentName?: string | null;
+	environment?: string | null;
+	clusterId?: string | null;
+	table: string;
+	timePredicate: string;
+	escape: (value: string) => string;
+}
+
+function deploymentSqlPredicate(params: AgentScopeSqlParams): string {
+	const parts = [`ServiceName = '${params.escape(params.serviceName)}'`];
+	if (params.environment !== undefined) {
+		parts.push(deploymentEnvironmentSqlPredicate(params.environment, params.escape));
+	}
+	if (params.clusterId !== undefined) {
+		parts.push(`${CLUSTER_ID_SQL} = '${params.escape(params.clusterId || "default")}'`);
+	}
+	return parts.length === 1 ? parts[0] : `(${parts.join(" AND ")})`;
+}
+
+/**
+ * `SELECT TraceId ...` subquery listing the traces that belong to one named
+ * agent of a deployment (see TRACE_AGENT_NAMES_SQL). Returns "" without an
+ * agent name. Used to scope spans and the logs correlated with those traces.
+ */
+export function agentTraceIdsSql(params: AgentScopeSqlParams): string {
+	const name = canonicalAgentName(params.agentName);
+	if (!name) return "";
+	return `SELECT TraceId FROM ${params.table}
+		WHERE ${deploymentSqlPredicate(params)}
+			AND ${params.timePredicate}
+			AND (${SPAN_AGENT_NAME_SQL} != '' OR ${RESOURCE_AGENT_NAME_SQL} != '')
+		GROUP BY TraceId
+		HAVING has(${TRACE_AGENT_NAMES_SQL}, '${params.escape(name)}')`;
+}
+
 /**
  * ClickHouse predicate scoping spans to one agent deployment.
  *
@@ -122,32 +159,11 @@ export const TRACE_AGENT_NAMES_SQL = `if(
  * by something else (a version hash) must not pass it here, or the span that
  * names the agent can be filtered out of its own trace.
  */
-export function agentScopeSqlPredicate(params: {
-	serviceName: string;
-	agentName?: string | null;
-	environment?: string | null;
-	clusterId?: string | null;
-	table: string;
-	timePredicate: string;
-	escape: (value: string) => string;
-}): string {
-	const parts = [`ServiceName = '${params.escape(params.serviceName)}'`];
-	if (params.environment !== undefined) {
-		parts.push(deploymentEnvironmentSqlPredicate(params.environment, params.escape));
-	}
-	if (params.clusterId !== undefined) {
-		parts.push(`${CLUSTER_ID_SQL} = '${params.escape(params.clusterId || "default")}'`);
-	}
-	const deployment = parts.length === 1 ? parts[0] : `(${parts.join(" AND ")})`;
-	const name = canonicalAgentName(params.agentName);
-	if (!name) return deployment;
-	const n = params.escape(name);
+export function agentScopeSqlPredicate(params: AgentScopeSqlParams): string {
+	const deployment = deploymentSqlPredicate(params);
+	const traces = agentTraceIdsSql(params);
+	if (!traces) return deployment;
 	return `(${deployment} AND TraceId IN (
-		SELECT TraceId FROM ${params.table}
-		WHERE ${deployment}
-			AND ${params.timePredicate}
-			AND (${SPAN_AGENT_NAME_SQL} != '' OR ${RESOURCE_AGENT_NAME_SQL} != '')
-		GROUP BY TraceId
-		HAVING has(${TRACE_AGENT_NAMES_SQL}, '${n}')
+		${traces}
 	))`;
 }

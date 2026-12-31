@@ -9,14 +9,18 @@ import {
 import { prepareObservabilitySignalChange } from "@/helpers/client/observability";
 import { getFilterDetails, getUpdateConfig, getUpdateFilter } from "@/selectors/filter";
 import { useRootStore } from "@/store";
+import getMessage from "@/constants/messages";
 
 /**
  * Agent Monitoring tab. Mirrors the Telemetry page's multi-signal browser
  * (Traces / Exceptions / Metrics / Logs) but stays scoped to the current
  * agent: the surrounding `AgentScopeProvider` locks `selectedConfig`
  * (serviceNames / environments / versionFilter), so every signal list here is
- * automatically filtered to this agent's service. Coding-only signals are
- * hidden — they live under the coding-agent hub.
+ * automatically filtered to this agent's service, and to the named agent's
+ * traces (and their logs) when the service is split into several agents.
+ * Metrics carry no trace link, so under a named agent they stay service-wide
+ * and say so. Coding-only signals are hidden — they live under the
+ * coding-agent hub.
  */
 export default function AgentMonitoringTab() {
 	const updateConfig = useRootStore(getUpdateConfig);
@@ -40,6 +44,7 @@ export default function AgentMonitoringTab() {
 			services: filter.selectedConfig?.services,
 			environments: filter.selectedConfig?.environments,
 			versionFilter: filter.selectedConfig?.versionFilter,
+			agentScope: filter.selectedConfig?.agentScope,
 			customFilters: filter.selectedConfig?.customFilters,
 		});
 		setActiveKey(key);
@@ -67,6 +72,13 @@ export default function AgentMonitoringTab() {
 					);
 				})}
 			</div>
+			{activeConfig.key === "metrics" && filter.selectedConfig?.agentScope?.agentName ? (
+				<p className="text-xs text-stone-500 dark:text-stone-400">
+					{getMessage().AGENTS_METRICS_SERVICE_WIDE_NOTE(
+						filter.selectedConfig?.serviceNames?.[0] || ""
+					)}
+				</p>
+			) : null}
 			<ObservabilitySignalList key={activeConfig.key} config={activeConfig} />
 		</div>
 	);

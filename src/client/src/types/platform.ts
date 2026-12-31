@@ -16,6 +16,18 @@ export interface VersionFilter {
 	hasAttributeSpans: boolean;
 }
 
+/**
+ * Named-agent scope locked on the filter store by the agent detail page of a
+ * service split into several agents (`gen_ai.agent.name`). Queries keep only
+ * the spans whose trace belongs to the agent, in its environment and cluster.
+ * The service itself is still locked through `serviceNames`.
+ */
+export interface AgentScopeFilter {
+	agentName: string;
+	environment?: string;
+	clusterId?: string;
+}
+
 export type FilterWhereConditionType = {
 	timeLimit: {
 		start: Date | string;
@@ -57,6 +69,8 @@ export type FilterWhereConditionType = {
 		 * SDKs that don't yet stamp `openlit.agent.version_hash`).
 		 */
 		versionFilter: VersionFilter;
+		/** Named-agent scope for agent-scoped views of a split service. */
+		agentScope: AgentScopeFilter | null;
 	}>;
 	notOrEmpty?: { key: string }[];
 	notEmpty?: { key: string }[];

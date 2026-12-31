@@ -12,6 +12,10 @@ import {
 } from "../server/trace";
 import { FilterWhereConditionType } from "@/types/platform";
 import { buildVersionWhereClause } from "@/lib/platform/agents/version-where";
+import {
+	agentScopeSqlPredicate,
+	agentTraceIdsSql,
+} from "@/lib/platform/agents/agent-key";
 import { parseGenerationHealthChips } from "@/lib/platform/generation-health/classify";
 import { generationHealthWhereSql } from "@/lib/platform/generation-health/sql";
 import { hasAgentLoopFilter } from "@/lib/platform/agent-loop/classify";
@@ -299,6 +303,63 @@ export function getTimeRangeWhereCondition(filter: {
 	return "";
 }
 
+/** Traces table the named-agent subquery reads (as the agent-loop filter does). */
+const AGENT_SCOPE_TRACES_TABLE = "otel_traces";
+
+/**
+ * Named-agent scope locked by the agent detail page, as parameters for the
+ * agent membership SQL. Null unless an agent name is locked together with
+ * exactly one service.
+ *
+ * The TraceId lookup reaches back an hour before the window start, so a
+ * child span inside the window still finds the agent span that opened its
+ * trace just before the window.
+ */
+function agentScopeSqlParams(filter: {
+	timeLimit?: { start?: unknown; end?: unknown };
+	selectedConfig?: { serviceNames?: unknown; agentScope?: unknown };
+}) {
+	const scope = filter.selectedConfig?.agentScope as
+		| { agentName?: unknown; environment?: unknown; clusterId?: unknown }
+		| undefined;
+	const agentName = typeof scope?.agentName === "string" ? scope.agentName.trim() : "";
+	const serviceNames = Array.isArray(filter.selectedConfig?.serviceNames)
+		? (filter.selectedConfig?.serviceNames as unknown[]).filter(
+				(name): name is string => typeof name === "string" && name.length > 0
+			)
+		: [];
+	if (!agentName || serviceNames.length !== 1) return null;
+	const { start, end } = filter.timeLimit || {};
+	const timePredicate =
+		start && end
+			? `Timestamp >= parseDateTimeBestEffort(${sqlString(start)}) - INTERVAL 1 HOUR AND Timestamp <= parseDateTimeBestEffort(${sqlString(end)})`
+			: "Timestamp >= now() - INTERVAL 1 DAY";
+	return {
+		serviceName: serviceNames[0],
+		agentName,
+		environment: typeof scope?.environment === "string" ? scope.environment : undefined,
+		clusterId: typeof scope?.clusterId === "string" ? scope.clusterId : undefined,
+		table: AGENT_SCOPE_TRACES_TABLE,
+		timePredicate,
+		escape: escapeClickHouseString,
+	};
+}
+
+/** Span predicate for the locked named agent, or "" when none is locked. */
+export function agentScopeSpanWhere(filter: Parameters<typeof agentScopeSqlParams>[0]): string {
+	const params = agentScopeSqlParams(filter);
+	return params ? agentScopeSqlPredicate(params) : "";
+}
+
+/**
+ * `SELECT TraceId ...` subquery of the locked named agent's traces, or ""
+ * when none is locked. Scopes rows that only carry a TraceId (logs).
+ */
+export function agentScopeTraceIdsSql(filter: Parameters<typeof agentScopeSqlParams>[0]): string {
+	const params = agentScopeSqlParams(filter);
+	return params ? agentTraceIdsSql(params) : "";
+}
+
 export const getFilterWhereCondition = (
 	filter: FilterWhereConditionType,
 	filterSelectedConfig?: boolean
@@ -472,6 +533,12 @@ export const getFilterWhereCondition = (
 				);
 				if (versionClause) whereArray.push(versionClause);
 			}
+
+			// Named-agent scope: a service split into several agents keeps
+			// only the spans of this agent's traces (environment and
+			// cluster included).
+			const agentScopeClause = agentScopeSpanWhere(filter);
+			if (agentScopeClause) whereArray.push(agentScopeClause);
 		}
 
 		if (filter.notOrEmpty && filter.notOrEmpty?.length > 0) {

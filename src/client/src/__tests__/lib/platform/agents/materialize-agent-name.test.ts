@@ -457,6 +457,153 @@ describe("materializeAgents — agent name grouping", () => {
 		expect(h.inserted).toHaveLength(0);
 	});
 
+	it("copies the controller's fields onto quiet named rows without rewriting them", async () => {
+		const h = setup({
+			sdkRows: [],
+			splitRows: [
+				stored("triage", { last_seen: "2026-11-01 00:00:00", workload_key: "docker:support-bot" }),
+				stored("writer", { last_seen: "2026-11-01 00:00:00", workload_key: "docker:support-bot" }),
+			],
+			ctrlRows: [
+				{
+					id: "ctrl-2",
+					controller_instance_id: "inst-7",
+					cluster_id: "default",
+					service_name: "support-bot",
+					workload_key: "docker:support-bot",
+					instrumentation_status: "instrumented",
+					language_runtime: "python3.12",
+					resource_attributes: { "deployment.environment": "production" },
+					llm_providers: [],
+					first_seen: "2026-12-08 09:00:00",
+					last_seen: "2026-12-08 10:10:00",
+				},
+			],
+		});
+
+		await materializeAgents();
+
+		expect(h.inserted).toHaveLength(0);
+		const refresh = h.queries.filter((q) => q.includes("SELECT * REPLACE"));
+		expect(refresh).toHaveLength(1);
+		expect(refresh[0]).toContain("INSERT INTO openlit_agents_summary");
+		expect(refresh[0]).toContain("FROM openlit_agents_summary FINAL");
+		expect(refresh[0]).toContain(
+			`agent_key IN ('${computeAgentKey("default", "production", "support-bot", "triage")}', '${computeAgentKey("default", "production", "support-bot", "writer")}')`
+		);
+		expect(refresh[0]).toContain("'both' AS source");
+		expect(refresh[0]).toContain("'ctrl-2' AS controller_service_id");
+		expect(refresh[0]).toContain("'inst-7' AS controller_instance_id");
+		expect(refresh[0]).toContain("'instrumented' AS instrumentation_status");
+		expect(refresh[0]).toContain("'python3.12'");
+		// Only rows whose controller fields changed are rewritten, and a named
+		// row keeps its own activity window.
+		expect(refresh[0]).toContain("controller_instance_id != 'inst-7'");
+		expect(refresh[0]).not.toMatch(/AS (first_seen|last_seen)/);
+	});
+
+	it("refreshes only the named rows this tick does not rewrite", async () => {
+		const h = setup({
+			sdkRows: [sdkRow({
+				workload_key: "docker:support-bot",
+				agent_names: ["triage"],
+				agent_first_seen: ["2026-12-08 10:01:00"],
+				agent_last_seen: ["2026-12-08 10:02:00"],
+			})],
+			splitRows: [
+				stored("triage", { workload_key: "docker:support-bot" }),
+				stored("archived", { last_seen: "2026-11-01 00:00:00", workload_key: "docker:support-bot" }),
+			],
+			ctrlRows: [
+				{
+					id: "ctrl-1",
+					controller_instance_id: "inst-1",
+					cluster_id: "default",
+					service_name: "support-bot",
+					workload_key: "docker:support-bot",
+					instrumentation_status: "instrumented",
+					resource_attributes: { "deployment.environment": "production" },
+					llm_providers: [],
+					first_seen: "2026-12-08 09:00:00",
+					last_seen: "2026-12-08 10:10:00",
+				},
+			],
+		});
+
+		await materializeAgents();
+
+		expect(h.inserted.map((r) => r.agent_name)).toEqual(["triage"]);
+		expect(h.inserted[0].controller_service_id).toBe("ctrl-1");
+		const refresh = h.queries.filter((q) => q.includes("SELECT * REPLACE"));
+		expect(refresh).toHaveLength(1);
+		expect(refresh[0]).toContain(
+			`agent_key IN ('${computeAgentKey("default", "production", "support-bot", "archived")}')`
+		);
+	});
+
+	it("keeps the saved instrumentation status when the controller reports an unknown one", async () => {
+		const h = setup({
+			sdkRows: [],
+			splitRows: [stored("triage", { last_seen: "2026-11-01 00:00:00" })],
+			ctrlRows: [
+				{
+					id: "ctrl-1",
+					controller_instance_id: "inst-1",
+					cluster_id: "default",
+					service_name: "support-bot",
+					workload_key: "",
+					instrumentation_status: "x'); DROP TABLE t; --",
+					resource_attributes: { "deployment.environment": "production" },
+					llm_providers: [],
+					first_seen: "2026-12-08 09:00:00",
+					last_seen: "2026-12-08 10:10:00",
+				},
+			],
+		});
+
+		await materializeAgents();
+
+		const refresh = h.queries.find((q) => q.includes("SELECT * REPLACE")) || "";
+		expect(refresh).toContain("instrumentation_status AS instrumentation_status");
+		expect(refresh).not.toContain("DROP TABLE");
+	});
+
+	it("logs and carries on when the quiet-row refresh fails", async () => {
+		const error = jest.spyOn(agentsLogger, "error").mockImplementation(() => undefined);
+		const h = setup({
+			sdkRows: [],
+			splitRows: [stored("triage", { last_seen: "2026-11-01 00:00:00" })],
+			ctrlRows: [
+				{
+					id: "ctrl-1",
+					controller_instance_id: "inst-1",
+					cluster_id: "default",
+					service_name: "support-bot",
+					workload_key: "",
+					instrumentation_status: "discovered",
+					resource_attributes: { "deployment.environment": "production" },
+					llm_providers: [],
+					first_seen: "2026-12-08 09:00:00",
+					last_seen: "2026-12-08 10:10:00",
+				},
+			],
+		});
+		const base = mockedDC.getMockImplementation()!;
+		mockedDC.mockImplementation(async (config: any, op?: any) =>
+			String(config?.query || "").includes("SELECT * REPLACE")
+				? ({ err: "boom" } as any)
+				: base(config, op)
+		);
+
+		await expect(materializeAgents()).resolves.toBeDefined();
+		expect(error).toHaveBeenCalledWith(
+			"materializer_quiet_named_controller_refresh_failed",
+			expect.objectContaining({ err: "boom" })
+		);
+		expect(h.inserted).toHaveLength(0);
+		error.mockRestore();
+	});
+
 	it("refreshes a quiet named agent for a day so its count decays", async () => {
 		const recent = clickhouseTime(2 * 60 * 60 * 1000);
 		const h = setup({

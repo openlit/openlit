@@ -102,19 +102,6 @@ function coerceTab(value: string | null): AgentDetailTab {
 	return "overview";
 }
 
-/**
- * The Dashboard and Monitoring tabs are scoped to the whole service. Say so
- * under a named agent, whose other tabs only show that agent.
- */
-function ServiceWideScopeNote({ agent }: { agent: UnifiedAgent }) {
-	if (!agent.agent_name) return null;
-	return (
-		<p className="text-xs text-stone-500 dark:text-stone-400 mb-2">
-			{getMessage().AGENTS_SERVICE_WIDE_SCOPE_NOTE(agent.service_name)}
-		</p>
-	);
-}
-
 export default function AgentDetailPage() {
 	const params = useParams<{ agentKey: string }>();
 	const router = useRouter();
@@ -369,6 +356,14 @@ export default function AgentDetailPage() {
 
 	const activeVersion = selectedVersion || latestVersion;
 	const scopedVersionFilter = urlVersionHash ? versionFilter : null;
+	// A service split into named agents: every tab shows only this agent.
+	const agentScope = agent.agent_name
+		? {
+				agentName: agent.agent_name,
+				environment: agent.environment,
+				clusterId: agent.cluster_id,
+			}
+		: null;
 	const isCodingAgent = agent.source === "coding";
 
 	// Pulses an attention dot on the Configuration tab when a
@@ -437,6 +432,7 @@ export default function AgentDetailPage() {
 			serviceName={agent.service_name}
 			environment={agent.environment}
 			versionFilter={scopedVersionFilter}
+			agentScope={agentScope}
 		>
 			{/* Match the agents hub chrome: FeaturePageHeader (full-bleed
 			    top bar with pill tabs) + p-4 padded content below. */}
@@ -533,14 +529,12 @@ function TraditionalAgentTabs({
 
 				<TabsContent value="dashboard" className="mt-0">
 					<div className="space-y-3">
-						<ServiceWideScopeNote agent={agent} />
 						<Filter />
 						<LLMDashboard />
 					</div>
 				</TabsContent>
 
 				<TabsContent value="monitoring" className="mt-0">
-					<ServiceWideScopeNote agent={agent} />
 					<RequestsPage />
 				</TabsContent>
 

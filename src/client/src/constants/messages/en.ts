@@ -1181,8 +1181,8 @@ export const AGENTS_PODS_ACK_PROGRESS = (ack: number, total: number) =>
 	`Pods: ${ack}/${total} acknowledged`;
 export const AGENTS_COLUMN_SERVICE = "Name";
 export const AGENTS_AGENT_IN_SERVICE = (serviceName: string) => `Service: ${serviceName}`;
-export const AGENTS_SERVICE_WIDE_SCOPE_NOTE = (serviceName: string) =>
-	`Shows all traffic for the ${serviceName} service, including its other agents.`;
+export const AGENTS_METRICS_SERVICE_WIDE_NOTE = (serviceName: string) =>
+	`Metrics aren't linked to traces, so these cover the whole ${serviceName} service, including its other agents.`;
 export const AGENTS_COLUMN_SYSTEM = "System";
 export const AGENTS_COLUMN_RUNTIME = "Runtime";
 export const AGENTS_COLUMN_PROVIDERS = "Providers";

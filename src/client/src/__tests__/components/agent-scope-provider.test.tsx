@@ -14,6 +14,9 @@ const serviceNames = (): string[] =>
 		| string[]
 		| undefined) ?? [];
 
+const agentScope = () =>
+	useRootStore.getState().filter.details.selectedConfig?.agentScope;
+
 describe("AgentScopeProvider scope lock", () => {
 	beforeEach(() => {
 		// Reset any leftover scope between tests.
@@ -60,6 +63,39 @@ describe("AgentScopeProvider scope lock", () => {
 		expect(serviceNames()).toEqual(["demo-anthropic-app"]);
 		second.unmount();
 		expect(serviceNames()).toEqual([]);
+	});
+
+	it("locks a named agent's scope on mount and clears it on unmount", () => {
+		const scope = { agentName: "triage", environment: "production", clusterId: "default" };
+		const { getByTestId, unmount } = render(
+			<AgentScopeProvider serviceName="support-bot" agentScope={scope}>
+				<ScopeProbe />
+			</AgentScopeProvider>
+		);
+
+		expect(getByTestId("probe")).toHaveTextContent("scoped");
+		expect(serviceNames()).toEqual(["support-bot"]);
+		expect(agentScope()).toEqual(scope);
+
+		unmount();
+		expect(agentScope()).toBeFalsy();
+	});
+
+	it("does not carry a named agent's scope into a service-level agent", () => {
+		const first = render(
+			<AgentScopeProvider serviceName="support-bot" agentScope={{ agentName: "triage" }}>
+				<ScopeProbe />
+			</AgentScopeProvider>
+		);
+		first.unmount();
+
+		const second = render(
+			<AgentScopeProvider serviceName="support-bot" agentScope={null}>
+				<ScopeProbe />
+			</AgentScopeProvider>
+		);
+		expect(agentScope()).toBeFalsy();
+		second.unmount();
 	});
 
 	it("useIsAgentScoped is false outside any provider", () => {
