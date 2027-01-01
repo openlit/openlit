@@ -1,3 +1,6 @@
+jest.mock('@/lib/platform/clickhouse/migration-state', () => ({
+  ensureClickhouseReady: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('@/lib/db-config', () => ({
   getDBConfigByUser: jest.fn(),
   getDBConfigById: jest.fn(),
@@ -340,6 +343,24 @@ describe('dataCollector', () => {
       expect(result.data).toBe(true);
       expect(close).toHaveBeenCalledTimes(1);
       expect(mockPool.release).toHaveBeenCalledWith(mockClient);
+    });
+
+    it('passes the abort signal to the ping query', async () => {
+      const mockClient = makeClient();
+      const mockPool = { acquire: jest.fn(), release: jest.fn() };
+      (createClickhousePool as jest.Mock).mockReturnValue(mockPool);
+      (asaw as jest.Mock)
+        .mockResolvedValueOnce([null, mockDbConfig])
+        .mockResolvedValueOnce([null, mockClient])
+        .mockResolvedValueOnce([null, { close: jest.fn() }]);
+      const controller = new AbortController();
+
+      await dataCollector({ abort_signal: controller.signal }, 'ping');
+
+      expect(mockClient.query).toHaveBeenCalledWith({
+        query: 'SELECT 1',
+        abort_signal: controller.signal,
+      });
     });
 
     it('returns err when ping query fails', async () => {

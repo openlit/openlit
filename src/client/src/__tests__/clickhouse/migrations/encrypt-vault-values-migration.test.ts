@@ -61,6 +61,13 @@ describe("EncryptVaultValuesMigration", () => {
 		expect(query).toContain("WHERE id = 'secret\\\\1'");
 	});
 
+	it("only replaces the plaintext value it read, so a newer edit is kept", async () => {
+		await EncryptVaultValuesMigration();
+
+		const [{ query }] = (dataCollector as jest.Mock).mock.calls[1];
+		expect(query).toContain("AND value = 'plain\\\\value\\'secret'");
+	});
+
 	it("leaves the migration pending when the vault table cannot be read", async () => {
 		(dataCollector as jest.Mock).mockReset();
 		(dataCollector as jest.Mock).mockResolvedValueOnce({

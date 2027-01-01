@@ -70,6 +70,26 @@ describe("register", () => {
 		expect(loggedLines()).toEqual(expect.arrayContaining(SUCCESS_LINES));
 	});
 
+	it("does not wait for ClickHouse migrations before finishing start-up", async () => {
+		let finishMigrations: (value: { migrated: number; failed: number }) => void = () => {};
+		mockRunClickhouseMigrations.mockReturnValue(
+			new Promise((resolve) => {
+				finishMigrations = resolve;
+			})
+		);
+
+		await register();
+
+		expect(mockRunClickhouseMigrations).toHaveBeenCalledTimes(1);
+		expect(loggedLines()).toContain("✨ Server initialization complete");
+		expect(loggedLines()).not.toContain("✅ ClickHouse migrations completed for 2 database config(s)");
+
+		finishMigrations({ migrated: 2, failed: 0 });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(loggedLines()).toContain("✅ ClickHouse migrations completed for 2 database config(s)");
+	});
+
 	it("does not log a cron step as done when it reported failure", async () => {
 		mockRestoreEvaluationCronJobs.mockResolvedValue(false);
 		mockRestorePricingCronJobs.mockResolvedValue(false);

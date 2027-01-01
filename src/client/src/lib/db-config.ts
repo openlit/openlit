@@ -3,7 +3,6 @@ import prisma from "./prisma";
 import { removeLegacyConnector, syncDatabaseConfigConnector } from "@/lib/platform/connectors/instances";
 import { getCurrentUser } from "./session";
 import { DatabaseConfig, DatabaseConfigInvitedUser } from "@prisma/client";
-import migrations from "@/clickhouse/migrations";
 import getMessage from "@/constants/messages";
 import { throwIfError } from "@/utils/error";
 import { consoleLog } from "@/utils/log";
@@ -335,8 +334,11 @@ export const upsertDBConfig = async (
 		});
 		// A saved connector must be ready for every ClickHouse-backed feature
 		// before the API returns. In particular, Rule Engine must not race the
-		// asynchronous creation of its openlit_rules tables.
-		await migrations(createddbConfig.id);
+		// asynchronous creation of its openlit_rules tables. Use the shared
+		// per-store queue so its queries bypass the readiness gate and never
+		// overlap a startup or on-demand pass for the same store.
+		const { migrateClickhouseConfig } = await import("@/lib/platform/clickhouse/helpers");
+		await migrateClickhouseConfig(createddbConfig.id);
 	}
 	if (createddbConfig.projectId) {
 		try {
