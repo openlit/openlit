@@ -26,3 +26,18 @@ for (const [table, expected] of [
     }
   });
 }
+
+it('retains current prices when the remote endpoint returns an HTTP error', async () => {
+  const prices = new Pricing();
+  prices.set({ embeddings: { 'custom-embedding': 1 } });
+  const server = await startServer(() => ({
+    status: 500,
+    body: { embeddings: { 'custom-embedding': 0.25 } },
+  }));
+  try {
+    await prices.refresh(server.url);
+    assert.equal(prices.embedding(['custom-embedding'], 2000), 2);
+  } finally {
+    server.close();
+  }
+});

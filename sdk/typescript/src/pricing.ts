@@ -68,6 +68,7 @@ export class Pricing {
       // Our own request must not show up in the app's traces, or keep it running.
       const table = await context.with(suppressTracing(context.active()), async () => {
         const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return (await response.json()) as PriceTable;
       });
       if (
