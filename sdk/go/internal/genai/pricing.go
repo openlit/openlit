@@ -34,11 +34,25 @@ func (p ChatPrice) forInput(tokens int64) ChatPrice {
 	if json.Unmarshal(p.LongContext, &long) != nil || long.Threshold <= 0 || float64(tokens) <= long.Threshold {
 		return p
 	}
+	// Unmarshal writes through non-nil pointers. Keep the usual cache prices
+	// in the shared table unchanged when applying this call's overrides.
 	longer := p
+	longer.CacheRead = copyRate(p.CacheRead)
+	longer.CacheWrite = copyRate(p.CacheWrite)
+	longer.CacheWriteHour = copyRate(p.CacheWriteHour)
+	longer.LongContext = nil
 	if json.Unmarshal(p.LongContext, &longer) != nil {
 		return p
 	}
 	return longer
+}
+
+func copyRate(rate *float64) *float64 {
+	if rate == nil {
+		return nil
+	}
+	value := *rate
+	return &value
 }
 
 // PriceTable has the price of each model, by what it makes.
