@@ -6,7 +6,7 @@
     "start": "node app.cjs"
   },
   "dependencies": {
-    "@typesafe-ai/sdk": "0.6.0",
+    "@typesafe-ai/sdk": "0.7.0",
     "openlit": "file:../../sdk/typescript"
   },
   "engines": {
