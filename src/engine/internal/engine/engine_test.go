@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,6 +59,92 @@ func TestWindowFiresAndResolves(t *testing.T) {
 	e.Tick()
 	if len(sink.findings) != 2 || sink.findings[1].State != StateResolved || sink.findings[1].DedupeKey != f.DedupeKey {
 		t.Fatalf("expected resolve with same dedupe key, got %+v", sink.findings)
+	}
+}
+
+func TestReorderedGroupByKeepsFiringWindow(t *testing.T) {
+	r := errorRateRule()
+	r.GroupBy = []string{"service", "model"}
+	e, sink, now := newEngine(t, r)
+	for i := 0; i < 4; i++ {
+		e.Observe(sig("o", "p", "prod", "error"), *now)
+	}
+	e.Tick()
+	if len(sink.findings) != 1 || sink.findings[0].State != StateFiring {
+		t.Fatalf("expected firing, got %+v", sink.findings)
+	}
+	r.GroupBy = []string{"model", "service"}
+	e.SetRules([]rules.Rule{r})
+	*now = now.Add(301 * time.Second)
+	e.Tick()
+	if len(sink.findings) != 2 || sink.findings[1].State != StateResolved ||
+		sink.findings[1].DedupeKey != sink.findings[0].DedupeKey {
+		t.Fatalf("expected the same finding to resolve, got %+v", sink.findings)
+	}
+}
+
+func TestNewRevisionFiresAgainWhileTheBreachContinues(t *testing.T) {
+	r := errorRateRule()
+	r.Revision = 1
+	e, sink, now := newEngine(t, r)
+	breach := func() {
+		for i := 0; i < 4; i++ {
+			e.Observe(sig("o", "p", "prod", "error"), *now)
+		}
+		e.Tick()
+	}
+	breach()
+	e.SetRules([]rules.Rule{r})
+	breach()
+	if len(sink.findings) != 1 || sink.findings[0].Revision != 1 {
+		t.Fatalf("expected one finding of revision 1, got %+v", sink.findings)
+	}
+	r.Revision = 3
+	e.SetRules([]rules.Rule{r})
+	breach()
+	if len(sink.findings) != 2 || sink.findings[1].State != StateFiring || sink.findings[1].Revision != 3 ||
+		sink.findings[1].DedupeKey != sink.findings[0].DedupeKey {
+		t.Fatalf("expected the same finding to fire for revision 3, got %+v", sink.findings)
+	}
+	*now = now.Add(301 * time.Second)
+	e.Tick()
+	if len(sink.findings) != 3 || sink.findings[2].State != StateResolved || sink.findings[2].Revision != 3 {
+		t.Fatalf("expected revision 3 to resolve, got %+v", sink.findings)
+	}
+}
+
+func TestFirstRevisionsFromUpgradedServer(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		revision int
+		want     []string
+	}{
+		{"unchanged rule keeps its firing window", 1, []string{StateFiring, StateResolved}},
+		{"rule restarted before the first refresh fires again", 2, []string{StateFiring, StateFiring, StateResolved}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := errorRateRule()
+			e, sink, now := newEngine(t, r)
+			breach := func() {
+				for i := 0; i < 4; i++ {
+					e.Observe(sig("o", "p", "prod", "error"), *now)
+				}
+				e.Tick()
+			}
+			breach()
+			r.Revision = tc.revision
+			e.SetRules([]rules.Rule{r})
+			breach()
+			*now = now.Add(301 * time.Second)
+			e.Tick()
+			var got []string
+			for _, f := range sink.findings {
+				got = append(got, f.State)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, got)
+			}
+		})
 	}
 }
 
@@ -126,6 +213,31 @@ func TestInstantRuleCooldown(t *testing.T) {
 	}
 	*now = now.Add(61 * time.Second)
 	e.Observe(s, *now)
+	if len(sink.findings) != 2 {
+		t.Fatal("expected re-fire after cooldown")
+	}
+}
+
+func TestInstantCooldownSurvivesRuleRefreshes(t *testing.T) {
+	r := rules.Rule{
+		ID: "alert.r1", Name: "Errors", Kind: "threshold", Mode: rules.ModeInstant, Severity: "warning", Revision: 2,
+		GroupBy: []string{"service"}, CooldownSec: 900,
+		Match: []rules.Condition{{Field: "status", Op: "eq", Values: []string{"error"}}},
+	}
+	e, sink, now := newEngine(t, r)
+	e.Observe(sig("o", "p", "prod", "error"), *now)
+	for _, rs := range [][]rules.Rule{{r}, {}, {r}} {
+		e.SetRules(rs)
+		e.Observe(sig("o", "p", "prod", "error"), *now)
+	}
+	if len(sink.findings) != 1 {
+		t.Fatalf("expected one finding within the cooldown, got %+v", sink.findings)
+	}
+	if sink.findings[0].Revision != 0 {
+		t.Fatal("an instant finding must not carry a revision")
+	}
+	*now = now.Add(901 * time.Second)
+	e.Observe(sig("o", "p", "prod", "error"), *now)
 	if len(sink.findings) != 2 {
 		t.Fatal("expected re-fire after cooldown")
 	}

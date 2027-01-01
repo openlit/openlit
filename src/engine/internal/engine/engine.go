@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type SampleRef struct {
 
 type Finding struct {
 	RuleID         string            `json:"ruleId"`
+	Revision       int               `json:"revision,omitempty"` // window rules only
 	RuleName       string            `json:"ruleName"`
 	Kind           string            `json:"kind"`
 	Mode           string            `json:"mode"`
@@ -176,15 +178,32 @@ func (e *Engine) SetRules(rs []rules.Rule) int {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	keep := make(map[string]bool, len(next))
+	for id, cur := range next {
+		old, ok := e.rules[id]
+		keep[id] = ok && sameEvaluation(old, cur)
+	}
 	for key, w := range e.windows {
-		old, okOld := e.rules[w.ruleID]
-		cur, okNew := next[w.ruleID]
-		if !okNew || !okOld || old.WindowSec != cur.WindowSec || old.Metric != cur.Metric || strings.Join(old.GroupBy, ",") != strings.Join(cur.GroupBy, ",") {
+		if !keep[w.ruleID] {
 			e.dropWindow(key, w)
 		}
 	}
 	e.rules = next
 	return len(next)
+}
+
+// sameEvaluation reports whether windows collected for old are still valid for
+// cur. A missing revision counts as 1, as on the server.
+func sameEvaluation(old, cur rules.Rule) bool {
+	return max(old.Revision, 1) == max(cur.Revision, 1) &&
+		old.WindowSec == cur.WindowSec && old.Metric == cur.Metric && groupFields(old) == groupFields(cur)
+}
+
+// groupFields ignores field order, like the group keys built from it.
+func groupFields(r rules.Rule) string {
+	fields := slices.Clone(r.GroupBy)
+	slices.Sort(fields)
+	return strings.Join(fields, ",")
 }
 
 func (e *Engine) Observe(s signal.Signal, at time.Time) {
@@ -363,7 +382,7 @@ func (e *Engine) Tick() {
 
 func (e *Engine) windowFinding(r rules.Rule, w *window, key, state string, value float64, n int, at time.Time) Finding {
 	return Finding{
-		RuleID: r.ID, RuleName: r.Name, Kind: r.Kind, Mode: r.Mode, Severity: r.Severity,
+		RuleID: r.ID, Revision: r.Revision, RuleName: r.Name, Kind: r.Kind, Mode: r.Mode, Severity: r.Severity,
 		State:          state,
 		OrganisationID: w.tenant.org, ProjectID: w.tenant.project, Environment: w.tenant.env,
 		Group: w.group, Metric: r.Metric, Operator: r.Operator,

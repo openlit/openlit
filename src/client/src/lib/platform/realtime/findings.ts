@@ -1,9 +1,10 @@
-import type { RealtimeFinding } from "@prisma/client";
+import type { Prisma, RealtimeFinding, RealtimeRule as RealtimeRuleRow } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import getMessage from "@/constants/messages";
 import { getCurrentOrganisation, getCurrentProjectForOrganisation } from "@/lib/organisation";
 import { onRealtimeFinding } from "@/lib/platform/realtime/extension";
 import { findActiveRealtimeRule, isWithinRuleScope } from "./rules";
+import { parseEngineRuleId, retryIfChanged, toEngineRule } from "./rule-source";
 import { isRealtimeMapKey } from "./attributes";
 import {
 	REALTIME_FINDING_STATES,
@@ -85,6 +86,7 @@ export function parseRealtimeFindingInput(body: unknown): RealtimeFindingInput {
 
 	return {
 		ruleId: str(b.ruleId, RULE_ID_PATTERN),
+		revision: finiteNumber(b.revision, { optional: true }),
 		state: state as RealtimeFindingState,
 		organisationId: str(b.organisationId, ID_PATTERN),
 		projectId: str(b.projectId, ID_PATTERN),
@@ -157,16 +159,65 @@ async function assertTenant(input: RealtimeFindingInput) {
 	}
 }
 
+export async function notifyRealtimeFinding(
+	view: RealtimeFindingView,
+	transition: RealtimeFindingTransition
+) {
+	try {
+		await onRealtimeFinding(view, transition);
+	} catch (error) {
+		console.error("[realtime] finding extension failed", error);
+	}
+}
+
+/**
+ * The active rule a finding belongs to, with its row if it is a stored rule
+ * and the finding carries a revision.
+ * The engine refreshes rules on an interval, so it can still report on a
+ * revision that a save has replaced. A revision is compared with the stored
+ * rule, not with the cache.
+ */
+async function findEvaluatedRule(input: RealtimeFindingInput) {
+	const stored = input.revision === undefined ? null : parseEngineRuleId(input.ruleId);
+	if (!stored) return { rule: await findActiveRealtimeRule(input.ruleId), row: null };
+	const row = await prisma.realtimeRule.findUnique({ where: { id: stored.id } });
+	const rule = row?.enabled ? toEngineRule(row) : null;
+	const valid = rule?.id === input.ruleId && rule.revision === input.revision;
+	return { rule: valid ? rule : null, row };
+}
+
+/**
+ * Write a finding only if its stored rule is still the one that was read, so
+ * that a save closes every finding written before it and none is written after
+ * it for the old rule. Otherwise fails like an update of a missing row.
+ */
+async function writeFinding(
+	rule: RealtimeRuleRow | null,
+	query: Prisma.PrismaPromise<RealtimeFinding>
+): Promise<RealtimeFinding> {
+	if (!rule) return query;
+	const { id, definition, updatedAt } = rule;
+	const unchanged = prisma.realtimeRule.update({
+		where: { id, enabled: true, definition, updatedAt },
+		data: { updatedAt },
+	});
+	return (await prisma.$transaction([unchanged, query]))[1];
+}
+
 /**
  * Record an engine finding. The rule must be active and its scope must cover
  * the finding's tenant; rule metadata comes from the server-side definition,
  * never from the payload.
  */
-export async function recordRealtimeFinding(
+export function recordRealtimeFinding(input: RealtimeFindingInput) {
+	return retryIfChanged(() => recordFinding(input));
+}
+
+async function recordFinding(
 	input: RealtimeFindingInput
 ): Promise<{ transition: RealtimeFindingTransition; finding: RealtimeFindingView | null }> {
 	const messages = getMessage();
-	const rule = await findActiveRealtimeRule(input.ruleId);
+	const { rule, row: ruleRow } = await findEvaluatedRule(input);
 	if (!rule || !isWithinRuleScope(rule, input)) {
 		throw new RealtimeFindingError(messages.REALTIME_FINDING_RULE_UNKNOWN, 404);
 	}
@@ -200,15 +251,15 @@ export async function recordRealtimeFinding(
 		sample: JSON.stringify(input.sample),
 	};
 
-	let row: RealtimeFinding;
+	let query: Prisma.PrismaPromise<RealtimeFinding>;
 	let transition: RealtimeFindingTransition;
 	if (input.state === "resolved") {
 		if (!existing || existing.state === "resolved") {
 			return { transition: "ignored", finding: existing ? toRealtimeFindingView(existing) : null };
 		}
 		// Keep the breach measurement; the resolving window is often empty.
-		row = await prisma.realtimeFinding.update({
-			where: { id: existing.id },
+		query = prisma.realtimeFinding.update({
+			where: { id: existing.id, state: "firing" },
 			data: {
 				state: "resolved",
 				resolvedAt: input.observedAt,
@@ -228,7 +279,7 @@ export async function recordRealtimeFinding(
 		if (open >= positiveIntEnv("OPENLIT_REALTIME_MAX_OPEN_FINDINGS", DEFAULT_MAX_OPEN_PER_ENVIRONMENT)) {
 			return { transition: "ignored", finding: null };
 		}
-		row = await prisma.realtimeFinding.create({
+		query = prisma.realtimeFinding.create({
 			data: {
 				...measurement,
 				organisationId: input.organisationId,
@@ -244,7 +295,7 @@ export async function recordRealtimeFinding(
 		transition = "opened";
 	} else {
 		const reopened = existing.state === "resolved";
-		row = await prisma.realtimeFinding.update({
+		query = prisma.realtimeFinding.update({
 			where: { id: existing.id },
 			data: {
 				...measurement,
@@ -256,14 +307,9 @@ export async function recordRealtimeFinding(
 		transition = reopened ? "reopened" : "updated";
 	}
 
+	const row = await writeFinding(ruleRow, query);
 	const view = toRealtimeFindingView(row);
-	if (transition !== "updated") {
-		try {
-			await onRealtimeFinding(view, transition);
-		} catch (error) {
-			console.error("[realtime] finding extension failed", error);
-		}
-	}
+	if (transition !== "updated") await notifyRealtimeFinding(view, transition);
 	return { transition, finding: view };
 }
 

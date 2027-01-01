@@ -1,9 +1,10 @@
 jest.mock("@/lib/prisma", () => ({
 	__esModule: true,
 	default: {
+		$transaction: jest.fn(async (queries: Promise<unknown>[]) => Promise.all(queries)),
 		project: { findUnique: jest.fn() },
 		projectEnvironment: { findUnique: jest.fn() },
-		realtimeRule: { findMany: jest.fn(async () => []) },
+		realtimeRule: { findMany: jest.fn(async () => []), findUnique: jest.fn(), update: jest.fn() },
 		realtimeFinding: {
 			findUnique: jest.fn(),
 			create: jest.fn(),
@@ -37,6 +38,7 @@ import {
 } from "@/lib/platform/realtime/findings";
 
 const now = new Date("2026-10-02T10:00:00.000Z");
+const notFound = Object.assign(new Error("Record to update not found."), { code: "P2025" });
 
 // A stored threshold alert, as the engine sees it: `alert.<id>`, scoped to org1/proj1/production.
 function storedRule(overrides: Record<string, unknown> = {}) {
@@ -116,6 +118,17 @@ function row(overrides: Record<string, unknown> = {}) {
 	};
 }
 
+// A reset also drops queued "once" values that a failed test did not use.
+beforeEach(() => {
+	jest.resetAllMocks();
+	(prisma.$transaction as jest.Mock).mockImplementation(async (queries) => Promise.all(queries));
+	(prisma.realtimeRule.findMany as jest.Mock).mockResolvedValue([storedRule()]);
+	(prisma.realtimeFinding.count as jest.Mock).mockResolvedValue(0);
+	(prisma.realtimeFinding.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
+	(getExtensionRealtimeRules as jest.Mock).mockResolvedValue([]);
+	(onRealtimeFinding as jest.Mock).mockResolvedValue(undefined);
+});
+
 describe("parseRealtimeFindingInput", () => {
 	it("keeps engine-supplied group keys off Object.prototype", () => {
 		const input = parseRealtimeFindingInput(payload({ group: { constructor: "x", toString: "y" } }));
@@ -194,6 +207,109 @@ describe("recordRealtimeFinding", () => {
 		(prisma.realtimeRule.findMany as jest.Mock).mockResolvedValue([]);
 		await expect(recordRealtimeFinding(parseRealtimeFindingInput(payload()))).rejects.toMatchObject({ status: 404 });
 		expect((prisma.realtimeRule.findMany as jest.Mock).mock.calls[0][0].where).toEqual({ enabled: true });
+	});
+
+	describe("with the revision the engine evaluated", () => {
+		const stored = (revision: number, overrides = {}) =>
+			storedRule({ definition: JSON.stringify({ ...JSON.parse(storedRule().definition), revision }), ...overrides });
+		const record = (overrides: Record<string, unknown>) =>
+			recordRealtimeFinding(parseRealtimeFindingInput(payload(overrides)));
+
+		it.each([
+			["firing", "an older revision", stored(3), 2],
+			["resolved", "an older revision", stored(3), 2],
+			["firing", "a disabled rule", stored(3, { enabled: false }), 3],
+			["firing", "a deleted rule", null, 3],
+		])("refuses a %s finding of %s, whatever the cache says", async (state, _label, rule, revision) => {
+			(prisma.realtimeRule.findMany as jest.Mock).mockResolvedValue([stored(revision)]);
+			(prisma.realtimeRule.findUnique as jest.Mock).mockResolvedValue(rule);
+			(prisma.realtimeFinding.findUnique as jest.Mock).mockResolvedValue(row());
+			await expect(record({ state, revision })).rejects.toMatchObject({ status: 404 });
+			expect(prisma.realtimeFinding.create).not.toHaveBeenCalled();
+			expect(prisma.realtimeFinding.update).not.toHaveBeenCalled();
+			expect(onRealtimeFinding).not.toHaveBeenCalled();
+		});
+
+		it("stores a finding only together with an unchanged rule", async () => {
+			const rule = stored(3);
+			(prisma.realtimeRule.findUnique as jest.Mock).mockResolvedValue(rule);
+			expect((await record({ revision: 3 })).transition).toBe("opened");
+			expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+			expect(prisma.realtimeRule.update).toHaveBeenCalledWith({
+				where: { id: "r1", enabled: true, definition: rule.definition, updatedAt: rule.updatedAt },
+				data: { updatedAt: rule.updatedAt },
+			});
+			expect(onRealtimeFinding).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			["refuses the finding when the save replaced its revision", stored(4), 404],
+			["refuses the finding when the save disabled the rule", stored(4, { enabled: false }), 404],
+			["stores the finding under the new name after a rename", stored(3, { name: "Renamed" }), null],
+		])("starts again when the rule was saved since it was read: %s", async (_label, saved, status) => {
+			(prisma.realtimeRule.findUnique as jest.Mock).mockResolvedValueOnce(stored(3)).mockResolvedValue(saved);
+			(prisma.$transaction as jest.Mock).mockRejectedValueOnce(notFound);
+			const result = record({ revision: 3 });
+			if (status) await expect(result).rejects.toMatchObject({ status });
+			else await expect(result).resolves.toMatchObject({ transition: "opened" });
+			const names = (prisma.realtimeFinding.create as jest.Mock).mock.calls.map(([args]) => args.data.ruleName);
+			expect(names).toEqual(status ? ["Error rate spike"] : ["Error rate spike", "Renamed"]);
+			expect(onRealtimeFinding).toHaveBeenCalledTimes(status ? 0 : 1);
+		});
+
+		it("gives up with the database error when the rule keeps changing", async () => {
+			(prisma.realtimeRule.findUnique as jest.Mock).mockResolvedValue(stored(3));
+			for (let i = 0; i < 20; i++) (prisma.$transaction as jest.Mock).mockRejectedValueOnce(notFound);
+			await expect(record({ revision: 3 })).rejects.toBe(notFound);
+			expect(prisma.$transaction).toHaveBeenCalledTimes(20);
+			expect(onRealtimeFinding).not.toHaveBeenCalled();
+		});
+
+		it("accepts the stored revision while the cache still has no such rule", async () => {
+			(prisma.realtimeRule.findMany as jest.Mock).mockResolvedValue([]);
+			(prisma.realtimeRule.findUnique as jest.Mock).mockResolvedValue(stored(3));
+			expect((await record({ revision: 3 })).transition).toBe("opened");
+			expect(onRealtimeFinding).toHaveBeenCalledTimes(1);
+		});
+
+		it("treats a rule stored without a revision as revision 1", async () => {
+			(prisma.realtimeRule.findUnique as jest.Mock).mockResolvedValue(storedRule());
+			expect((await record({ revision: 1 })).transition).toBe("opened");
+			await expect(record({ revision: 2 })).rejects.toMatchObject({ status: 404 });
+		});
+
+		it("does not look up a stored rule for an extension rule", async () => {
+			(getExtensionRealtimeRules as jest.Mock).mockResolvedValue([
+				{ id: "custom.1", name: "c", kind: "security", mode: "instant", severity: "critical", scope: {}, threshold: 0, match: [{ field: "status", op: "eq", values: ["error"] }] },
+			]);
+			expect((await record({ ruleId: "custom.1", revision: 5 })).transition).toBe("opened");
+			expect(prisma.realtimeRule.findUnique).not.toHaveBeenCalled();
+		});
+	});
+
+	it("stores a finding without a revision, as of an instant rule, under the cached rule", async () => {
+		(prisma.realtimeRule.findMany as jest.Mock).mockResolvedValue([
+			storedRule({
+				mode: "instant",
+				definition: JSON.stringify({ match: [{ field: "status", op: "eq", values: ["error"] }], groupBy: ["service"], threshold: 0, cooldownSec: 900 }),
+			}),
+		]);
+		const result = await recordRealtimeFinding(
+			parseRealtimeFindingInput(payload({ metric: undefined, windowSec: undefined }))
+		);
+		expect(result.transition).toBe("opened");
+		expect(prisma.realtimeRule.findUnique).not.toHaveBeenCalled();
+		expect(prisma.$transaction).not.toHaveBeenCalled();
+	});
+
+	it("ignores a recovery when saving the rule resolved the finding first", async () => {
+		(prisma.realtimeFinding.findUnique as jest.Mock)
+			.mockResolvedValueOnce(row())
+			.mockResolvedValueOnce(row({ state: "resolved", resolvedAt: now }));
+		(prisma.realtimeFinding.update as jest.Mock).mockRejectedValueOnce(notFound);
+		const result = await recordRealtimeFinding(parseRealtimeFindingInput(payload({ state: "resolved" })));
+		expect(result.transition).toBe("ignored");
+		expect(onRealtimeFinding).not.toHaveBeenCalled();
 	});
 
 	it("rejects a project that belongs to another organisation", async () => {

@@ -35,6 +35,8 @@ export interface RealtimeRule {
 	mode: RealtimeRuleMode;
 	severity: RealtimeSeverity;
 	scope: RealtimeRuleScope;
+	/** Raised when a window rule is enabled, disabled, or gets another metric, window, or group by; its findings echo it. */
+	revision?: number;
 	match?: RealtimeRuleCondition[];
 	groupBy?: string[];
 	metric?: string;
@@ -47,6 +49,8 @@ export interface RealtimeRule {
 
 export interface RealtimeFindingInput {
 	ruleId: string;
+	/** Revision of the window rule the engine evaluated; older engines do not send it. */
+	revision?: number;
 	state: RealtimeFindingState;
 	organisationId: string;
 	projectId: string;

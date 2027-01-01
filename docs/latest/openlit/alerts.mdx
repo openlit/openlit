@@ -96,7 +96,7 @@ Span and resource attributes both work (span values win), up to 64 per span, wit
 Each group an alert fires for, such as one model, is tracked separately as a **finding**:
 
 - **Firing**: the metric over the window breaches the threshold and the window has at least the minimum spans. A group fires again only after its cooldown.
-- **Resolved**: the metric over the window no longer breaches, for example because the slow or failing spans aged out of the window. If it breaches again, the same finding reopens.
+- **Resolved**: the metric over the window no longer breaches, for example because the slow or failing spans aged out of the window. If it breaches again, the same finding reopens. Disabling an alert with a window rule, or changing its metric, window, or group by, also resolves what it was firing. The engine picks up the change at its next rule refresh (`ENGINE_RULES_REFRESH`, 10 seconds by default) and starts with empty windows, so the edited or re-enabled alert fires again once new spans breach its condition.
 
 Resolved history is kept for 30 days by default (`OPENLIT_REALTIME_FINDING_RETENTION_DAYS`). Each environment can have up to 1,000 firing groups at once (`OPENLIT_REALTIME_MAX_OPEN_FINDINGS`); beyond that, new groups are not recorded.
 
