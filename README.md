@@ -561,21 +561,21 @@ See [LICENSE](https://github.com/openlit/openlit/blob/main/LICENSE) for details.
 
 ## Sponsors
 
-### Silver
-
-<p>
-<a href="https://fluxionai.world/register?source=github&campaign=github-openlit&promo=OPENLIT" target="_blank">
-  <img src="docs/images/fluxion-ai-logo.png" alt="Fluxion AI" height="72">
-</a>
-</p>
 
 ### Bronze
 
 <p>
 <a href="https://www.testmuai.com/?utm_medium=sponsor&utm_source=openlit" target="_blank">
-  <img src="docs/images/testmu-logo.png" alt="TestMu AI" height="80">
+  <img src="docs/images/testmu-logo.png" alt="TestMu AI" height="32">
 </a>
 </p>
+
+<a href="https://neon.com">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://neon.com/badges/open-source/sponsored-by-neon-dark.svg">
+    <img src="https://neon.com/badges/open-source/sponsored-by-neon-light.svg" alt="Sponsored by Neon" height="32">
+  </picture>
+</a>
 
 ## Deployment partners
 
