@@ -37,6 +37,61 @@ jest.mock("@/lib/platform/connectors/datasource/http/secret", () => ({
 	resolveSourceSecret: jest.fn(async () => ({ raw: "", credentials: {} })),
 }));
 
+jest.mock("@/lib/platform/connectors/scanner/trustabl/enrich", () => ({
+	runTrustablEnrich: jest.fn(async () => ({ status: "succeeded" })),
+}));
+
+import { runTrustablEnrich } from "@/lib/platform/connectors/scanner/trustabl/enrich";
+import { describeTrustablRuntime } from "@/lib/platform/connectors/scanner/install";
+import { probeTrustablRuntime } from "@/lib/platform/connectors/scanner/runtime";
+import { TRUSTABL_ENRICH_PROVIDERS } from "@/lib/platform/connectors/scanner/trustabl/enrich-providers";
+
+function trustablAdapter() {
+	return new TrustablAdapter({
+		type: "trustabl",
+		id: "scanner:1",
+		name: "Trustabl",
+		settings: { target: "https://github.com/acme/checkout-agent" },
+	});
+}
+
+describe("Trustabl adapter enrich rules", () => {
+	it("offers the Trustabl enrich providers", () => {
+		expect(trustablAdapter().enrichProviders()).toBe(TRUSTABL_ENRICH_PROVIDERS);
+	});
+
+	it("classifies SECRET- rules as secret findings", () => {
+		const adapter = trustablAdapter();
+		expect(adapter.isSecretFinding({ ruleId: "SECRET-ENV-001" })).toBe(true);
+		expect(adapter.isSecretFinding({ ruleId: "CSDK-101" })).toBe(false);
+	});
+
+	it("reports whether the CLI is installed from the runtime probe alone", async () => {
+		const adapter = trustablAdapter();
+		const healthCheck = jest.spyOn(adapter, "healthCheck");
+		(describeTrustablRuntime as jest.Mock).mockClear();
+		(probeTrustablRuntime as jest.Mock).mockResolvedValueOnce({ installed: false });
+		await expect(adapter.isRuntimeInstalled()).resolves.toBe(false);
+		await expect(adapter.isRuntimeInstalled()).resolves.toBe(true);
+		expect(healthCheck).not.toHaveBeenCalled();
+		expect(describeTrustablRuntime).not.toHaveBeenCalled();
+	});
+});
+
+describe("Trustabl adapter enrich", () => {
+	it("runs the enrich pipeline with the resolved Trustabl binary", async () => {
+		const adapter = new TrustablAdapter({
+			type: "trustabl",
+			id: "scanner:1",
+			name: "Trustabl",
+			settings: { target: "https://github.com/acme/checkout-agent" },
+		});
+		const request = { runId: "enrich:1" } as never;
+		await expect(adapter.enrich(request)).resolves.toEqual({ status: "succeeded" });
+		expect(runTrustablEnrich).toHaveBeenCalledWith(request, { bin: "/opt/trustabl", schema: undefined });
+	});
+});
+
 describe("Trustabl adapter", () => {
 	afterEach(() => {
 		__resetScannerProcessRunnerForTests();

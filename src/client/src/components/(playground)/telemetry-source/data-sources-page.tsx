@@ -73,6 +73,8 @@ export interface TypeDescriptor {
 	description?: string;
 	icon?: string;
 	category?: string;
+	/** Type-level capability flags, e.g. a scanner type's `enrich`. */
+	capabilities?: Record<string, unknown>;
 	declaredSignals?: Signal[];
 	correlation?: { crossSignal: boolean; keys: string[] };
 	configFields?: FieldDef[];

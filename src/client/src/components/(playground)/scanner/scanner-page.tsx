@@ -182,6 +182,10 @@ export default function ScannerPage() {
 		() => connectors.find((item) => item.id === connectorId) || connectors[0],
 		[connectorId, connectors]
 	);
+	const selectedCapabilities = useMemo(
+		() => descriptors.find((item) => item.type === selected?.type)?.capabilities,
+		[descriptors, selected?.type]
+	);
 	const jobs = selected?.jobs || [];
 	const defaultTarget = useMemo(() => {
 		const target = parseSettings(selected?.settings).target;
@@ -593,6 +597,9 @@ export default function ScannerPage() {
 				finding={finding}
 				alertNumber={alertNumber}
 				job={selectedJob}
+				connectorId={selected?.id}
+				connectorType={selected?.type}
+				capabilities={selectedCapabilities}
 				onClose={() => {
 					setFinding(null);
 					setAlertNumber(undefined);
