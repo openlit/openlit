@@ -101,7 +101,7 @@ function responseV1(answer: any) {
 }
 
 function chunkV1(event: any) {
-  if (event?.eventType === 'text-generation') return { choices: [{ delta: event }] };
+  if (event?.eventType === 'text-generation') return { choices: [{ text: event.text }] };
   if (event?.eventType !== 'stream-end') return {};
   const { choices, ...rest } = responseV1(event.response);
   const { tool_calls } = choices[0]!.message;
