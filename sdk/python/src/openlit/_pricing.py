@@ -71,7 +71,10 @@ class Pricing:
         except Exception as error:  # pylint: disable=broad-except
             logger.debug("Could not refresh pricing from %s: %s", url, error)
             return
-        if isinstance(table, dict) and table.get("chat"):
+        if isinstance(table, dict) and any(
+            isinstance(table.get(kind), dict) and table[kind]
+            for kind in ("chat", "embeddings", "images", "audio", "videos")
+        ):
             self._table = table
 
     def _find(self, kind: str, *models: str | None) -> Any:

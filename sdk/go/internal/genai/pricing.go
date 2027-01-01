@@ -107,7 +107,8 @@ func (p *Pricing) refresh(url string) {
 	defer response.Body.Close()
 	var table PriceTable
 	if response.StatusCode == http.StatusOK && json.NewDecoder(response.Body).Decode(&table) == nil &&
-		len(table.Chat) > 0 {
+		(len(table.Chat) > 0 || len(table.Embeddings) > 0 || len(table.Images) > 0 ||
+			len(table.Audio) > 0 || len(table.Videos) > 0) {
 		p.Set(table)
 	}
 }

@@ -68,9 +68,20 @@ export class Pricing {
       // Our own request must not show up in the app's traces, or keep it running.
       const table = await context.with(suppressTracing(context.active()), async () => {
         const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return (await response.json()) as PriceTable;
       });
-      if (table?.chat && Object.keys(table.chat).length) this.table = table;
+      if (
+        [table?.chat, table?.embeddings, table?.images, table?.audio, table?.videos].some(
+          (section) =>
+            section &&
+            typeof section === 'object' &&
+            !Array.isArray(section) &&
+            Object.keys(section).length
+        )
+      ) {
+        this.table = table;
+      }
     } catch (error) {
       diag.debug(`openlit: could not refresh pricing from ${url}`, error);
     }
