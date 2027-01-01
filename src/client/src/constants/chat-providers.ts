@@ -24,6 +24,7 @@ export const CHAT_PROVIDER_IDS = [
 	"orcarouter",
 	"atlascloud",
 	"runcrate",
+	"bf16",
 	OPENAI_COMPATIBLE_PROVIDER_ID,
 ] as const;
 

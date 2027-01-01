@@ -1,3 +1,5 @@
+import getMessage from "@/constants/messages";
+
 type SvgProps = { className?: string };
 
 export function OpenAISvg({ className }: SvgProps) {
@@ -462,6 +464,24 @@ export function RuncrateSvg({ className }: SvgProps) {
 	);
 }
 
+/**
+ * BF16's published app icon, embedded as an image so it stays faithful to
+ * the brand and reads in light and dark.
+ */
+export function BF16Svg({ className }: SvgProps) {
+	return (
+		<svg
+			role="img"
+			aria-label={getMessage().AGENTS_PROVIDER_BF16}
+			viewBox="0 0 24 24"
+			xmlns="http://www.w3.org/2000/svg"
+			className={className}
+		>
+			<image href="/images/provider/bf16.png" width="24" height="24" />
+		</svg>
+	);
+}
+
 const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	openai: OpenAISvg,
 	anthropic: AnthropicSvg,
@@ -472,6 +492,7 @@ const PROVIDER_ICON_MAP: Record<string, React.FC<SvgProps>> = {
 	orcarouter: OrcaRouterSvg,
 	atlascloud: AtlasCloudSvg,
 	runcrate: RuncrateSvg,
+	bf16: BF16Svg,
 	azure_openai: AzureSvg,
 	azure_inference: AzureSvg,
 	bedrock: BedrockSvg,

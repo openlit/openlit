@@ -31,6 +31,17 @@ describe("ProviderIcon", () => {
 		).toBe(true);
 	});
 
+	it("renders the BF16 mark for the bf16 provider", () => {
+		const { container } = render(<ProviderIcon provider="bf16" className="w-5 h-5" />);
+		expect(container.querySelector("svg")?.getAttribute("aria-label")).toBe("BF16");
+		expect(container.querySelector("image")?.getAttribute("href")).toBe(
+			"/images/provider/bf16.png"
+		);
+		expect(
+			existsSync(join(__dirname, "../../../public/images/provider/bf16.png"))
+		).toBe(true);
+	});
+
 	it("still renders nothing for unknown providers", () => {
 		const { container } = render(<ProviderIcon provider="not-a-provider" />);
 		expect(container.firstChild).toBeNull();
