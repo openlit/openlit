@@ -132,11 +132,13 @@ function addCached(
   { read, written }: { read?: number; written?: number }
 ): void {
   if (!read && !written) return;
-  span.setAttributes({
-    [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: (input ?? 0) + (read ?? 0) + (written ?? 0),
-    [ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: read ?? 0,
-    [GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS]: written ?? 0,
-  });
+  span.setAttributes(
+    defined({
+      [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: (input ?? 0) + (read ?? 0) + (written ?? 0),
+      [ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: read,
+      [GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS]: written,
+    })
+  );
 }
 
 /** The first event of Anthropic's models has the tokens of the request. */

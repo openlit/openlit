@@ -94,6 +94,28 @@ describe("cached tokens of Anthropic's models", () => {
     assertAttributes(onlySpan(), expected);
   });
 
+  it('are left out when the model does not report them', async () => {
+    const { cache_creation_input_tokens: _, ...readOnly } = usage;
+    api.answers = () => ({ content: [{ type: 'text', text: 'Hi' }], usage: readOnly });
+    await client.send(new InvokeModelCommand(request));
+    const span = onlySpan();
+    assertAttributes(span, { 'gen_ai.usage.input_tokens': 910 });
+    assert.ok(!('gen_ai.usage.cache_write.input_tokens' in span.attributes));
+  });
+
+  it('are recorded when the app stops after the first event of a stream', async () => {
+    const event = { type: 'message_start', message: { usage } };
+    const bytes = Buffer.from(JSON.stringify(event)).toString('base64');
+    api.answers = () =>
+      eventStream([
+        ['chunk', { bytes }],
+        ['chunk', { bytes }],
+      ]);
+    const { body: stream } = await client.send(new InvokeModelWithResponseStreamCommand(request));
+    for await (const _ of stream) break;
+    assertAttributes(onlySpan(), { 'gen_ai.usage.input_tokens': 1000 });
+  });
+
   it('are part of the input of a stream', async () => {
     const events = [
       { type: 'message_start', message: { usage: { ...usage, output_tokens: 1 } } },
