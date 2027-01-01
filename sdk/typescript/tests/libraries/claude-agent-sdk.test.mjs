@@ -38,7 +38,9 @@ it('records an agent, its sub-agent and their tools as one tree', async () => {
   );
   assertAttributes(root, {
     'gen_ai.conversation.id': 's-1',
-    'gen_ai.usage.input_tokens': 100,
+    'gen_ai.usage.input_tokens': 120,
+    'gen_ai.usage.cache_read.input_tokens': 90,
+    'gen_ai.usage.cache_write.input_tokens': 20,
     'gen_ai.usage.output_tokens': 5,
     'gen_ai.usage.cost': 0.25,
     'gen_ai.agent.invocation.root': true,

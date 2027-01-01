@@ -25,6 +25,10 @@ import {
   type Tool,
 } from '../chat';
 import { defineIntegration, type Call, type StreamReader } from '../integration';
+import {
+  ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+  GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
+} from '../semconv';
 
 /** The tool that starts a sub-agent, by its current and its former name. */
 const SUBAGENT_TOOLS = ['Agent', 'Task'];
@@ -224,6 +228,9 @@ class Run implements StreamReader<Agent> {
     usage.read += read;
     usage.write += write;
     agent.setUsage({ inputTokenCount: usage.input, outputTokenCount: usage.output });
+    // The handler leaves these out for an agent that runs locally.
+    agent.setAttribute(ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, usage.read);
+    agent.setAttribute(GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS, usage.write);
     this.spend(number(result.total_cost_usd));
     const reason = finishReason(result.stop_reason);
     if (reason) agent.setFinishReasons([reason]);
