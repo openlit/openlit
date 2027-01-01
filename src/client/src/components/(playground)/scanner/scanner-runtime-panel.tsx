@@ -21,9 +21,12 @@ import type { ScannerRuntimeInfo } from "@/lib/platform/connectors/scanner/types
 export default function ScannerRuntimePanel({
 	compact = false,
 	onRuntimeChange,
+	onProbeStart,
 }: {
 	compact?: boolean;
 	onRuntimeChange?: (runtime: ScannerRuntimeInfo | null) => void;
+	/** Called when a probe starts and when the panel unmounts, so callers can drop what they learned. */
+	onProbeStart?: () => void;
 }) {
 	const messages = getMessage();
 	const [runtime, setRuntime] = useState<ScannerRuntimeInfo | null>(null);
@@ -31,6 +34,7 @@ export default function ScannerRuntimePanel({
 	const [working, setWorking] = useState(false);
 
 	const load = useCallback(async () => {
+		onProbeStart?.();
 		setLoading(true);
 		try {
 			const response = await fetch("/api/scanners/runtime", { headers: getRequestHeaders() });
@@ -44,11 +48,13 @@ export default function ScannerRuntimePanel({
 		} finally {
 			setLoading(false);
 		}
-	}, [messages.SCANNER_LOAD_FAILED, onRuntimeChange]);
+	}, [messages.SCANNER_LOAD_FAILED, onProbeStart, onRuntimeChange]);
 
 	useEffect(() => {
 		void load();
 	}, [load]);
+
+	useEffect(() => () => onProbeStart?.(), [onProbeStart]);
 
 	const install = async (upgrade: boolean) => {
 		setWorking(true);

@@ -26,7 +26,13 @@ import {
 	hasScannerAdapterFactory,
 	listScannerTypeDescriptors,
 } from "./registry";
-import type { ScannerJob, ScannerScanInput, ScannerSourceDescriptor } from "./types";
+import type {
+	ScannerCapabilities,
+	ScannerForgeRun,
+	ScannerJob,
+	ScannerScanInput,
+	ScannerSourceDescriptor,
+} from "./types";
 import { connectorDescription } from "../descriptions";
 import { connectorIconPath } from "../icons";
 import {
@@ -42,7 +48,9 @@ import {
 	SCANNER_SCAN_FAILED,
 	TELEMETRY_SOURCE_INVALID_SETTINGS,
 } from "@/constants/messages/en";
-import { hasRunningScannerJob, jobsFromMetadata, prependScannerJob } from "./jobs";
+import { hasRunningScannerJob, jobsFromMetadata, jobsOf, prependScannerJob, startScannerJob } from "./jobs";
+import { parseJsonObject } from "./metadata";
+import { forgeRunsOf, summarizeForgeRun } from "./forge-runs";
 import {
 	normalizeScannerDetectors,
 	normalizeScannerRef,
@@ -95,22 +103,17 @@ export type ScannerConnectorPublic = {
 	signals: string;
 	isDefault: boolean;
 	jobs: ScannerJob[];
+	forgeRuns: ScannerForgeRun[];
+	capabilities?: ScannerCapabilities;
 };
 
-function publicConnectorMetadata(raw: string): string {
-	const parsed = (() => {
-		try {
-			const value = JSON.parse(raw || "{}");
-			if (value && typeof value === "object" && !Array.isArray(value)) {
-				return value as Record<string, unknown>;
-			}
-		} catch {
-			/* keep empty */
-		}
-		return {};
-	})();
-	delete parsed.jobs;
-	return JSON.stringify(parsed);
+/** Metadata keys served by their own routes, never in the connector payload. */
+const PRIVATE_METADATA_KEYS = ["jobs", "forgeRuns"];
+
+function publicConnectorMetadata(metadata: Record<string, unknown>): string {
+	const rest = { ...metadata };
+	for (const key of PRIVATE_METADATA_KEYS) delete rest[key];
+	return JSON.stringify(rest);
 }
 
 function sanitize(row: {
@@ -127,6 +130,7 @@ function sanitize(row: {
 	createdAt: Date;
 	updatedAt: Date;
 }): ScannerConnectorPublic {
+	const metadata = parseJsonObject(row.metadata ?? "{}");
 	return {
 		id: row.id,
 		name: row.name,
@@ -138,13 +142,15 @@ function sanitize(row: {
 		status: row.status,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
-		metadata: publicConnectorMetadata(row.metadata ?? "{}"),
+		metadata: publicConnectorMetadata(metadata),
 		hasSecret: !!row.secretRef,
 		category: "scanner",
 		scope: "project",
 		signals: "",
 		isDefault: false,
-		jobs: jobsFromMetadata(row.metadata || "{}"),
+		jobs: jobsOf(metadata),
+		forgeRuns: forgeRunsOf(metadata).map((run) => summarizeForgeRun(run)),
+		capabilities: getScannerTypeDescriptor(row.type)?.capabilities,
 	};
 }
 
@@ -317,7 +323,7 @@ export function availableScannerTypeDescriptors() {
 	}));
 }
 
-function parseSettings(settings: string): Record<string, unknown> {
+export function parseScannerSettings(settings: string): Record<string, unknown> {
 	try {
 		const parsed = JSON.parse(settings || "{}");
 		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -341,7 +347,7 @@ function toRuntimeDescriptor(row: {
 	return {
 		type: row.type,
 		id: row.id,
-		settings: parseSettings(row.settings),
+		settings: parseScannerSettings(row.settings),
 		secretRef: row.secretRef,
 		projectId: row.projectId ?? null,
 		name: row.name,
@@ -358,7 +364,7 @@ export async function createScannerConnector(input: ScannerConnectorInput) {
 	const environment = normalizeEnvironment(input.environment);
 	await createProjectEnvironment(environment);
 	const settings = normalizeSettings(input.settings);
-	const parsedSettings = parseSettings(settings);
+	const parsedSettings = parseScannerSettings(settings);
 	if (type === "trustabl") normalizeScannerTarget(parsedSettings.target);
 	const credentialSecretRef = credentialsToSecretRef(input.credentials);
 	const secretRef =
@@ -537,7 +543,7 @@ export async function runScannerJob(id: string, input: ScannerScanInput = {}) {
 	if (hasRunningScannerJob(row.metadata || "{}")) {
 		throw new Error(SCANNER_JOB_RUNNING);
 	}
-	const settings = parseSettings(row.settings);
+	const settings = parseScannerSettings(row.settings);
 	const running: ScannerJob = {
 		id: newScannerJobId(),
 		status: "running",
@@ -546,11 +552,10 @@ export async function runScannerJob(id: string, input: ScannerScanInput = {}) {
 		params: parseScannerScanInput(input as Record<string, unknown>),
 		startedAt: new Date().toISOString(),
 	};
-	await prependScannerJob(row.id, running);
+	await startScannerJob(row.id, running);
+	let job: ScannerJob;
 	try {
-		const job = await adapter.scan(input);
-		await prependScannerJob(row.id, job);
-		return { connector, job };
+		job = await adapter.scan(input);
 	} catch (error) {
 		const failed: ScannerJob = {
 			...running,
@@ -558,7 +563,25 @@ export async function runScannerJob(id: string, input: ScannerScanInput = {}) {
 			finishedAt: new Date().toISOString(),
 			error: error instanceof Error ? error.message : SCANNER_SCAN_FAILED,
 		};
-		await prependScannerJob(row.id, failed);
+		await recordFinishedScannerJob(row.id, failed);
 		throw error;
+	}
+	await recordFinishedScannerJob(row.id, job);
+	return { connector, job };
+}
+
+// A scan that ran is reported as it ran even when saving it to the history
+// fails; the running entry it leaves behind expires instead of blocking scans.
+async function recordFinishedScannerJob(instanceId: string, job: ScannerJob) {
+	try {
+		await prependScannerJob(instanceId, job);
+	} catch (error) {
+		// Nothing to undo: the history keeps its previous state.
+		console.error("[scanner] scan history save failed", {
+			connectorId: instanceId,
+			jobId: job.id,
+			status: job.status,
+			error: error instanceof Error ? error.message : String(error),
+		});
 	}
 }

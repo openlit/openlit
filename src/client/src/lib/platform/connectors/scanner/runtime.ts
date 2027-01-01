@@ -6,6 +6,7 @@ import { scannerCliSchemaFromHelp, type ScannerCliSchema } from "./cli-schema";
 import { getScannerProcessRunner } from "./process";
 import { compareScannerVersions, normalizeScannerVersion } from "./release";
 import type { ScannerRuntimeInfo } from "./types";
+import { getScannerAdapterFactory } from "./registry";
 
 export const TRUSTABL_FALLBACK_VERSION = "v0.1.8";
 /** @deprecated Use TRUSTABL_FALLBACK_VERSION. Kept for adapter tests and descriptors. */
@@ -111,6 +112,15 @@ async function describeScanSchema(bin: string, version?: string | null): Promise
 	}
 }
 
+/** Runtime info the registered type adds; empty when it adds none or its probe fails. */
+async function describeRuntimeExtras(bin: string, version: string): Promise<Pick<ScannerRuntimeInfo, "forge">> {
+	try {
+		return (await getScannerAdapterFactory("trustabl")?.describeRuntime?.(bin, version)) ?? {};
+	} catch {
+		return {};
+	}
+}
+
 async function reportedVersion(bin: string): Promise<string | null> {
 	try {
 		const result = await getScannerProcessRunner().run({
@@ -147,10 +157,10 @@ export async function probeTrustablRuntime(latestTag?: string): Promise<ScannerR
 	}
 	const installedVersion = normalizeScannerVersion(reported);
 	const latest = normalizeScannerVersion(latestVersion);
-	const schema = await describeScanSchema(
-		resolved.bin,
-		resolved.binaryVersion || (installedVersion ? `v${installedVersion}` : reported)
-	);
+	const schemaVersion =
+		resolved.binaryVersion || (installedVersion ? `v${installedVersion}` : reported);
+	const schema = await describeScanSchema(resolved.bin, schemaVersion);
+	const extras = await describeRuntimeExtras(resolved.bin, schemaVersion);
 	return {
 		installed: true,
 		version: reported,
@@ -159,6 +169,7 @@ export async function probeTrustablRuntime(latestTag?: string): Promise<ScannerR
 		latestVersion,
 		upgradeAvailable: Boolean(latest) && compareScannerVersions(installedVersion, latest) < 0,
 		schema,
+		...extras,
 	};
 }
 

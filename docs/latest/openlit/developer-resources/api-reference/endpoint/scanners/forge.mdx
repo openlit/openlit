@@ -1,0 +1,39 @@
+---
+title: 'Generate pre-coding skill'
+openapi: 'POST /api/scanners/{id}/forge'
+---
+
+Generate a pre-coding `SKILL.md` with the connector's scanner CLI. Omit `policies` to use the policies from the latest succeeded scan of the repository. The repository is not cloned. A run takes up to 120 seconds.
+
+The response is `{ connector, run }`. The **run** is the finished run without its content. Read the skill with [Get pre-coding skill run](/latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-run). The `connector` is read before the run is saved, so its `forgeRuns` does not include this run; use `run` for the result.
+
+## Check `run.status`
+
+A run that fails inside the Trustabl CLI still returns **HTTP 200**. The run is recorded, `run.status` is `failed` or `runtime-missing`, and `run.error` says why. This covers a missing CLI, a CLI that cannot generate skills, a nonzero exit, a timeout, empty output, and output over 512 KB. Always check `run.status` before you read the skill.
+
+## Errors
+
+Every error body is a JSON object `{ "err": "…" }`. The one with a recorded failed run also has `run`. There are no bare string bodies.
+
+| Status | Case | Body |
+| --- | --- | --- |
+| 400 | The body is not valid JSON, or is not a JSON object (`null`, an array, a string, or a number) | `{ "err": "Request body is not valid JSON." }` |
+| 400 | After ids are trimmed, lowercased and de-duplicated, `policies` has more than 32 ids or an id that does not match `^[a-z][a-z0-9_]{0,62}$` | `{ "err": "Policies must be up to 32 policy ids such as claude_sdk or mcp." }` |
+| 400 | `fileName` is not a Markdown file name such as `SKILL.md` (no folders, no leading dot), or an `extras` key is not a flag the installed CLI accepts | `{ "err": "…" }` |
+| 400 | `extras` has more than 20 keys, or is not a JSON object (for example an array or a string) | `{ "err": "Skill options must be an object of flags that the installed scanner CLI accepts." }` |
+| 400 | No `policies`, and no succeeded scan of the repository to take them from | `{ "err": "…" }` |
+| 400 | The target is not an `https://github.com/owner/repo` URL, or the connector type does not support pre-coding skills | `{ "err": "…" }` |
+| 400 | The installed CLI does not accept a policy | `{ "err": "…", "run": { … } }` with the recorded failed run |
+| 401 | There is no signed-in user | `{ "err": "Unauthorized" }` |
+| 404 | The connector is not in the current project | `{ "err": "…" }` |
+| 409 | A skill run is already running on the connector, or the scanner history changed while it was saved | `{ "err": "…" }` |
+| 500 | Any other failure, including a connector whose type has no adapter. The message does not include internal details | `{ "err": "The scanner CLI failed before generating a skill." }` |
+
+## Request limits
+
+- `policies` is an array or a comma-separated string, with at most 32 ids. Ids are trimmed, lowercased and de-duplicated before the pattern and the limit of 32 are applied.
+- `fileName` matches `^[A-Za-z0-9._-]{1,100}\.md$` and does not start with a dot. It defaults to `SKILL.md`.
+- String values are trimmed and cut to 500 characters.
+- `extras` is an object of other skill flags the installed CLI reports, with at most 20 keys. A key that is not a flag the CLI accepts, is blocked, or is malformed rejects the whole request with `400`. A value is kept only when it is a boolean or a non-empty single-line string that does not start with `-`; any other value is dropped, and its flag is not passed.
+
+See [Pre-coding skill](/latest/openlit/connectors/scanner#pre-coding-skill) for how policies are chosen.

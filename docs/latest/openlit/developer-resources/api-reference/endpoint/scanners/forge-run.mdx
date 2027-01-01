@@ -1,0 +1,19 @@
+---
+title: 'Get pre-coding skill run'
+openapi: 'GET /api/scanners/{id}/forge/{runId}'
+---
+
+Return one pre-coding skill run, including the generated `SKILL.md` in `content`.
+
+OpenLIT keeps `content` for the newest 3 runs that have a skill, and only for the newest succeeded run of each repository. A failed run does not use a slot and does not remove an older skill. Older runs omit `content` and show as no longer stored. Regenerate to get an older skill again.
+
+## Errors
+
+Every error body is `{ "err": "…" }`.
+
+| Status | Case |
+| --- | --- |
+| 400 | `runId` is not a skill run id |
+| 401 | There is no signed-in user |
+| 404 | The connector is not in the current project, or the run does not exist |
+| 500 | Any other failure |
