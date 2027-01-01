@@ -4,6 +4,17 @@ import { toExportDashboardPayload } from "@/lib/platform/manage-dashboard/board-
 import PostHogServer from "@/lib/posthog";
 import { NextRequest } from "next/server";
 
+// Header values must be ByteStrings: send an ASCII `filename` fallback and the
+// real name percent-encoded in `filename*` (RFC 6266).
+function attachmentDisposition(filename: string) {
+	const fallback = filename.replace(/[^\x20-\x7e]|["\\]/gu, "_");
+	const encoded = encodeURIComponent(filename).replace(
+		/['()*]/g,
+		(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+	);
+	return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
 // Export board layout
 export async function GET(
 	_: NextRequest,
@@ -35,7 +46,9 @@ export async function GET(
 		status: 200,
 		headers: {
 			"Content-Type": "application/json",
-			"Content-Disposition": `attachment; filename=openlit-dashboard-${title}-layout.json`,
+			"Content-Disposition": attachmentDisposition(
+				`openlit-dashboard-${title}-layout.json`
+			),
 		},
 	});
 }
