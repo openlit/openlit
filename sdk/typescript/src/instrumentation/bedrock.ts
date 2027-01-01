@@ -99,7 +99,7 @@ function recordResponse(span: Span, { response }: AwsSdkResponseHookInformation)
     response.data.stream = observe(span, response.data.stream);
   } else if (commandName === 'InvokeModel') {
     const body = parseBody(response.data.body);
-    noteHourInCache(span, body?.usage?.cache_creation?.ephemeral_1h_input_tokens);
+    addClaudeCache(span, body?.usage);
     // Anthropic's models answer with a list of blocks, the most used of these shapes.
     if (Array.isArray(body?.content)) {
       const parts = inputMessages([{ role: 'assistant', content: body.content }])[0]!.parts;
@@ -107,6 +107,46 @@ function recordResponse(span: Span, { response }: AwsSdkResponseHookInformation)
         [ATTR_GEN_AI_OUTPUT_MESSAGES]: [outputMessage(parts, finishReason(body.stop_reason))],
       });
     }
+  } else if (commandName === 'InvokeModelWithResponseStream') {
+    // The instrumentation has put a promise here. This runs before the app gets its value.
+    Promise.resolve(response.data).then(
+      (data) => void (data?.body && (data.body = observeInvoke(span, data.body))),
+      () => {}
+    );
+  }
+}
+
+/** Anthropic's models count cached tokens apart, and the instrumentation leaves them out. */
+function addClaudeCache(span: Span, usage: any): void {
+  addCached(span, usage?.input_tokens, {
+    read: usage?.cache_read_input_tokens,
+    written: usage?.cache_creation_input_tokens,
+  });
+  noteHourInCache(span, usage?.cache_creation?.ephemeral_1h_input_tokens);
+}
+
+/** Bedrock counts cached tokens apart, the conventions as part of the input. */
+function addCached(
+  span: Span,
+  input: number | undefined,
+  { read, written }: { read?: number; written?: number }
+): void {
+  if (!read && !written) return;
+  span.setAttributes(
+    defined({
+      [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: (input ?? 0) + (read ?? 0) + (written ?? 0),
+      [ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: read,
+      [GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS]: written,
+    })
+  );
+}
+
+/** The first event of Anthropic's models has the tokens of the request. */
+async function* observeInvoke(span: Span, stream: AsyncIterable<any>): AsyncIterable<any> {
+  for await (const event of stream) {
+    const data = parseBody(event.chunk?.bytes);
+    if (data?.type === 'message_start') addClaudeCache(span, data.message?.usage);
+    yield event;
   }
 }
 
@@ -114,16 +154,11 @@ function recordOutput(span: Span, content: unknown, { stopReason, usage }: any):
   setContent(span, {
     [ATTR_GEN_AI_OUTPUT_MESSAGES]: [outputMessage(blockParts(content), finishReason(stopReason))],
   });
-  const read = usage?.cacheReadInputTokens ?? 0;
-  const written = usage?.cacheWriteInputTokens ?? 0;
-  if (!read && !written) return;
-  // Bedrock counts cached tokens apart, the conventions as part of the input.
-  span.setAttributes({
-    [ATTR_GEN_AI_USAGE_INPUT_TOKENS]: usage.inputTokens + read + written,
-    [ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: read,
-    [GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS]: written,
+  addCached(span, usage?.inputTokens, {
+    read: usage?.cacheReadInputTokens,
+    written: usage?.cacheWriteInputTokens,
   });
-  const hour = usage.cacheDetails?.find(({ ttl }: any) => ttl === '1h');
+  const hour = usage?.cacheDetails?.find(({ ttl }: any) => ttl === '1h');
   noteHourInCache(span, hour?.inputTokens);
 }
 

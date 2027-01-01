@@ -16,6 +16,7 @@ const {
   ConverseCommand,
   ConverseStreamCommand,
   InvokeModelCommand,
+  InvokeModelWithResponseStreamCommand,
 } = require('@aws-sdk/client-bedrock-runtime');
 const { NodeHttpHandler } = require('@smithy/node-http-handler');
 const { EventStreamCodec } = require('@smithy/core/event-streams');
@@ -69,6 +70,64 @@ it('records InvokeModel as a chat', async () => {
   const span = onlySpan();
   assert.equal(span.attributes['gen_ai.operation.name'], 'chat');
   assert.equal(span.attributes['gen_ai.output.messages'][0].parts[0].content, 'It is sunny');
+});
+
+describe("cached tokens of Anthropic's models", () => {
+  const usage = {
+    input_tokens: 10,
+    output_tokens: 5,
+    cache_read_input_tokens: 900,
+    cache_creation_input_tokens: 90,
+  };
+  const body = JSON.stringify({ max_tokens: 10, messages: [{ role: 'user', content: 'Hi' }] });
+  const request = { modelId, body, contentType: 'application/json' };
+  const expected = {
+    'gen_ai.usage.input_tokens': 1000,
+    'gen_ai.usage.output_tokens': 5,
+    'gen_ai.usage.cache_read.input_tokens': 900,
+    'gen_ai.usage.cache_write.input_tokens': 90,
+  };
+
+  it('are part of the input of InvokeModel', async () => {
+    api.answers = () => ({ content: [{ type: 'text', text: 'Hi' }], usage });
+    await client.send(new InvokeModelCommand(request));
+    assertAttributes(onlySpan(), expected);
+  });
+
+  it('are left out when the model does not report them', async () => {
+    const { cache_creation_input_tokens: _, ...readOnly } = usage;
+    api.answers = () => ({ content: [{ type: 'text', text: 'Hi' }], usage: readOnly });
+    await client.send(new InvokeModelCommand(request));
+    const span = onlySpan();
+    assertAttributes(span, { 'gen_ai.usage.input_tokens': 910 });
+    assert.ok(!('gen_ai.usage.cache_write.input_tokens' in span.attributes));
+  });
+
+  it('are recorded when the app stops after the first event of a stream', async () => {
+    const event = { type: 'message_start', message: { usage } };
+    const bytes = Buffer.from(JSON.stringify(event)).toString('base64');
+    api.answers = () =>
+      eventStream([
+        ['chunk', { bytes }],
+        ['chunk', { bytes }],
+      ]);
+    const { body: stream } = await client.send(new InvokeModelWithResponseStreamCommand(request));
+    for await (const _ of stream) break;
+    assertAttributes(onlySpan(), { 'gen_ai.usage.input_tokens': 1000 });
+  });
+
+  it('are part of the input of a stream', async () => {
+    const events = [
+      { type: 'message_start', message: { usage: { ...usage, output_tokens: 1 } } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+    ];
+    const bytes = (event) => Buffer.from(JSON.stringify(event)).toString('base64');
+    api.answers = () => eventStream(events.map((event) => ['chunk', { bytes: bytes(event) }]));
+    const { body: stream } = await client.send(new InvokeModelWithResponseStreamCommand(request));
+    assert.equal((await readAll(stream)).length, 3);
+    assertAttributes(onlySpan(), expected);
+  });
 });
 
 /** Events as AWS streams them. */
