@@ -75,6 +75,21 @@ it('records the first version of the API', async () => {
   );
 });
 
+it('records streams of the first version of the API', async () => {
+  const text = (value) => ({ event_type: 'text-generation', text: value });
+  const response = { text: 'It is sunny', generation_id: 'g', meta: usage };
+  api.answers = () => ({
+    lines: [
+      { event_type: 'stream-start', generation_id: 'g' },
+      text('It is '),
+      text('sunny'),
+      { event_type: 'stream-end', finish_reason: 'COMPLETE', response },
+    ],
+  });
+  await readAll(await v1.chatStream({ model, message: 'Weather?' }));
+  assertChat(onlySpan(), { ...expected, streamed: true });
+});
+
 it('records embeddings', async () => {
   api.answers = () => ({ id: 'e', embeddings: { float: [[0.1]] }, texts: ['x'], meta: usage });
   await v2.embed({
