@@ -98,5 +98,37 @@
       ]
     },
     "expected": "515b1562e1b03936"
+  },
+  {
+    "name": "temperature at a half-step",
+    "input": {
+      "model": "m",
+      "temperature": 0.0625
+    },
+    "expected": "57a9e1201d8e0cd1"
+  },
+  {
+    "name": "top-p at a half-step",
+    "input": {
+      "model": "m",
+      "topP": 0.3125
+    },
+    "expected": "3887f3ee0679243d"
+  },
+  {
+    "name": "half-step with odd lower integer",
+    "input": {
+      "model": "m",
+      "temperature": 0.1255
+    },
+    "expected": "c5154094441ecac6"
+  },
+  {
+    "name": "just below a half-step",
+    "input": {
+      "model": "m",
+      "temperature": 0.06249999999999999
+    },
+    "expected": "06d71235e5107cb8"
   }
 ]

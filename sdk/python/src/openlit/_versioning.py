@@ -119,5 +119,8 @@ def _round(value: Any) -> int | float | None:
         return None
     if math.isnan(number):
         return None
-    number = round(number * 1000) / 1000
+    # Match JavaScript's Math.round at half-steps (Python round ties to even).
+    scaled = number * 1000
+    lower = math.floor(scaled)
+    number = (lower + int(scaled - lower >= 0.5)) / 1000
     return int(number) if number == int(number) else number
