@@ -144,10 +144,10 @@ function categoryLabel(category: GovernanceFindingCategory): string {
 function formatDurationMs(ms: number): string {
 	if (!Number.isFinite(ms) || ms <= 0) return "0ms";
 	if (ms < 1000) return `${Math.round(ms)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	const minutes = Math.floor(ms / 60_000);
-	const seconds = Math.round((ms % 60_000) / 1000);
-	return `${minutes}m ${seconds}s`;
+	// 59_950ms and above would print as "60.0s"
+	if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
+	const totalSeconds = Math.round(ms / 1000);
+	return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
 }
 
 function FindingCard({
