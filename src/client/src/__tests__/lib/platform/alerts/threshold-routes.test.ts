@@ -41,7 +41,7 @@ import { GET as FINDINGS } from "@/lib/rbac/routes/api/alerts/threshold/[id]/fin
 import { GET as SIGNALS } from "@/lib/rbac/routes/api/alerts/threshold/[id]/signals/route";
 
 const scope = { organisationId: "org1", projectId: "proj1", environment: "staging", userId: "u1" };
-const ctx = { params: { id: "a1" } };
+const ctx = { params: Promise.resolve({ id: "a1" }) };
 const validBody = {
 	name: "gpt-4o cost",
 	definition: { metric: "cost", operator: "gt", threshold: 5, windowSec: 300 },

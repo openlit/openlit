@@ -43,8 +43,9 @@ function parseConnectorId(value: string | null): string | undefined {
 
 async function POSTHandler(
 	request: NextRequest,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 

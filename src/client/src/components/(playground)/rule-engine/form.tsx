@@ -40,7 +40,7 @@ export default function RuleForm({
 }: {
 	entityId?: string;
 	entityType?: string;
-	children: JSX.Element;
+	children: React.JSX.Element;
 	successCallback?: () => void;
 }) {
 	const messages = getMessage();

@@ -1,9 +1,9 @@
-import { Droppable, DroppableProps } from "react-beautiful-dnd";
+import { Droppable, DroppableProps } from "@hello-pangea/dnd";
 import { DashboardHeirarchy } from "@/types/manage-dashboard";
-import { DropResult } from "react-beautiful-dnd";
+import { DropResult } from "@hello-pangea/dnd";
 import useFetchWrapper from "@/utils/hooks/useFetchWrapper";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DragDropContext } from "react-beautiful-dnd";
+import { DragDropContext } from "@hello-pangea/dnd";
 import { toast } from "sonner";
 import EmptyState from "../common/empty-state";
 import ExplorerItemRow from "./item-row";

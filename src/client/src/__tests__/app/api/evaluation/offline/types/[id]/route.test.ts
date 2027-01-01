@@ -131,7 +131,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 
 	it("returns 401 when no Bearer token is provided", async () => {
 		const response = await PATCH(makeRequest({ authorization: "" }), {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 		expect(response.status).toBe(401);
 	});
@@ -139,7 +139,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 	it("returns 401 when API key is invalid", async () => {
 		(getAPIKeyInfo as jest.Mock).mockResolvedValue([new Error("Not found"), null]);
 		const response = await PATCH(makeRequest({ body: { enabled: true } }), {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 		expect(response.status).toBe(401);
 	});
@@ -147,7 +147,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 	it("returns 400 on invalid JSON body", async () => {
 		(getAPIKeyInfo as jest.Mock).mockResolvedValue([null, { databaseConfigId: "db-1" }]);
 		const response = await PATCH(makeInvalidJsonRequest(), {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 		expect(response.status).toBe(400);
 		const data = await response.json();
@@ -158,7 +158,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 		(getAPIKeyInfo as jest.Mock).mockResolvedValue([null, { databaseConfigId: "db-1" }]);
 		const response = await PATCH(
 			makeRequest({ body: { thresholdScore: "bad" } }),
-			{ params: { id: "toxicity" } }
+			{ params: Promise.resolve({ id: "toxicity" }) }
 		);
 		expect(response.status).toBe(400);
 		const data = await response.json();
@@ -171,7 +171,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 		(getEvaluationConfigByDbConfigId as jest.Mock).mockRejectedValue(new Error("not found"));
 
 		const response = await PATCH(makeRequest({ body: { enabled: true } }), {
-			params: { id: "toxicity" },
+			params: Promise.resolve({ id: "toxicity" }),
 		});
 		expect(response.status).toBe(400);
 	});
@@ -187,7 +187,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 
 		const response = await PATCH(
 			makeRequest({ body: { thresholdScore: 1.5 } }),
-			{ params: { id: "toxicity" } }
+			{ params: Promise.resolve({ id: "toxicity" }) }
 		);
 
 		expect(response.status).toBe(200);
@@ -215,7 +215,7 @@ describe("PATCH /api/evaluation/offline/types/[id]", () => {
 			makeRequest({
 				body: { isCustom: true, label: "Custom Check", enabled: true },
 			}),
-			{ params: { id: "custom_check" } }
+			{ params: Promise.resolve({ id: "custom_check" }) }
 		);
 
 		expect(response.status).toBe(200);

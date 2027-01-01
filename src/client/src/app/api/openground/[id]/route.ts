@@ -5,7 +5,8 @@ import { getDBConfigByUser } from "@/lib/db-config";
 import asaw from "@/utils/asaw";
 import getMessage from "@/constants/messages";
 
-async function GETHandler(_: Request, { params }: { params: { id: string } }) {
+async function GETHandler(_: Request, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) {
 		return Response.json({ error: getMessage().UNAUTHORIZED_USER }, { status: 401 });

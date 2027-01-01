@@ -77,10 +77,10 @@ function getClientRateLimitKey(request: NextRequest) {
 		const realIp = request.headers.get("x-real-ip");
 		if (realIp) return realIp;
 	}
-	// Otherwise key on the real connection IP when the runtime exposes it,
-	// falling back to a single shared bucket (same as before when no proxy
-	// header was present) rather than a spoofable one.
-	return request.ip || "unknown";
+	// Otherwise use a single shared bucket rather than a spoofable key. Next.js
+	// 15 removed `request.ip`; it was only ever set by hosting platforms, so a
+	// self-hosted server already landed here.
+	return "unknown";
 }
 
 function isRateLimited(request: NextRequest) {

@@ -17,10 +17,10 @@ import { errorResponse } from "@/utils/api-response";
 
 async function GETHandler(
 	request: Request,
-	context: { params?: { id?: string } }
+	context: { params: Promise<{ id?: string }> }
 ) {
 	const startTimestamp = Date.now();
-	const { id } = context.params || {};
+	const { id } = (await context.params) || {};
 	const url = new URL(request.url);
 	const traceId = url.searchParams.get("traceId") || undefined;
 

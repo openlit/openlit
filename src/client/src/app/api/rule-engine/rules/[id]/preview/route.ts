@@ -90,10 +90,8 @@ function evaluateRule(
 		: groupResults.some(Boolean);
 }
 
-export async function POST(
-	_req: NextRequest,
-	{ params }: { params: { id: string } }
-) {
+export async function POST(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+	const params = await props.params;
 	const startTimestamp = Date.now();
 	try {
 		const user = await getCurrentUser();

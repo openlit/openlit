@@ -1,10 +1,8 @@
 import { setPricingForSpanId } from "@/lib/platform/pricing";
 import asaw from "@/utils/asaw";
 
-export async function POST(
-	request: Request,
-	{ params }: { params: { spanId: string } }
-) {
+export async function POST(request: Request, props: { params: Promise<{ spanId: string }> }) {
+	const params = await props.params;
 	const { spanId } = params;
 	const url = new URL(request.url);
 	const [err, res] = await asaw(

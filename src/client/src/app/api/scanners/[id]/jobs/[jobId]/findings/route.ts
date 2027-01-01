@@ -11,8 +11,9 @@ import { isScannerJobId } from "@/lib/platform/connectors/scanner/job-findings";
 
 async function GETHandler(
 	request: Request,
-	{ params }: { params: { id: string; jobId: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string; jobId: string }> }
 ) {
+	const params = await paramsPromise;
 	const user = await getCurrentUser();
 	if (!user) return Response.json("Unauthorized", { status: 401 });
 	if (!isScannerJobId(params.jobId)) {

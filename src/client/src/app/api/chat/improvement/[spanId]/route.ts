@@ -49,7 +49,7 @@ export async function GET(request: Request, context: any) {
 		return Response.json("Unauthorized", { status: 401 });
 	}
 
-	const { spanId } = context.params || {};
+	const { spanId } = (await context.params) || {};
 	if (!spanId) {
 		logRoute("get_missing_span", {});
 		PostHogServer.fireEvent({
@@ -115,7 +115,7 @@ export async function POST(request: Request, context: any) {
 		return Response.json("Unauthorized", { status: 401 });
 	}
 
-	const { spanId } = context.params || {};
+	const { spanId } = (await context.params) || {};
 	if (!spanId) {
 		logRoute("post_missing_span", {});
 		PostHogServer.fireEvent({

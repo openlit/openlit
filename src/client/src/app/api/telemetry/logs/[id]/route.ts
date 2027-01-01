@@ -4,8 +4,9 @@ import { withRouteAccess } from "@/lib/access/route-access";
 
 async function GETHandler(
 	request: Request,
-	{ params }: { params: { id: string } }
+	{ params: paramsPromise }: { params: Promise<{ id: string }> }
 ) {
+	const params = await paramsPromise;
 	const url = new URL(request.url);
 	const aroundTimestamp =
 		url.searchParams.get("aroundTimestamp") || undefined;

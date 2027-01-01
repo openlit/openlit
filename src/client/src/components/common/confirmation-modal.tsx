@@ -14,7 +14,7 @@ import {
 type ConfirmationModalProps = {
 	title: string;
 	subtitle: string;
-	children: JSX.Element;
+	children: React.JSX.Element;
 	handleYes: (p?: any) => void;
 	handleNo?: () => void;
 	params?: any;

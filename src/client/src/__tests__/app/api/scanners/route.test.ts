@@ -91,14 +91,14 @@ describe("POST /api/scanners/[id]/scan", () => {
 
 	it("requires authentication", async () => {
 		(getCurrentUser as jest.Mock).mockResolvedValue(null);
-		const response = await POST(makePostRequest({}), { params: { id: "scanner:abc" } });
+		const response = await POST(makePostRequest({}), { params: Promise.resolve({ id: "scanner:abc" }) });
 		expect(response.status).toBe(401);
 		expect(runScannerJob).not.toHaveBeenCalled();
 	});
 
 	it("rejects malformed JSON", async () => {
 		const response = await POST(makePostRequest("__invalid__"), {
-			params: { id: "scanner:abc" },
+			params: Promise.resolve({ id: "scanner:abc" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toEqual({ err: SCANNER_INVALID_JSON });
@@ -116,7 +116,7 @@ describe("POST /api/scanners/[id]/scan", () => {
 				secretScan: true,
 				rulesSource: "staging",
 			}),
-			{ params: { id: "scanner:abc" } }
+			{ params: Promise.resolve({ id: "scanner:abc" }) }
 		);
 		expect(response.status).toBe(200);
 		expect(runScannerJob).toHaveBeenCalledWith("scanner:abc", {
@@ -185,7 +185,7 @@ describe("POST /api/scanners/[id]/install", () => {
 
 	it("rejects malformed JSON", async () => {
 		const response = await POSTInstall(makePostRequest("__invalid__"), {
-			params: { id: "scanner:abc" },
+			params: Promise.resolve({ id: "scanner:abc" }),
 		});
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toEqual({ err: SCANNER_INVALID_JSON });
@@ -248,7 +248,7 @@ describe("GET /api/scanners/[id]/jobs/[jobId]/findings", () => {
 		(getCurrentUser as jest.Mock).mockResolvedValue(null);
 		const response = await GETJobFindings(
 			{ url: "http://localhost/api/scanners/scanner:abc/jobs/job:abee6854-450a-445d-98a9-8ed0076c05b7/findings" } as Request,
-			{ params: { id: "scanner:abc", jobId: "job:abee6854-450a-445d-98a9-8ed0076c05b7" } }
+			{ params: Promise.resolve({ id: "scanner:abc", jobId: "job:abee6854-450a-445d-98a9-8ed0076c05b7" }) }
 		);
 		expect(response.status).toBe(401);
 		expect(listScannerJobFindings).not.toHaveBeenCalled();
@@ -257,7 +257,7 @@ describe("GET /api/scanners/[id]/jobs/[jobId]/findings", () => {
 	it("rejects an invalid job id", async () => {
 		const response = await GETJobFindings(
 			{ url: "http://localhost/api/scanners/scanner:abc/jobs/../etc/passwd/findings" } as Request,
-			{ params: { id: "scanner:abc", jobId: "../etc/passwd" } }
+			{ params: Promise.resolve({ id: "scanner:abc", jobId: "../etc/passwd" }) }
 		);
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toEqual({ err: SCANNER_JOB_ID_INVALID });
@@ -277,7 +277,7 @@ describe("GET /api/scanners/[id]/jobs/[jobId]/findings", () => {
 			{
 				url: `http://localhost/api/scanners/scanner:abc/jobs/${jobId}/findings?q=mcp&severity=high&page=2&limit=10`,
 			} as Request,
-			{ params: { id: "scanner:abc", jobId } }
+			{ params: Promise.resolve({ id: "scanner:abc", jobId }) }
 		);
 		expect(response.status).toBe(200);
 		expect(listScannerJobFindings).toHaveBeenCalledWith("scanner:abc", jobId, {

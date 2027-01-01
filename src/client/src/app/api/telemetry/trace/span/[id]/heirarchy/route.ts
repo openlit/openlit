@@ -2,13 +2,13 @@ import { getHeirarchyViaSpanId } from "@/lib/platform/request";
 import { resolveDbConfigId } from "@/helpers/server/auth";
 import { withRouteAccess } from "@/lib/access/route-access";
 
-async function GETHandler(request: Request, context: any) {
+async function GETHandler(request: Request, context: { params: Promise<{ id: string }> }) {
 	const [authErr, databaseConfigId] = await resolveDbConfigId(request);
 	if (authErr) {
 		return Response.json({ err: authErr }, { status: 401 });
 	}
 
-	const { id } = context.params || {};
+	const { id } = (await context.params) || {};
 
 	if (!id) {
 		return Response.json("No span id provided", {

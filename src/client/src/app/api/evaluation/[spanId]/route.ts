@@ -4,10 +4,8 @@ import PostHogServer from "@/lib/posthog";
 import { NextRequest } from "next/server";
 import { OPENLIT_CONTEXT_HEADERS } from "@/constants/openlit-context";
 
-export async function GET(
-	_: NextRequest,
-	{ params }: { params: { spanId: string } }
-) {
+export async function GET(_: NextRequest, props: { params: Promise<{ spanId: string }> }) {
+	const params = await props.params;
 	const startTimestamp = Date.now();
 	const { spanId } = params;
 
@@ -24,10 +22,8 @@ export async function GET(
 	return Response.json(res);
 }
 
-export async function POST(
-	request: Request,
-	{ params }: { params: { spanId: string } }
-) {
+export async function POST(request: Request, props: { params: Promise<{ spanId: string }> }) {
+	const params = await props.params;
 	const startTimestamp = Date.now();
 
 	const { spanId } = params;

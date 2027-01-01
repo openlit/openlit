@@ -3,8 +3,8 @@ import { getEvaluationSummaryForSpanId } from "@/lib/platform/evaluation";
 import { consoleLog } from "@/utils/log";
 import { withRouteAccess } from "@/lib/access/route-access";
 
-async function GETHandler(request: Request, context: any) {
-	const { id } = context.params || {};
+async function GETHandler(request: Request, context: { params: Promise<{ id: string }> }) {
+	const { id } = (await context.params) || {};
 
 	if (!id)
 		return Response.json("No span id provided", {

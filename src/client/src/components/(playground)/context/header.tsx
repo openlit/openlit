@@ -17,7 +17,7 @@ export default function ContextHeader({
 }: {
 	className?: string;
 	title?: string;
-	extraButtons?: JSX.Element;
+	extraButtons?: React.JSX.Element;
 	createNew?: boolean;
 	leading?: ReactNode;
 }) {

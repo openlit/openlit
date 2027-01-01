@@ -312,37 +312,36 @@ describe('checkAuth', () => {
       expect(NextResponse.next).toHaveBeenCalled();
     });
 
+    // Runs before the next test, which fills the shared "unknown" bucket.
+    it('falls back to "unknown" when no client ip headers are present', async () => {
+      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true });
+      const req = makeRequest('GET', '/api/organisation');
+      await middleware(req as any, makeFetchEvent());
+      expect(NextResponse.next).toHaveBeenCalled();
+    });
+
     it('ignores spoofed x-forwarded-for when no trusted proxy is configured', async () => {
       // Secure default: without TRUST_PROXY_HEADERS, a fresh X-Forwarded-For per
       // request must NOT create a new bucket, so an attacker cannot evade the
       // limit by rotating the header — all requests share one bucket and 429.
       delete process.env.TRUST_PROXY_HEADERS;
       (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true });
-      // Pin a single connection ip so the bucket is isolated from other tests;
-      // the varying X-Forwarded-For must not change the key.
-      const connIp = 'conn-secure-default';
+      // The varying X-Forwarded-For must not change the key.
       for (let i = 0; i < 1200; i++) {
         await middleware(
-          { ...makeRequest('GET', '/api/organisation', '', { 'x-forwarded-for': `203.0.113.${i % 256}#${i}` }), ip: connIp } as any,
+          makeRequest('GET', '/api/organisation', '', { 'x-forwarded-for': `203.0.113.${i % 256}#${i}` }) as any,
           makeFetchEvent()
         );
       }
       (NextResponse.json as jest.Mock).mockClear();
       await middleware(
-        { ...makeRequest('GET', '/api/organisation', '', { 'x-forwarded-for': '198.51.100.77#final' }), ip: connIp } as any,
+        makeRequest('GET', '/api/organisation', '', { 'x-forwarded-for': '198.51.100.77#final' }) as any,
         makeFetchEvent()
       );
       expect(NextResponse.json).toHaveBeenCalledWith(
         { error: 'Too many requests' },
         { status: 429 }
       );
-    });
-
-    it('falls back to "unknown" when no client ip headers are present', async () => {
-      (getToken as jest.Mock).mockResolvedValue({ hasCompletedOnboarding: true });
-      const req = makeRequest('GET', '/api/organisation');
-      await middleware(req as any, makeFetchEvent());
-      expect(NextResponse.next).toHaveBeenCalled();
     });
 
     it('sweeps expired rate-limit windows on the periodic cleanup pass', async () => {
