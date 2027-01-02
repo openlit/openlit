@@ -38,7 +38,9 @@ it('records an agent, its sub-agent and their tools as one tree', async () => {
   );
   assertAttributes(root, {
     'gen_ai.conversation.id': 's-1',
-    'gen_ai.usage.input_tokens': 100,
+    'gen_ai.usage.input_tokens': 120,
+    'gen_ai.usage.cache_read.input_tokens': 90,
+    'gen_ai.usage.cache_write.input_tokens': 20,
     'gen_ai.usage.output_tokens': 5,
     'gen_ai.usage.cost': 0.25,
     'gen_ai.agent.invocation.root': true,
@@ -50,4 +52,14 @@ it('records an agent, its sub-agent and their tools as one tree', async () => {
   for (const { attributes } of named('chat claude-opus-4-1')) {
     assert.equal(attributes['gen_ai.usage.cost'], undefined);
   }
+});
+
+it('leaves out cached tokens that were not reported', async () => {
+  const env = { ...process.env, NO_CACHE_COUNTS: '1' };
+  for await (const _ of query({ prompt: 'Hi', options: { pathToClaudeCodeExecutable, env } }));
+
+  const root = spans().find(({ name }) => name === 'invoke_agent claude-agent-sdk');
+  assertAttributes(root, { 'gen_ai.usage.input_tokens': 10 });
+  assert.equal(root.attributes['gen_ai.usage.cache_read.input_tokens'], undefined);
+  assert.equal(root.attributes['gen_ai.usage.cache_write.input_tokens'], undefined);
 });

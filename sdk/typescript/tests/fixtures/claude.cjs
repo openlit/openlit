@@ -40,7 +40,14 @@ function answer() {
     result: 'It is sunny',
     stop_reason: 'end_turn',
     total_cost_usd: 0.25,
-    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 90 },
+    usage: {
+      input_tokens: 10,
+      output_tokens: 5,
+      ...(!process.env.NO_CACHE_COUNTS && {
+        cache_read_input_tokens: 90,
+        cache_creation_input_tokens: 20,
+      }),
+    },
   });
 }
 

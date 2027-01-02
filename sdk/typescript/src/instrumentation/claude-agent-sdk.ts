@@ -25,6 +25,10 @@ import {
   type Tool,
 } from '../chat';
 import { defineIntegration, type Call, type StreamReader } from '../integration';
+import {
+  ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+  GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS,
+} from '../semconv';
 
 /** The tool that starts a sub-agent, by its current and its former name. */
 const SUBAGENT_TOOLS = ['Agent', 'Task'];
@@ -150,7 +154,10 @@ class Run implements StreamReader<Agent> {
   private readonly options: any;
   private readonly main: Loop;
   private readonly subagents = new Map<string, Loop>();
-  private readonly usage = { input: 0, output: 0, read: 0, write: 0 };
+  private readonly usage: { input: number; output: number; read?: number; write?: number } = {
+    input: 0,
+    output: 0,
+  };
   /** What was spent before this run. Undefined if that is not known. */
   private spent: number | undefined = 0;
   private cost = 0;
@@ -217,13 +224,20 @@ class Run implements StreamReader<Agent> {
   private readResult(result: any): void {
     const { agent } = this.main;
     const { usage } = this;
-    const count = (name: string) => number(result.usage?.[name]) ?? 0;
+    const count = (name: string) => number(result.usage?.[name]);
     const [read, write] = [count('cache_read_input_tokens'), count('cache_creation_input_tokens')];
-    usage.input += count('input_tokens') + read + write;
-    usage.output += count('output_tokens');
-    usage.read += read;
-    usage.write += write;
+    usage.input += (count('input_tokens') ?? 0) + (read ?? 0) + (write ?? 0);
+    usage.output += count('output_tokens') ?? 0;
     agent.setUsage({ inputTokenCount: usage.input, outputTokenCount: usage.output });
+    // The handler leaves these out for an agent that runs locally.
+    if (read !== undefined) {
+      usage.read = (usage.read ?? 0) + read;
+      agent.setAttribute(ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, usage.read);
+    }
+    if (write !== undefined) {
+      usage.write = (usage.write ?? 0) + write;
+      agent.setAttribute(GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS, usage.write);
+    }
     this.spend(number(result.total_cost_usd));
     const reason = finishReason(result.stop_reason);
     if (reason) agent.setFinishReasons([reason]);
