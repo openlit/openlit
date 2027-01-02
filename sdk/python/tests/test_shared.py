@@ -276,6 +276,29 @@ def test_your_own_patterns(caplog):
     assert "broken" in caplog.text
 
 
+def test_a_pattern_that_is_not_a_string_does_not_stop_the_app(caplog):
+    """A number, a list or null is skipped like a broken regex, not raised from init()."""
+    with caplog.at_level(logging.ERROR):
+        redactor = Redactor(
+            {"ticket": r"ACME-\d+", "number": 12345, "list": [r"T-\d+"], "null": None}
+        )
+    assert redactor.text(f"ACME-12 {EMAIL}") == "[REDACTED:ticket] [REDACTED:email]"
+    for label in ("number", "list", "null"):
+        assert f"Ignoring redaction pattern '{label}'" in caplog.text
+    # A compiled pattern is still accepted.
+    assert Redactor({"ticket": re.compile(r"ACME-\d+")}).text("ACME-12 ok") == (
+        "[REDACTED:ticket] ok"
+    )
+
+
+def test_init_survives_a_redaction_pattern_that_is_not_a_string(monkeypatch):
+    """OPENLIT_REDACT_CONTENT with a number for a pattern reaches the Redactor as is."""
+    monkeypatch.setenv("OPENLIT_REDACT_CONTENT", '{"employee_id": 12345}')
+    config = openlit.build_config_from_environment()
+    assert config["redact_content"] == {"employee_id": 12345}
+    Redactor(config["redact_content"])  # raised TypeError before
+
+
 FIRST_CHUNK = "gen_ai.response.time_to_first_chunk"
 CALLS = _load("cases/calls.json")
 PATCHES = {
