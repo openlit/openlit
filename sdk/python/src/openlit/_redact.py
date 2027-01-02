@@ -41,6 +41,15 @@ class Redactor:
             for item in shared["patterns"]
         ]
         for label, pattern in (extra or {}).items():
+            # re.compile raises TypeError, not re.error, for a value that is not a
+            # string, such as {"id": 123} in OPENLIT_REDACT_CONTENT, which stopped init().
+            if not isinstance(pattern, (str, re.Pattern)):
+                logger.error(
+                    "Ignoring redaction pattern %r: expected a regex string, got %s",
+                    label,
+                    type(pattern).__name__,
+                )
+                continue
             try:
                 self._patterns.append((label, re.compile(pattern), None))
             except re.error as error:
