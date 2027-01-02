@@ -61,6 +61,7 @@ class _Loop:
         self.run = run
         self.invocation = invocation
         self._tools: dict[str, Any] = {}
+        self._results: list[ToolCallResponsePart] = []
         self._chat: Any = None
         # The message the open response was last read from, and the id of the
         # response that ended last.
@@ -143,13 +144,12 @@ class _Loop:
             for block in (content if isinstance(content, list) else ())
             if type(block).__name__ == "ToolResultBlock"
         ]
-        parts = []
         for block in results:
             if (tool := self._tools.pop(block.tool_use_id, None)) is None:
                 continue
             if self.run.call.capture_content:
                 tool.tool_result = tool_result(block.content)
-                parts.append(
+                self._results.append(
                     ToolCallResponsePart(
                         object_to_any_value(block.content), block.tool_use_id
                     )
@@ -167,7 +167,12 @@ class _Loop:
             else:
                 tool.stop()
         if results and not self._tools:
-            self._begin_chat([InputMessage("tool", parts)] if parts else [])
+            messages = [InputMessage("tool", self._results)] if self._results else []
+            if self._chat is None:
+                self._begin_chat(messages)
+            else:
+                self._chat.input_messages.extend(messages)
+            self._results = []
 
     def end(self, error: Error | None = None) -> None:
         """End what is still open, then the agent itself."""

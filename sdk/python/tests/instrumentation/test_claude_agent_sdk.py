@@ -5,6 +5,7 @@ import json
 from collections import Counter
 
 import pytest
+from opentelemetry.util.genai.types import ContentCapturingMode
 
 sdk = pytest.importorskip("claude_agent_sdk", minversion="0.2")
 
@@ -214,6 +215,67 @@ async def test_parallel_tools(telemetry):
     assert tree(spans) == {(AGENT, None): 1, (CHAT, AGENT): 2, (tool, AGENT): 2}
     errors = [span.attributes.get("error.type") for span in spans if span.name == tool]
     assert errors == [None, "_OTHER"]
+    chats = [span for span in spans if span.name == CHAT]
+    inputs = chats[1].attributes["gen_ai.input.messages"]
+    assert [part["id"] for msg in inputs for part in msg["parts"]] == ["t1", "t2"]
+
+
+@pytest.mark.parametrize("batch", [False, True])
+async def test_parallel_tool_results_in_next_response(telemetry, batch):
+    """Results are retained in arrival order and cleared between rounds."""
+    first, second = returns("t2", "two"), returns("t1", "one")
+    if batch:
+        first["message"]["content"].extend(second["message"]["content"])
+    turn = [
+        says("m1", uses("t1", "Read")),
+        says("m1", uses("t2", "Read")),
+        first,
+        *([] if batch else [second]),
+        says("m2", uses("t3", "Read")),
+        returns("t3", "three"),
+        says("m3", text("Done")),
+        result(0.5),
+    ]
+    messages = await ask(turn)
+    ids = [
+        block.tool_use_id
+        for message in messages if isinstance(message, sdk.UserMessage)
+        for block in message.content
+    ]
+    assert ids == ["t2", "t1", "t3"]
+    chats = [span for span in telemetry.spans() if span.name == CHAT]
+    parts = chats[1].attributes["gen_ai.input.messages"][0]["parts"]
+    assert [(part["id"], part["response"]) for part in parts] == [
+        ("t2", "two"),
+        ("t1", "one"),
+    ]
+    parts = chats[2].attributes["gen_ai.input.messages"][0]["parts"]
+    assert [(part["id"], part["response"]) for part in parts] == [("t3", "three")]
+
+
+async def test_parallel_tool_results_without_content(telemetry, instrumentor):
+    """Disabling content capture keeps messages out of spans."""
+    instrumentor.uninstrument()
+    telemetry.instrument(
+        ClaudeAgentSDKInstrumentor, content_capturing_mode=ContentCapturingMode.NO_CONTENT
+    )
+    await ask(
+        [
+            says("m1", uses("t1", "Read")),
+            says("m1", uses("t2", "Read")),
+            returns("t2", "two"),
+            returns("t1", "one"),
+            says("m2", text("Done")),
+            result(0.5),
+        ]
+    )
+    spans = telemetry.spans()
+    assert tree(spans) == {
+        (AGENT, None): 1,
+        (CHAT, AGENT): 2,
+        ("execute_tool Read", AGENT): 2,
+    }
+    assert all("gen_ai.input.messages" not in span.attributes for span in spans)
 
 
 @pytest.mark.parametrize("background", [False, True])
