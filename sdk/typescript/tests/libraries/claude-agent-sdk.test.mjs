@@ -53,3 +53,13 @@ it('records an agent, its sub-agent and their tools as one tree', async () => {
     assert.equal(attributes['gen_ai.usage.cost'], undefined);
   }
 });
+
+it('leaves out cached tokens that were not reported', async () => {
+  const env = { ...process.env, NO_CACHE_COUNTS: '1' };
+  for await (const _ of query({ prompt: 'Hi', options: { pathToClaudeCodeExecutable, env } }));
+
+  const root = spans().find(({ name }) => name === 'invoke_agent claude-agent-sdk');
+  assertAttributes(root, { 'gen_ai.usage.input_tokens': 10 });
+  assert.equal(root.attributes['gen_ai.usage.cache_read.input_tokens'], undefined);
+  assert.equal(root.attributes['gen_ai.usage.cache_write.input_tokens'], undefined);
+});

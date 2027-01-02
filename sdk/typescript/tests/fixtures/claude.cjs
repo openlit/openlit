@@ -43,8 +43,10 @@ function answer() {
     usage: {
       input_tokens: 10,
       output_tokens: 5,
-      cache_read_input_tokens: 90,
-      cache_creation_input_tokens: 20,
+      ...(!process.env.NO_CACHE_COUNTS && {
+        cache_read_input_tokens: 90,
+        cache_creation_input_tokens: 20,
+      }),
     },
   });
 }
