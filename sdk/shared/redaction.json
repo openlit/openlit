@@ -9,7 +9,7 @@
     },
     {
       "label": "openai-api-key",
-      "regex": "sk-(?:proj-)?[A-Za-z0-9_-]{20,}",
+      "regex": "(?:(?<![A-Za-z0-9])|(?<=\\\\[bfnrt])|(?<=\\\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2}))sk-(?:proj-)?[A-Za-z0-9_-]{20,}",
       "needles": [
         "sk-"
       ]

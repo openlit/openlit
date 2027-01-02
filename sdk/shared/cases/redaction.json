@@ -21,6 +21,44 @@
     "expected": "[REDACTED:anthropic-api-key]"
   },
   {
+    "name": "openai key",
+    "input": {
+      "join": [
+        "OPENAI=sk",
+        "-",
+        "proj-",
+        "aaaaaaaaaaaaaaaaaaaaaaaa",
+        " end"
+      ]
+    },
+    "expected": "OPENAI=[REDACTED:openai-api-key] end"
+  },
+  {
+    "name": "openai key after an escape in json or a url",
+    "input": {
+      "join": [
+        "a\\nsk",
+        "-",
+        "proj-",
+        "aaaaaaaaaaaaaaaaaaaaaaaa",
+        " \\u201csk",
+        "-",
+        "proj-",
+        "aaaaaaaaaaaaaaaaaaaaaaaa",
+        " k%3Dsk",
+        "-",
+        "proj-",
+        "aaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    "expected": "a\\n[REDACTED:openai-api-key] \\u201c[REDACTED:openai-api-key] k%3D[REDACTED:openai-api-key]"
+  },
+  {
+    "name": "words that contain sk-",
+    "input": "task-management-system-overview, https://x.co/desk-organizers-for-small-spaces, risk-assessment-for-new-suppliers",
+    "expected": "task-management-system-overview, https://x.co/desk-organizers-for-small-spaces, risk-assessment-for-new-suppliers"
+  },
+  {
     "name": "aws key",
     "input": {
       "join": [
