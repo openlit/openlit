@@ -269,9 +269,13 @@ async def test_parallel_tool_results_without_content(telemetry, instrumentor):
             result(0.5),
         ]
     )
-    assert all(
-        "gen_ai.input.messages" not in span.attributes for span in telemetry.spans()
-    )
+    spans = telemetry.spans()
+    assert tree(spans) == {
+        (AGENT, None): 1,
+        (CHAT, AGENT): 2,
+        ("execute_tool Read", AGENT): 2,
+    }
+    assert all("gen_ai.input.messages" not in span.attributes for span in spans)
 
 
 @pytest.mark.parametrize("background", [False, True])
