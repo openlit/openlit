@@ -52,6 +52,11 @@ export default function MessageInput({
 
 	const handleKeyDown = useCallback(
 		(e: KeyboardEvent<HTMLTextAreaElement>) => {
+			// Japanese, Chinese and Korean input methods use Enter to confirm the typed
+			// characters. Safari sends that Enter with isComposing already false, but
+			// still with key code 229.
+			if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
 			if (e.key === "Enter" && !e.shiftKey) {
 				e.preventDefault();
 				if (value.trim() && !isLoading && !disabled) {
